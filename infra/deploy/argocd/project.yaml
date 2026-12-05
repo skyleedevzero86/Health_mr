@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: health-mr
+  namespace: argocd
+spec:
+  description: Health_mr EMR 운영 배포
+  sourceRepos:
+    - https://github.com/skyleedevzero86/Health_mr.git
+  destinations:
+    - namespace: health-mr
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  roles:
+    - name: deployer
+      description: 운영 동기화(배포) 승인자
+      policies:
+        - p, proj:health-mr:deployer, applications, get, health-mr/*, allow
+        - p, proj:health-mr:deployer, applications, sync, health-mr/*, allow
