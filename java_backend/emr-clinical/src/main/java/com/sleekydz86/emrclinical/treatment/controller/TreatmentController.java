@@ -57,14 +57,14 @@ public class TreatmentController {
     }
 
     @GetMapping("/{treatmentId}")
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
+    @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentDetailResponse> getTreatmentDetail(@PathVariable Long treatmentId) {
         TreatmentEntity treatment = treatmentService.getTreatmentById(treatmentId);
         return ResponseEntity.ok(TreatmentDetailResponse.from(treatment));
     }
 
     @GetMapping
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getAllTreatments(
             @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable,
             @RequestParam(required = false) Long patientNo,
@@ -92,7 +92,7 @@ public class TreatmentController {
     }
 
     @GetMapping("/patient/{patientNo}")
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByPatient(
             @PathVariable Long patientNo,
             @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable) {
@@ -101,7 +101,7 @@ public class TreatmentController {
     }
 
     @GetMapping("/doctor/{doctorId}")
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByDoctor(
             @PathVariable Long doctorId,
             @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable) {
@@ -110,7 +110,7 @@ public class TreatmentController {
     }
 
     @GetMapping("/type/{type}")
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByType(
             @PathVariable TreatmentType type,
             @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable) {
@@ -119,7 +119,7 @@ public class TreatmentController {
     }
 
     @GetMapping("/status/{status}")
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByStatus(
             @PathVariable TreatmentStatus status,
             @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable) {
@@ -128,7 +128,7 @@ public class TreatmentController {
     }
 
     @GetMapping("/date-range")
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<List<TreatmentResponse>> getTreatmentsByDateRange(
             @RequestParam LocalDate start,
             @RequestParam LocalDate end) {
@@ -137,14 +137,14 @@ public class TreatmentController {
     }
 
     @GetMapping("/today")
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<List<TreatmentResponse>> getTodayTreatments() {
         List<TreatmentEntity> treatments = treatmentService.getTodayTreatments();
         return ResponseEntity.ok(treatments.stream().map(TreatmentResponse::from).toList());
     }
 
     @GetMapping("/checkin/{checkInId}")
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentResponse> getTreatmentByCheckIn(@PathVariable Long checkInId) {
         TreatmentEntity treatment = treatmentService.getTreatmentByCheckInId(checkInId);
         return ResponseEntity.ok(TreatmentResponse.from(treatment));
@@ -188,13 +188,13 @@ public class TreatmentController {
     }
 
     @GetMapping("/statistics/daily")
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
+    @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentStatisticsResponse> getDailyStatistics(@RequestParam LocalDate date) {
         return ResponseEntity.ok(treatmentStatisticsService.getDailyStatistics(date));
     }
 
     @GetMapping("/statistics/period")
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
+    @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentStatisticsResponse> getPeriodStatistics(
             @RequestParam LocalDate startDate,
             @RequestParam LocalDate endDate) {
@@ -202,7 +202,7 @@ public class TreatmentController {
     }
 
     @GetMapping("/statistics/doctor/{doctorId}")
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentStatisticsResponse> getDoctorStatistics(
             @PathVariable Long doctorId,
             @RequestParam LocalDate startDate,
@@ -211,7 +211,7 @@ public class TreatmentController {
     }
 
     @GetMapping("/export")
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
+    @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public void exportTreatmentsToExcel(
             @RequestParam(required = false) Long patientNo,
             @RequestParam(required = false) Long doctorId,

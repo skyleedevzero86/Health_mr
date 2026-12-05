@@ -23,7 +23,7 @@ public class DrugInfoApiController {
     private final DrugInfoService drugInfoService;
 
     @GetMapping("/search")
-    @AuthRole({ "DOCTOR", "ADMIN", "STAFF" })
+    @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
     public ResponseEntity<Map<String, Object>> searchDrugInfo(
             @RequestParam(required = false) String itemName,
@@ -51,7 +51,7 @@ public class DrugInfoApiController {
     }
 
     @GetMapping("/item-seq/{itemSeq}")
-    @AuthRole({ "DOCTOR", "ADMIN", "STAFF" })
+    @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
     public ResponseEntity<Map<String, Object>> getDrugInfoByItemSeq(@PathVariable String itemSeq) {
         DrugInfoItemResponse drugInfo = drugInfoService.getDrugInfoByItemSeq(itemSeq);
@@ -64,7 +64,7 @@ public class DrugInfoApiController {
     }
 
     @GetMapping("/item-name/{itemName}")
-    @AuthRole({ "DOCTOR", "ADMIN", "STAFF" })
+    @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
     public ResponseEntity<Map<String, Object>> searchDrugInfoByItemName(@PathVariable String itemName) {
         List<DrugInfoItemResponse> items = drugInfoService.searchDrugInfoByItemName(itemName);
@@ -78,7 +78,7 @@ public class DrugInfoApiController {
     }
 
     @GetMapping("/validate/{drugCode}")
-    @AuthRole({ "DOCTOR", "ADMIN", "STAFF" })
+    @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     public ResponseEntity<Map<String, Object>> validateDrugCode(@PathVariable String drugCode) {
         boolean isValid = drugInfoService.validateDrugCode(drugCode);
 
@@ -91,7 +91,7 @@ public class DrugInfoApiController {
     }
 
     @PostMapping("/check-interactions")
-    @AuthRole({ "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
     public ResponseEntity<Map<String, Object>> checkDrugInteractions(
             @Valid @RequestBody List<String> drugCodes) {

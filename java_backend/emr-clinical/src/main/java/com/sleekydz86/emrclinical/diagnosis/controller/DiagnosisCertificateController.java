@@ -34,14 +34,14 @@ public class DiagnosisCertificateController {
     }
 
     @GetMapping("/{certificateId}")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
+    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<DiagnosisCertificateResponse> getCertificate(@PathVariable Long certificateId) {
         DiagnosisCertificateEntity certificate = certificateService.findById(certificateId);
         return ResponseEntity.ok(DiagnosisCertificateResponse.from(certificate));
     }
 
     @GetMapping("/number/{certificateNumber}")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
+    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<DiagnosisCertificateResponse> getCertificateByNumber(
             @PathVariable String certificateNumber) {
         DiagnosisCertificateEntity certificate = certificateService.findByCertificateNumber(certificateNumber);
@@ -49,7 +49,7 @@ public class DiagnosisCertificateController {
     }
 
     @GetMapping("/patient/{patientId}")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
+    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<DiagnosisCertificateResponse>> getCertificatesByPatient(
             @PathVariable Long patientId,
             @PageableDefault(size = 20, sort = "issuedAt", direction = Sort.Direction.DESC) Pageable pageable) {
@@ -58,7 +58,7 @@ public class DiagnosisCertificateController {
     }
 
     @GetMapping("/doctor/{doctorId}")
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<DiagnosisCertificateResponse>> getCertificatesByDoctor(
             @PathVariable Long doctorId,
             @PageableDefault(size = 20, sort = "issuedAt", direction = Sort.Direction.DESC) Pageable pageable) {

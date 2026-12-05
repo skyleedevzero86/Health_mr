@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.journal.dto.BloodBankRegisterRequest;
 import com.sleekydz86.support.examination.journal.dto.BloodBankResponse;
 import com.sleekydz86.support.examination.journal.dto.BloodBankUpdateRequest;
@@ -19,6 +20,7 @@ public class BloodBankController {
     private final BloodBankService bloodBankService;
 
     @PostMapping("/register")
+    @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> registerBloodBank(@RequestBody BloodBankRegisterRequest request) {
         try {
             BloodBankResponse response = bloodBankService.registerBloodBank(request);
@@ -40,6 +42,7 @@ public class BloodBankController {
     }
 
     @GetMapping("/{bloodBankId}")
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getBloodBank(@PathVariable Long bloodBankId) {
         try {
             BloodBankResponse response = bloodBankService.getBloodBank(bloodBankId);
@@ -56,6 +59,7 @@ public class BloodBankController {
     }
 
     @GetMapping("/patient/{patientNo}")
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getBloodBanksByPatient(@PathVariable Long patientNo) {
         try {
             List<BloodBankResponse> responses = bloodBankService.getBloodBanksByPatient(patientNo);
@@ -72,6 +76,7 @@ public class BloodBankController {
     }
 
     @GetMapping("/blood-type/{bloodType}")
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getBloodBanksByBloodType(@PathVariable String bloodType) {
         try {
             List<BloodBankResponse> responses = bloodBankService.getBloodBanksByBloodType(bloodType);
@@ -88,6 +93,7 @@ public class BloodBankController {
     }
 
     @PutMapping("/{bloodBankId}")
+    @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updateBloodBank(
             @PathVariable Long bloodBankId,
             @RequestBody BloodBankUpdateRequest request) {
@@ -106,6 +112,7 @@ public class BloodBankController {
     }
 
     @DeleteMapping("/{bloodBankId}")
+    @AuthRole({ "ADMIN" })
     public ResponseEntity<Map<String, Object>> deleteBloodBank(@PathVariable Long bloodBankId) {
         try {
             BloodBankResponse response = bloodBankService.deleteBloodBank(bloodBankId);

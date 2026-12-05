@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.journal.dto.ExaminationResultRegisterRequest;
 import com.sleekydz86.support.examination.journal.dto.ExaminationResultResponse;
 import com.sleekydz86.support.examination.journal.dto.ExaminationResultUpdateRequest;
@@ -20,6 +21,7 @@ public class ExaminationResultController {
     private final ExaminationResultService resultService;
 
     @PostMapping("/register")
+    @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> registerResult(@RequestBody ExaminationResultRegisterRequest request) {
         try {
             ExaminationResultResponse response = resultService.registerResult(request);
@@ -41,6 +43,7 @@ public class ExaminationResultController {
     }
 
     @GetMapping("/{resultId}")
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getResult(@PathVariable Long resultId) {
         try {
             ExaminationResultResponse response = resultService.getResult(resultId);
@@ -57,6 +60,7 @@ public class ExaminationResultController {
     }
 
     @GetMapping("/patient/{patientNo}")
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getResultsByPatient(@PathVariable Long patientNo) {
         try {
             List<ExaminationResultResponse> responses = resultService.getResultsByPatient(patientNo);
@@ -73,6 +77,7 @@ public class ExaminationResultController {
     }
 
     @GetMapping("/examination/{examinationId}")
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getResultsByExamination(@PathVariable Long examinationId) {
         try {
             List<ExaminationResultResponse> responses = resultService.getResultsByExamination(examinationId);
@@ -89,6 +94,7 @@ public class ExaminationResultController {
     }
 
     @GetMapping("/date/{date}")
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getResultsByDate(@PathVariable LocalDate date) {
         try {
             List<ExaminationResultResponse> responses = resultService.getResultsByDate(date);
@@ -105,6 +111,7 @@ public class ExaminationResultController {
     }
 
     @PutMapping("/{resultId}")
+    @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updateResult(
             @PathVariable Long resultId,
             @RequestBody ExaminationResultUpdateRequest request) {
@@ -123,6 +130,7 @@ public class ExaminationResultController {
     }
 
     @DeleteMapping("/{resultId}")
+    @AuthRole({ "ADMIN" })
     public ResponseEntity<Map<String, Object>> deleteResult(@PathVariable Long resultId) {
         try {
             ExaminationResultResponse response = resultService.deleteResult(resultId);

@@ -4,6 +4,8 @@ public enum RoleType {
     ADMIN,
     DOCTOR,
     NURSE,
+    PHARMACIST,
+    MEDICAL_RECORDS,
     WAIT,
     STAFF
 }

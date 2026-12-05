@@ -20,7 +20,7 @@ public class KcdCodeController {
     private final KcdCodeService kcdCodeService;
 
     @GetMapping("/search")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
+    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<KcdCodeResponse>> searchKcdCodes(
             @RequestParam String keyword,
             @PageableDefault(size = 20, sort = "code", direction = Sort.Direction.ASC) Pageable pageable) {
@@ -29,14 +29,14 @@ public class KcdCodeController {
     }
 
     @GetMapping("/{code}")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
+    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<KcdCodeResponse> getKcdCode(@PathVariable String code) {
         KcdCodeEntity entity = kcdCodeService.findByCode(code);
         return ResponseEntity.ok(KcdCodeResponse.from(entity));
     }
 
     @GetMapping("/category/{category}")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
+    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<KcdCodeResponse>> getByCategory(
             @PathVariable String category,
             @PageableDefault(size = 20, sort = "code", direction = Sort.Direction.ASC) Pageable pageable) {

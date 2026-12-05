@@ -32,6 +32,7 @@ public class PatientController {
     }
 
     @PostMapping("/search")
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientSearchResponse>> searchPatient(
             @RequestParam("patientName") String patientName) {
         List<PatientEntity> patients = patientService.searchPatientsByName(patientName);
@@ -42,6 +43,7 @@ public class PatientController {
     }
 
     @PostMapping("/search/advanced")
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientSearchResponse>> searchPatients(
             @Valid @RequestBody PatientSearchRequest request) {
         List<PatientEntity> patients = patientService.searchPatients(request);
@@ -52,6 +54,7 @@ public class PatientController {
     }
 
     @PostMapping("/detail")
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<PatientDetailResponse> detailPatient(
             @RequestParam("patientNo") Long patientNo) {
         PatientEntity patient = patientService.getPatientByNo(patientNo);
@@ -59,12 +62,14 @@ public class PatientController {
     }
 
     @GetMapping("/{patientNo}")
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<PatientDetailResponse> getPatientByNo(@PathVariable Long patientNo) {
         PatientEntity patient = patientService.getPatientByNo(patientNo);
         return ResponseEntity.ok(PatientDetailResponse.from(patient));
     }
 
     @GetMapping
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Page<PatientListResponse>> getAllPatients(
             @PageableDefault(size = 20, sort = "patientLastVisit") Pageable pageable) {
         Page<PatientEntity> patients = patientService.getAllPatients(pageable);
@@ -89,6 +94,7 @@ public class PatientController {
     }
 
     @GetMapping("/recent")
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientListResponse>> getRecentPatients(
             @RequestParam(defaultValue = "7") int days) {
         List<PatientEntity> patients = patientService.getRecentPatients(days);
