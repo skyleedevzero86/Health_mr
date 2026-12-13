@@ -25,6 +25,7 @@ import com.sleekydz86.emrclinical.types.PrescriptionType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import com.sleekydz86.core.audit.service.AuditService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -48,12 +49,98 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     private final UserService userService;
     private final DrugInfoService drugInfoService;
     private final DrugAdministrativeActionService adminActionService;
+    private final AuditService auditService;
     
     @Value("${drug-info.api.validation.enabled:true}")
     private boolean drugValidationEnabled;
     
     @Value("${drug-administrative-action.validation.check-on-prescription:true}")
     private boolean checkAdministrativeActionOnPrescription;
+
+    @Transactional
+    public PrescriptionEntity readPrescriptionById(Long userId, Long prescriptionId, String reason) {
+        PrescriptionEntity prescription = getPrescriptionById(prescriptionId);
+        auditService.logRead(userId, "Prescription", String.valueOf(prescriptionId), reason);
+        return prescription;
+    }
+
+    @Transactional
+    public PrescriptionEntity readPrescriptionByTreatmentId(Long userId, Long treatmentId, String reason) {
+        PrescriptionEntity prescription = getPrescriptionByTreatmentId(treatmentId);
+        auditService.logRead(userId, "Prescription", String.valueOf(prescription.getPrescriptionId()), reason);
+        return prescription;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readPrescriptionsByPatientNo(Long userId, Long patientNo, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getPrescriptionsByPatientNo(patientNo, pageable);
+        auditService.logRead(userId, "Prescription", "patient:" + patientNo, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readPrescriptionsByDoctor(Long userId, Long doctorId, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getPrescriptionsByDoctor(doctorId, pageable);
+        auditService.logRead(userId, "Prescription", "doctor:" + doctorId, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readPrescriptionsByStatus(Long userId, PrescriptionStatus status, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getPrescriptionsByStatus(status, pageable);
+        auditService.logRead(userId, "Prescription", "status:" + status, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readPrescriptionsByType(Long userId, PrescriptionType type, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getPrescriptionsByType(type, pageable);
+        auditService.logRead(userId, "Prescription", "type:" + type, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readAllPrescriptions(Long userId, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getAllPrescriptions(pageable);
+        auditService.logRead(userId, "Prescription", "all", reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public List<PrescriptionEntity> readPrescriptionsByDateRange(Long userId, LocalDate start, LocalDate end, String reason) {
+        List<PrescriptionEntity> prescriptions = getPrescriptionsByDateRange(start, end);
+        auditService.logRead(userId, "Prescription", "date-range:" + start + "~" + end, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public List<PrescriptionEntity> readTodayPrescriptions(Long userId, String reason) {
+        List<PrescriptionEntity> prescriptions = getTodayPrescriptions();
+        auditService.logRead(userId, "Prescription", "today", reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public List<PrescriptionEntity> readPrescriptionsForExport(
+            Long userId, Long patientNo, Long doctorId, LocalDate startDate, LocalDate endDate, String reason) {
+        List<PrescriptionEntity> prescriptions;
+        String target;
+        if (patientNo != null) {
+            prescriptions = getPrescriptionsByPatientNo(patientNo, Pageable.unpaged()).getContent();
+            target = "export:patient:" + patientNo;
+        } else if (doctorId != null) {
+            prescriptions = getPrescriptionsByDoctor(doctorId, Pageable.unpaged()).getContent();
+            target = "export:doctor:" + doctorId;
+        } else if (startDate != null && endDate != null) {
+            prescriptions = getPrescriptionsByDateRange(startDate, endDate);
+            target = "export:date-range:" + startDate + "~" + endDate;
+        } else {
+            prescriptions = getAllPrescriptions(Pageable.unpaged()).getContent();
+            target = "export:all";
+        }
+        auditService.logRead(userId, "Prescription", target, reason);
+        return prescriptions;
+    }
 
     public PrescriptionEntity getPrescriptionById(Long prescriptionId) {
         return validateExists(prescriptionRepository, prescriptionId, "처방을 찾을 수 없습니다. ID: " + prescriptionId);

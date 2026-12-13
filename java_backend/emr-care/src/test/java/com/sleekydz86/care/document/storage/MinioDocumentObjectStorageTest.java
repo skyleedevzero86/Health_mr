@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers(disabledWithoutDocker = true)
 class MinioDocumentObjectStorageTest {
 
-    private static final String BUCKET = "health-mr-documents";
+    private static final String BUCKET = "health-mr";
 
     @Container
     static final MinIOContainer MINIO = new MinIOContainer("minio/minio:RELEASE.2025-04-22T22-12-26Z");
