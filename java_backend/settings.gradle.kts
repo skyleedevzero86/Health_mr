@@ -6,5 +6,6 @@ include(
     "emr-clinical",
     "emr-finance",
     "emr-support",
-    "emr-fhir"
+    "emr-fhir",
+    "emr-care"
 )
