@@ -4,6 +4,8 @@ import com.sleekydz86.support.examination.journal.dto.ExaminationJournalRegister
 import com.sleekydz86.support.examination.journal.dto.ExaminationJournalResponse;
 import com.sleekydz86.support.examination.journal.dto.ExaminationJournalUpdateRequest;
 import com.sleekydz86.support.examination.journal.service.ExaminationJournalService;
+import com.sleekydz86.core.common.annotation.AuthUser;
+import com.sleekydz86.core.common.exception.custom.BaseException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,9 +42,12 @@ public class ExaminationJournalController {
     }
 
     @GetMapping("/{journalId}")
-    public ResponseEntity<Map<String, Object>> getJournal(@PathVariable Long journalId) {
+    public ResponseEntity<Map<String, Object>> getJournal(
+            @AuthUser Long userId,
+            @PathVariable Long journalId,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            ExaminationJournalResponse response = journalService.getJournal(journalId);
+            ExaminationJournalResponse response = journalService.readJournal(userId, journalId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "검사 일지 조회 성공",
                     "data", response
@@ -56,13 +61,18 @@ public class ExaminationJournalController {
     }
 
     @GetMapping("/patient/{patientNo}")
-    public ResponseEntity<Map<String, Object>> getJournalsByPatient(@PathVariable Long patientNo) {
+    public ResponseEntity<Map<String, Object>> getJournalsByPatient(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<ExaminationJournalResponse> responses = journalService.getJournalsByPatient(patientNo);
+            List<ExaminationJournalResponse> responses = journalService.readJournalsByPatient(userId, patientNo, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "환자별 검사 일지 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "환자별 검사 일지 조회 중 오류가 발생했습니다.",
@@ -72,13 +82,18 @@ public class ExaminationJournalController {
     }
 
     @GetMapping("/examination/{examinationId}")
-    public ResponseEntity<Map<String, Object>> getJournalsByExamination(@PathVariable Long examinationId) {
+    public ResponseEntity<Map<String, Object>> getJournalsByExamination(
+            @AuthUser Long userId,
+            @PathVariable Long examinationId,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<ExaminationJournalResponse> responses = journalService.getJournalsByExamination(examinationId);
+            List<ExaminationJournalResponse> responses = journalService.readJournalsByExamination(userId, examinationId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "검사별 검사 일지 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "검사별 검사 일지 조회 중 오류가 발생했습니다.",
@@ -88,13 +103,18 @@ public class ExaminationJournalController {
     }
 
     @GetMapping("/treatment/{treatmentId}")
-    public ResponseEntity<Map<String, Object>> getJournalsByTreatment(@PathVariable Long treatmentId) {
+    public ResponseEntity<Map<String, Object>> getJournalsByTreatment(
+            @AuthUser Long userId,
+            @PathVariable Long treatmentId,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<ExaminationJournalResponse> responses = journalService.getJournalsByTreatment(treatmentId);
+            List<ExaminationJournalResponse> responses = journalService.readJournalsByTreatment(userId, treatmentId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "진료별 검사 일지 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "진료별 검사 일지 조회 중 오류가 발생했습니다.",

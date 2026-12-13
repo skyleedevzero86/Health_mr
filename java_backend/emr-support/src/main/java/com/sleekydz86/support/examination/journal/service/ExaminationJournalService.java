@@ -16,6 +16,7 @@ import com.sleekydz86.support.examination.journal.dto.ExaminationJournalUpdateRe
 import com.sleekydz86.support.examination.repository.ExaminationJournalRepository;
 import com.sleekydz86.support.examination.repository.ExaminationRepository;
 import org.springframework.transaction.annotation.Transactional;
+import com.sleekydz86.core.audit.service.AuditService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
@@ -33,6 +34,7 @@ public class ExaminationJournalService {
     private final TreatmentRepository treatmentRepository;
     private final UserRepository userRepository;
     private final EquipmentRepository equipmentRepository;
+    private final AuditService auditService;
 
     @Transactional
     public ExaminationJournalResponse registerJournal(ExaminationJournalRegisterRequest request) {
@@ -66,6 +68,34 @@ public class ExaminationJournalService {
 
         ExaminationJournalEntity saved = journalRepository.save(journal);
         return toResponse(saved);
+    }
+
+    @Transactional
+    public ExaminationJournalResponse readJournal(Long userId, Long journalId, String reason) {
+        ExaminationJournalResponse response = getJournal(journalId);
+        auditService.logRead(userId, "ExaminationJournal", String.valueOf(journalId), reason);
+        return response;
+    }
+
+    @Transactional
+    public List<ExaminationJournalResponse> readJournalsByPatient(Long userId, Long patientNo, String reason) {
+        List<ExaminationJournalResponse> responses = getJournalsByPatient(patientNo);
+        auditService.logRead(userId, "ExaminationJournal", "patient:" + patientNo, reason);
+        return responses;
+    }
+
+    @Transactional
+    public List<ExaminationJournalResponse> readJournalsByExamination(Long userId, Long examinationId, String reason) {
+        List<ExaminationJournalResponse> responses = getJournalsByExamination(examinationId);
+        auditService.logRead(userId, "ExaminationJournal", "examination:" + examinationId, reason);
+        return responses;
+    }
+
+    @Transactional
+    public List<ExaminationJournalResponse> readJournalsByTreatment(Long userId, Long treatmentId, String reason) {
+        List<ExaminationJournalResponse> responses = getJournalsByTreatment(treatmentId);
+        auditService.logRead(userId, "ExaminationJournal", "treatment:" + treatmentId, reason);
+        return responses;
     }
 
     @Transactional(readOnly = true)
