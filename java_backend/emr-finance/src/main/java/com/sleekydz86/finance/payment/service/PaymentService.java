@@ -1,6 +1,7 @@
 package com.sleekydz86.finance.payment.service;
 
 import com.sleekydz86.core.audit.annotation.AuditLog;
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -49,6 +50,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     private final EventPublisher eventPublisher;
     private final PaymentNotificationService paymentNotificationService;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final AuditService auditService;
 
     private static final String CACHE_PREFIX_PAYMENT = "payment:";
     private static final String CACHE_PREFIX_PAYMENT_PATIENT = "payment:patient:";
@@ -128,6 +130,93 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         PaymentResponse response = PaymentResponse.from(payment);
         writeCachedPayment(cacheKey, response);
         return response;
+    }
+
+    @Transactional
+    public PaymentDetailResponse readPaymentDetail(Long userId, Long paymentId, String reason) {
+        PaymentDetailResponse response = getPaymentDetailById(paymentId);
+        auditService.logRead(userId, "Payment", String.valueOf(paymentId), reason);
+        return response;
+    }
+
+    @Transactional
+    public PaymentResponse readPaymentByTreatmentId(Long userId, Long treatmentId, String reason) {
+        PaymentResponse response = getPaymentByTreatmentId(treatmentId);
+        auditService.logRead(userId, "Payment", "treatment:" + treatmentId, reason);
+        return response;
+    }
+
+    @Transactional
+    public Page<PaymentResponse> readPaymentsByPatientNo(Long userId, Long patientNo, Pageable pageable, String reason) {
+        Page<PaymentResponse> payments = getPaymentsByPatientNo(patientNo, pageable);
+        auditService.logRead(userId, "Payment", "patient:" + patientNo, reason);
+        return payments;
+    }
+
+    @Transactional
+    public Page<PaymentResponse> readPaymentsByStatus(Long userId, PaymentStatus status, Pageable pageable, String reason) {
+        Page<PaymentResponse> payments = getPaymentsByStatus(status, pageable);
+        auditService.logRead(userId, "Payment", "status:" + status, reason);
+        return payments;
+    }
+
+    @Transactional
+    public Page<PaymentResponse> readAllPayments(Long userId, Pageable pageable, String reason) {
+        Page<PaymentResponse> payments = getAllPayments(pageable);
+        auditService.logRead(userId, "Payment", "all", reason);
+        return payments;
+    }
+
+    @Transactional
+    public List<PaymentResponse> readPaymentsByDateRange(Long userId, LocalDate start, LocalDate end, String reason) {
+        List<PaymentResponse> payments = getPaymentsByDateRange(start, end);
+        auditService.logRead(userId, "Payment", "date-range:" + start + "~" + end, reason);
+        return payments;
+    }
+
+    @Transactional
+    public List<PaymentResponse> readTodayPayments(Long userId, String reason) {
+        List<PaymentResponse> payments = getTodayPayments();
+        auditService.logRead(userId, "Payment", "today", reason);
+        return payments;
+    }
+
+    @Transactional
+    public List<PaymentResponse> readUnpaidPaymentsByPatientNo(Long userId, Long patientNo, String reason) {
+        List<PaymentResponse> payments = getUnpaidPaymentsByPatientNo(patientNo);
+        auditService.logRead(userId, "Payment", "patient:" + patientNo + ":unpaid", reason);
+        return payments;
+    }
+
+    @Transactional
+    public PaymentCalculationResult readPaymentCalculation(Long userId, Long treatmentId, Long patientNo, String reason) {
+        PaymentCalculationResult result = calculatePaymentAmount(treatmentId, patientNo);
+        auditService.logRead(userId, "Payment", "calculate:treatment:" + treatmentId, reason);
+        return result;
+    }
+
+    @Transactional
+    public List<PaymentEntity> readPaymentsForExport(Long userId, LocalDate startDate, LocalDate endDate,
+                                                     PaymentStatus status, String reason) {
+        List<PaymentEntity> payments;
+        String target;
+        if (startDate != null && endDate != null) {
+            payments = paymentRepository.findByPaymentDateBetween(startDate.atStartOfDay(), endDate.atTime(java.time.LocalTime.MAX));
+            if (status != null) {
+                payments = payments.stream()
+                        .filter(payment -> payment.getPaymentStatus() == status)
+                        .toList();
+            }
+            target = "export:date-range:" + startDate + "~" + endDate + (status != null ? ":status:" + status : "");
+        } else if (status != null) {
+            payments = paymentRepository.findByPaymentStatus(status);
+            target = "export:status:" + status;
+        } else {
+            payments = paymentRepository.findAll();
+            target = "export:all";
+        }
+        auditService.logRead(userId, "Payment", target, reason);
+        return payments;
     }
 
     public PaymentDetailResponse getPaymentDetailById(Long paymentId) {

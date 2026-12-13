@@ -2,6 +2,7 @@ package com.sleekydz86.finance.payment.controller;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
 import com.sleekydz86.finance.payment.dto.DailyPaymentStatistics;
 import com.sleekydz86.finance.payment.dto.PaymentCalculationResult;
@@ -67,8 +68,11 @@ public class PaymentController {
 
     @GetMapping("/{paymentId}")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
-    public ResponseEntity<Map<String, Object>> getPayment(@PathVariable Long paymentId) {
-        PaymentDetailResponse response = paymentService.getPaymentDetailById(paymentId);
+    public ResponseEntity<Map<String, Object>> getPayment(
+            @AuthUser Long userId,
+            @PathVariable Long paymentId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        PaymentDetailResponse response = paymentService.readPaymentDetail(userId, paymentId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "결제 상세 정보를 조회했습니다.",
                 "data", response));
@@ -77,6 +81,8 @@ public class PaymentController {
     @GetMapping
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Page<PaymentResponse>> getAllPayments(
+            @AuthUser Long userId,
+            @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(required = false) Long patientNo,
             @RequestParam(required = false) PaymentStatus status,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
@@ -85,11 +91,11 @@ public class PaymentController {
 
         Page<PaymentResponse> payments;
         if (patientNo != null) {
-            payments = paymentService.getPaymentsByPatientNo(patientNo, pageable);
+            payments = paymentService.readPaymentsByPatientNo(userId, patientNo, pageable, reason);
         } else if (status != null) {
-            payments = paymentService.getPaymentsByStatus(status, pageable);
+            payments = paymentService.readPaymentsByStatus(userId, status, pageable, reason);
         } else {
-            payments = paymentService.getAllPayments(pageable);
+            payments = paymentService.readAllPayments(userId, pageable, reason);
         }
 
         return ResponseEntity.ok(payments);
@@ -97,8 +103,11 @@ public class PaymentController {
 
     @GetMapping("/treatment/{treatmentId}")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
-    public ResponseEntity<Map<String, Object>> getPaymentByTreatmentId(@PathVariable Long treatmentId) {
-        PaymentResponse response = paymentService.getPaymentByTreatmentId(treatmentId);
+    public ResponseEntity<Map<String, Object>> getPaymentByTreatmentId(
+            @AuthUser Long userId,
+            @PathVariable Long treatmentId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        PaymentResponse response = paymentService.readPaymentByTreatmentId(userId, treatmentId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "진료 결제 정보를 조회했습니다.",
                 "data", response));
@@ -107,25 +116,31 @@ public class PaymentController {
     @GetMapping("/patient/{patientNo}")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
     public ResponseEntity<Page<PaymentResponse>> getPaymentsByPatientNo(
+            @AuthUser Long userId,
             @PathVariable Long patientNo,
-            Pageable pageable) {
-        return ResponseEntity.ok(paymentService.getPaymentsByPatientNo(patientNo, pageable));
+            Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return ResponseEntity.ok(paymentService.readPaymentsByPatientNo(userId, patientNo, pageable, reason));
     }
 
     @GetMapping("/status/{status}")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Page<PaymentResponse>> getPaymentsByStatus(
+            @AuthUser Long userId,
             @PathVariable PaymentStatus status,
-            Pageable pageable) {
-        return ResponseEntity.ok(paymentService.getPaymentsByStatus(status, pageable));
+            Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return ResponseEntity.ok(paymentService.readPaymentsByStatus(userId, status, pageable, reason));
     }
 
     @GetMapping("/date-range")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getPaymentsByDateRange(
+            @AuthUser Long userId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end) {
-        List<PaymentResponse> payments = paymentService.getPaymentsByDateRange(start, end);
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate end,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<PaymentResponse> payments = paymentService.readPaymentsByDateRange(userId, start, end, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "기간별 결제 목록을 조회했습니다.",
                 "data", payments));
@@ -133,8 +148,10 @@ public class PaymentController {
 
     @GetMapping("/today")
     @AuthRole({ "STAFF", "ADMIN" })
-    public ResponseEntity<Map<String, Object>> getTodayPayments() {
-        List<PaymentResponse> payments = paymentService.getTodayPayments();
+    public ResponseEntity<Map<String, Object>> getTodayPayments(
+            @AuthUser Long userId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<PaymentResponse> payments = paymentService.readTodayPayments(userId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "오늘 결제 목록을 조회했습니다.",
                 "data", payments));
@@ -142,8 +159,11 @@ public class PaymentController {
 
     @GetMapping("/patient/{patientNo}/unpaid")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
-    public ResponseEntity<Map<String, Object>> getUnpaidPaymentsByPatientNo(@PathVariable Long patientNo) {
-        List<PaymentResponse> payments = paymentService.getUnpaidPaymentsByPatientNo(patientNo);
+    public ResponseEntity<Map<String, Object>> getUnpaidPaymentsByPatientNo(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<PaymentResponse> payments = paymentService.readUnpaidPaymentsByPatientNo(userId, patientNo, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "미수 결제 목록을 조회했습니다.",
                 "data", payments));
@@ -197,9 +217,11 @@ public class PaymentController {
     @GetMapping("/calculate")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
     public ResponseEntity<Map<String, Object>> calculatePaymentAmount(
+            @AuthUser Long userId,
             @RequestParam Long treatmentId,
-            @RequestParam Long patientNo) {
-        PaymentCalculationResult result = paymentService.calculatePaymentAmount(treatmentId, patientNo);
+            @RequestParam Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        PaymentCalculationResult result = paymentService.readPaymentCalculation(userId, treatmentId, patientNo, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "결제 금액을 계산했습니다.",
                 "data", result));
@@ -239,26 +261,14 @@ public class PaymentController {
     @GetMapping("/export")
     @AuthRole({ "STAFF", "ADMIN" })
     public void exportPayments(
+            @AuthUser Long userId,
+            @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(required = false) PaymentStatus status,
             HttpServletResponse response) throws IOException {
 
-        List<PaymentEntity> payments;
-        if (startDate != null && endDate != null) {
-            LocalDateTime start = startDate.atStartOfDay();
-            LocalDateTime end = endDate.atTime(LocalTime.MAX);
-            payments = paymentRepository.findByPaymentDateBetween(start, end);
-            if (status != null) {
-                payments = payments.stream()
-                        .filter(payment -> payment.getPaymentStatus() == status)
-                        .toList();
-            }
-        } else if (status != null) {
-            payments = paymentRepository.findByPaymentStatus(status);
-        } else {
-            payments = paymentRepository.findAll();
-        }
+        List<PaymentEntity> payments = paymentService.readPaymentsForExport(userId, startDate, endDate, status, reason);
 
         List<String> headers = List.of(
                 "결제ID",
