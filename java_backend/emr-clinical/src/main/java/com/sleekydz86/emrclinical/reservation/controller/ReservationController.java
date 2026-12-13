@@ -39,8 +39,8 @@ public class ReservationController {
     @AuditLog(action = AuditLog.ActionType.CREATE)
     public ResponseEntity<ReservationResponse> registerReservation(
             @Valid @RequestBody ReservationCreateRequest request,
-            @AuthUser UserEntity user) {
-        ReservationEntity reservation = reservationService.createReservation(request, user.getId());
+            @AuthUser Long userId) {
+        ReservationEntity reservation = reservationService.createReservation(request, userId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ReservationResponse.from(reservation));
     }

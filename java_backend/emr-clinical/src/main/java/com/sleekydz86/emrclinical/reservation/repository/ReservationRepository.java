@@ -33,7 +33,8 @@ public interface ReservationRepository extends BaseRepository<ReservationEntity,
 
     List<ReservationEntity> findByUserEntity_Id(Long userId);
 
-    boolean existsByPatientEntity_PatientNoAndReservationDate(Long patientNo, LocalDateTime date);
+    @Query("SELECT COUNT(r) > 0 FROM Reservation r WHERE r.patientEntity.patientNo.value = :patientNo AND r.reservationDate = :date")
+    boolean existsByPatientEntity_PatientNoAndReservationDate(@Param("patientNo") Long patientNo, @Param("date") LocalDateTime date);
     Page<ReservationEntity> findAll(Pageable pageable);
     List<ReservationEntity> findAllByOrderByReservationDateAsc();
 
