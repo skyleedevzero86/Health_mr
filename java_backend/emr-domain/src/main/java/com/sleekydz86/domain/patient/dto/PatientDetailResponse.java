@@ -10,16 +10,18 @@ import java.time.LocalDateTime;
 public record PatientDetailResponse(
         Long patientNo,
         String patientName,
-        @Sensitive(type = Sensitive.MaskingType.RRN)
+        @Sensitive(type = Sensitive.MaskingType.RRN, plainRoles = {"STAFF", "MEDICAL_RECORDS"})
         String patientRrn,
         String patientGender,
         LocalDate patientBirth,
+        @Sensitive(type = Sensitive.MaskingType.ADDRESS, plainRoles = {"STAFF", "MEDICAL_RECORDS"})
         String patientAddress,
-        @Sensitive(type = Sensitive.MaskingType.EMAIL)
+        @Sensitive(type = Sensitive.MaskingType.EMAIL, plainRoles = {"STAFF"})
         String patientEmail,
-        @Sensitive(type = Sensitive.MaskingType.PHONE)
+        @Sensitive(type = Sensitive.MaskingType.PHONE, plainRoles = {"STAFF", "NURSE"})
         String patientTel,
         String patientForeign,
+        @Sensitive(type = Sensitive.MaskingType.DEFAULT, plainRoles = {"STAFF", "MEDICAL_RECORDS"})
         String patientPassport,
         String patientHypassYN,
         LocalDate patientLastVisit,

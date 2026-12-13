@@ -10,6 +10,9 @@ import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.ControllerAdvice;
+
+import java.util.HashSet;
+import java.util.Set;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 
 @ControllerAdvice
@@ -32,17 +35,15 @@ public class SensitiveDataInterceptor implements ResponseBodyAdvice<Object> {
         }
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        boolean applyMasking = shouldApplyMasking(authentication);
-
-        if (applyMasking) {
-            if (body instanceof Iterable) {
-                ((Iterable<?>) body).forEach(item -> dataMaskingService.maskSensitiveFields(item, true));
-            } else {
-                dataMaskingService.maskSensitiveFields(body, true);
-            }
+        if (!shouldApplyMasking(authentication)) {
+            return body;
         }
 
-        return body;
+        Set<String> roles = new HashSet<>();
+        if (authentication != null && authentication.isAuthenticated()) {
+            authentication.getAuthorities().forEach(authority -> roles.add(authority.getAuthority().replace("ROLE_", "")));
+        }
+        return dataMaskingService.maskCopy(body, roles);
     }
 
     private boolean shouldApplyMasking(Authentication authentication) {
