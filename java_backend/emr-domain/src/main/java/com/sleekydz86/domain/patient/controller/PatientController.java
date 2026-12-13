@@ -1,6 +1,7 @@
 package com.sleekydz86.domain.patient.controller;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.domain.patient.dto.*;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -56,15 +57,20 @@ public class PatientController {
     @PostMapping("/detail")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<PatientDetailResponse> detailPatient(
-            @RequestParam("patientNo") Long patientNo) {
-        PatientEntity patient = patientService.getPatientByNo(patientNo);
+            @AuthUser Long userId,
+            @RequestParam("patientNo") Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        PatientEntity patient = patientService.readPatientWithAudit(userId, patientNo, reason);
         return ResponseEntity.ok(PatientDetailResponse.from(patient));
     }
 
     @GetMapping("/{patientNo}")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
-    public ResponseEntity<PatientDetailResponse> getPatientByNo(@PathVariable Long patientNo) {
-        PatientEntity patient = patientService.getPatientByNo(patientNo);
+    public ResponseEntity<PatientDetailResponse> getPatientByNo(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        PatientEntity patient = patientService.readPatientWithAudit(userId, patientNo, reason);
         return ResponseEntity.ok(PatientDetailResponse.from(patient));
     }
 

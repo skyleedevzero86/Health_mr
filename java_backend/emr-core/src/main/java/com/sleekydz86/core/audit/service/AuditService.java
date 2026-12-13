@@ -7,6 +7,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sleekydz86.core.audit.entity.AuditEntity;
 import com.sleekydz86.core.audit.repository.AuditRepository;
+import com.sleekydz86.core.common.exception.custom.ValidationException;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +31,7 @@ public class AuditService {
             "patientname", "patientrrn", "patienttel", "patientemail", "patientpassport",
             "rrn", "tel", "phone", "email", "passport", "username", "name"
     );
+    public static final int MAX_REASON_LENGTH = 200;
     private final AuditRepository auditRepository;
     private final ObjectMapper objectMapper;
 
@@ -103,6 +107,30 @@ public class AuditService {
             return arrayNode;
         }
         return node;
+    }
+
+    @Transactional
+    public void logRead(Long userId, String entityType, String entityId, String reason) {
+        if (reason != null && reason.length() > MAX_REASON_LENGTH) {
+            throw new ValidationException("조회 사유는 " + MAX_REASON_LENGTH + "자 이하여야 합니다.");
+        }
+        String ipAddress = null;
+        String userAgent = null;
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            ipAddress = attributes.getRequest().getRemoteAddr();
+            userAgent = attributes.getRequest().getHeader("User-Agent");
+        }
+        auditRepository.save(AuditEntity.builder()
+                .userId(userId)
+                .actionType("READ")
+                .entityType(entityType)
+                .entityId(entityId)
+                .ipAddress(ipAddress)
+                .userAgent(userAgent != null && userAgent.length() > 500 ? userAgent.substring(0, 500) : userAgent)
+                .outcome("SUCCESS")
+                .reason(reason == null || reason.isBlank() ? null : reason)
+                .createdAt(LocalDateTime.now())
+                .build());
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

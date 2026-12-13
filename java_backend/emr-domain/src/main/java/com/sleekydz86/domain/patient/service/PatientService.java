@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.patient.service;
 
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.security.encryption.BlindIndexService;
@@ -28,10 +29,18 @@ public class PatientService implements BaseService<PatientEntity, Long> {
     private final PatientNumberGenerator patientNumberGenerator;
     private final EventPublisher eventPublisher;
     private final BlindIndexService blindIndexService;
+    private final AuditService auditService;
 
     public PatientEntity getPatientByNo(Long patientNo) {
         return patientRepository.findByPatientNo(patientNo)
                 .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
+    }
+
+    @Transactional
+    public PatientEntity readPatientWithAudit(Long userId, Long patientNo, String reason) {
+        PatientEntity patient = getPatientByNo(patientNo);
+        auditService.logRead(userId, "Patient", String.valueOf(patientNo), reason);
+        return patient;
     }
 
     public List<PatientEntity> searchPatientsByName(String name) {

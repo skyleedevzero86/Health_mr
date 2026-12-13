@@ -44,6 +44,9 @@ public class AuditEntity {
     @Column(length = 20)
     private String outcome;
 
+    @Column(length = 200)
+    private String reason;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -59,6 +62,7 @@ public class AuditEntity {
             String ipAddress,
             String userAgent,
             String outcome,
+            String reason,
             LocalDateTime createdAt
     ) {
         validate(userId, actionType, entityType, entityId);
@@ -72,6 +76,7 @@ public class AuditEntity {
         this.ipAddress = ipAddress;
         this.userAgent = userAgent;
         this.outcome = outcome != null ? outcome : "SUCCESS";
+        this.reason = reason;
         this.createdAt = createdAt != null ? createdAt : LocalDateTime.now();
     }
 
