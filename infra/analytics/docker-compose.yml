@@ -1,0 +1,146 @@
+name: health-mr-analytics
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.11.0-python3.11
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?AIRFLOW_DB_PASSWORD 값이 필요합니다}@airflow-postgres:5432/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?AIRFLOW_FERNET_KEY 값이 필요합니다}
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY:?AIRFLOW_WEBSERVER_SECRET_KEY 값이 필요합니다}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+    _PIP_ADDITIONAL_REQUIREMENTS: clickhouse-connect==0.8.15 pymysql==1.1.1 python-dotenv==1.0.1 cryptography
+    PYTHONPATH: /opt/pipeline
+    PIPELINE_DATA_DIR: /tmp/pipeline-data
+    PIPELINE_LOG_DIR: /tmp/pipeline-logs
+    MYSQL_HOST: ${PIPELINE_MYSQL_HOST:-host.docker.internal}
+    MYSQL_PORT: ${PIPELINE_MYSQL_PORT:-3307}
+    MYSQL_DATABASE: ${PIPELINE_MYSQL_DATABASE:-emr}
+    MYSQL_USERNAME: ${PIPELINE_MYSQL_USERNAME:?PIPELINE_MYSQL_USERNAME 값이 필요합니다}
+    MYSQL_PASSWORD: ${PIPELINE_MYSQL_PASSWORD:?PIPELINE_MYSQL_PASSWORD 값이 필요합니다}
+    CLICKHOUSE_HOST: clickhouse
+    CLICKHOUSE_PORT: "8123"
+    CLICKHOUSE_DATABASE: ${CLICKHOUSE_DB:-emr_analytics}
+    CLICKHOUSE_USERNAME: ${CLICKHOUSE_USER:?CLICKHOUSE_USER 값이 필요합니다}
+    CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD 값이 필요합니다}
+    ANALYTICS_PATIENT_KEY_SECRET: ${ANALYTICS_PATIENT_KEY_SECRET:-}
+  volumes:
+    - ../../java_backend/app/airflow/dags:/opt/airflow/dags:ro
+    - ../../java_backend/pipeline-python:/opt/pipeline:ro
+    - airflow_logs:/opt/airflow/logs
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  user: "50000:0"
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: health-mr-clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-emr_analytics}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?CLICKHOUSE_USER 값이 필요합니다}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD 값이 필요합니다}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:19000:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8123/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  clickhouse-init:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: health-mr-clickhouse-init
+    restart: "no"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-emr_analytics}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    volumes:
+      - ../../java_backend/pipeline-python/sql/clickhouse:/sql:ro
+    entrypoint:
+      - sh
+      - -c
+      - |
+        for f in /sql/*.sql; do
+          clickhouse-client --host clickhouse --database "$${CLICKHOUSE_DB}" --user "$${CLICKHOUSE_USER}" --password "$${CLICKHOUSE_PASSWORD}" --multiquery < "$$f" || exit 1
+          echo "적용 $$f"
+        done
+
+  airflow-postgres:
+    image: postgres:16-alpine
+    container_name: health-mr-airflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?AIRFLOW_DB_PASSWORD 값이 필요합니다}
+    volumes:
+      - airflow_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: health-mr-airflow-webserver
+    command:
+      - bash
+      - -c
+      - |
+        airflow db migrate
+        airflow users create --username "$${AIRFLOW_ADMIN_USER}" --password "$${AIRFLOW_ADMIN_PASSWORD}" --firstname Admin --lastname User --role Admin --email admin@example.com || true
+        exec airflow webserver
+    environment:
+      <<: *airflow-env
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:?AIRFLOW_ADMIN_USER 값이 필요합니다}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?AIRFLOW_ADMIN_PASSWORD 값이 필요합니다}
+    ports:
+      - "127.0.0.1:8088:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      clickhouse-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: health-mr-airflow-scheduler
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+    depends_on:
+      airflow-webserver:
+        condition: service_healthy
+
+volumes:
+  clickhouse_data:
+  airflow_pg_data:
+  airflow_logs:
