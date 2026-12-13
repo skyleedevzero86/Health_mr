@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.journal.dto.ExaminationJournalRegisterRequest;
 import com.sleekydz86.support.examination.journal.dto.ExaminationJournalResponse;
 import com.sleekydz86.support.examination.journal.dto.ExaminationJournalUpdateRequest;
@@ -21,6 +22,7 @@ public class ExaminationJournalController {
     private final ExaminationJournalService journalService;
 
     @PostMapping("/register")
+    @AuthRole(roles = {"DOCTOR", "NURSE"})
     public ResponseEntity<Map<String, Object>> registerJournal(@RequestBody ExaminationJournalRegisterRequest request) {
         try {
             ExaminationJournalResponse response = journalService.registerJournal(request);
@@ -42,6 +44,7 @@ public class ExaminationJournalController {
     }
 
     @GetMapping("/{journalId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getJournal(
             @AuthUser Long userId,
             @PathVariable Long journalId,
@@ -61,6 +64,7 @@ public class ExaminationJournalController {
     }
 
     @GetMapping("/patient/{patientNo}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getJournalsByPatient(
             @AuthUser Long userId,
             @PathVariable Long patientNo,
@@ -82,6 +86,7 @@ public class ExaminationJournalController {
     }
 
     @GetMapping("/examination/{examinationId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getJournalsByExamination(
             @AuthUser Long userId,
             @PathVariable Long examinationId,
@@ -103,6 +108,7 @@ public class ExaminationJournalController {
     }
 
     @GetMapping("/treatment/{treatmentId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getJournalsByTreatment(
             @AuthUser Long userId,
             @PathVariable Long treatmentId,
@@ -124,6 +130,7 @@ public class ExaminationJournalController {
     }
 
     @PutMapping("/{journalId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE"})
     public ResponseEntity<Map<String, Object>> updateJournal(
             @PathVariable Long journalId,
             @RequestBody ExaminationJournalUpdateRequest request) {
@@ -142,6 +149,7 @@ public class ExaminationJournalController {
     }
 
     @DeleteMapping("/{journalId}")
+    @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteJournal(@PathVariable Long journalId) {
         try {
             ExaminationJournalResponse response = journalService.deleteJournal(journalId);

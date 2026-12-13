@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleRegisterRequest;
 import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleResponse;
 import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleUpdateRequest;
@@ -22,6 +23,7 @@ public class ExaminationScheduleController {
     private final ExaminationScheduleService scheduleService;
 
     @PostMapping("/register")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerSchedule(@RequestBody ExaminationScheduleRegisterRequest request) {
         try {
             ExaminationScheduleResponse response = scheduleService.registerSchedule(request);
@@ -43,6 +45,7 @@ public class ExaminationScheduleController {
     }
 
     @GetMapping("/{scheduleId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getSchedule(
             @AuthUser Long userId,
             @PathVariable Long scheduleId,
@@ -62,6 +65,7 @@ public class ExaminationScheduleController {
     }
 
     @GetMapping("/patient/{patientNo}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getSchedulesByPatient(
             @AuthUser Long userId,
             @PathVariable Long patientNo,
@@ -83,6 +87,7 @@ public class ExaminationScheduleController {
     }
 
     @GetMapping("/examination/{examinationId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getSchedulesByExamination(
             @AuthUser Long userId,
             @PathVariable Long examinationId,
@@ -104,6 +109,7 @@ public class ExaminationScheduleController {
     }
 
     @GetMapping("/date/{date}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getSchedulesByDate(
             @AuthUser Long userId,
             @PathVariable LocalDate date,
@@ -125,6 +131,7 @@ public class ExaminationScheduleController {
     }
 
     @PutMapping("/{scheduleId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateSchedule(
             @PathVariable Long scheduleId,
             @RequestBody ExaminationScheduleUpdateRequest request) {
@@ -143,6 +150,7 @@ public class ExaminationScheduleController {
     }
 
     @DeleteMapping("/{scheduleId}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> deleteSchedule(@PathVariable Long scheduleId) {
         try {
             ExaminationScheduleResponse response = scheduleService.deleteSchedule(scheduleId);

@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.dto.ExaminationRegisterRequest;
 import com.sleekydz86.support.examination.dto.ExaminationResponse;
 import com.sleekydz86.support.examination.dto.ExaminationUpdateRequest;
@@ -20,6 +21,7 @@ public class ExaminationController {
     private final ExaminationService examinationService;
 
     @PostMapping("/register")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerExamination(@RequestBody ExaminationRegisterRequest request) {
         ExaminationEntity responseData = examinationService.registerExamination(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
@@ -29,6 +31,7 @@ public class ExaminationController {
     }
 
     @GetMapping("/read/{examinationId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> viewExamination(@PathVariable Long examinationId) {
         ExaminationResponse examinationResponse = examinationService.readExamination(examinationId);
         return ResponseEntity.ok(Map.of(
@@ -38,6 +41,7 @@ public class ExaminationController {
     }
 
     @GetMapping("/read/equipment/{equipmentId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getExaminationByEquipmentId(@PathVariable("equipmentId") Long equipmentId) {
         List<ExaminationResponse> examinationResponses = examinationService.readExaminationByEquipmentId(equipmentId);
         return ResponseEntity.ok(Map.of(
@@ -47,6 +51,7 @@ public class ExaminationController {
     }
 
     @GetMapping("/read/all")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getAllExaminationInfo() {
         List<ExaminationResponse> examinationResponses = examinationService.readAllExamination();
         return ResponseEntity.ok(Map.of(
@@ -56,6 +61,7 @@ public class ExaminationController {
     }
 
     @PostMapping("/update/{examinationId}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateExamination(
             @PathVariable Long examinationId,
             @RequestBody ExaminationUpdateRequest request) {
@@ -67,6 +73,7 @@ public class ExaminationController {
     }
 
     @PostMapping("/delete/{examinationId}")
+    @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteExamination(@PathVariable Long examinationId) {
         ExaminationResponse deletedExamination = examinationService.deleteExamination(examinationId);
         return ResponseEntity.ok(Map.of(

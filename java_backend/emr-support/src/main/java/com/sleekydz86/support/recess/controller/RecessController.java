@@ -1,5 +1,6 @@
 package com.sleekydz86.support.recess.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.support.recess.dto.RecessRequest;
 import com.sleekydz86.support.recess.dto.RecessResponse;
@@ -19,6 +20,7 @@ public class RecessController {
     private final RecessService recessService;
 
     @PostMapping
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> register(@RequestBody RecessRequest req) {
         RecessResponse dto = recessService.registerRecess(req);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
@@ -28,6 +30,7 @@ public class RecessController {
     }
 
     @PutMapping("/{id}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> update(
             @PathVariable Long id,
             @RequestBody RecessRequest req) {
@@ -39,6 +42,7 @@ public class RecessController {
     }
 
     @DeleteMapping("/{id}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> delete(@PathVariable Long id) {
         recessService.deleteRecess(id);
         return ResponseEntity.status(HttpStatus.NO_CONTENT).body(Map.of(

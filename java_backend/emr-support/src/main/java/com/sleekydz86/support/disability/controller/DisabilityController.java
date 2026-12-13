@@ -22,6 +22,7 @@ public class DisabilityController {
     private final DisabilityService disabilityService;
 
     @PostMapping("/register")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerDisability(
             @RequestBody DisabilityRegisterRequest request) {
         DisabilityEntity responseData = disabilityService.registerDisability(request);
@@ -38,6 +39,7 @@ public class DisabilityController {
     }
 
     @GetMapping("/read/{patientNo}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> viewDisability(@PathVariable Long patientNo) {
         DisabilityResponse disabilityResponse = disabilityService.readDisabilityByPatientNo(patientNo);
         return ResponseEntity.ok(Map.of(
@@ -47,6 +49,7 @@ public class DisabilityController {
     }
 
     @GetMapping("/read/all")
+    @AuthRole(roles = {"MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getAllDisabilityInfo() {
         List<DisabilityResponse> disabilityResponses = disabilityService.readAllDisabilities();
         return ResponseEntity.ok(Map.of(
@@ -56,6 +59,7 @@ public class DisabilityController {
     }
 
     @PostMapping("/update/{patientNo}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateDisability(
             @PathVariable Long patientNo,
             @RequestBody DisabilityUpdateRequest request) {
@@ -67,6 +71,7 @@ public class DisabilityController {
     }
 
     @PostMapping("/delete/{patientNo}")
+    @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteDisability(@PathVariable Long patientNo) {
         DisabilityResponse deletedDisability = disabilityService.deleteDisability(patientNo);
         return ResponseEntity.ok(Map.of(

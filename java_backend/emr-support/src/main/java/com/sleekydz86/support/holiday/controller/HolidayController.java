@@ -1,5 +1,6 @@
 package com.sleekydz86.support.holiday.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.holiday.dto.HolidayRequest;
 import com.sleekydz86.support.holiday.dto.HolidayResponse;
 import com.sleekydz86.support.holiday.service.HolidayService;
@@ -18,6 +19,7 @@ public class HolidayController {
     private final HolidayService holidayService;
 
     @PostMapping
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> register(@RequestBody HolidayRequest req) {
         HolidayResponse dto = holidayService.registerHoliday(req);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
@@ -27,6 +29,7 @@ public class HolidayController {
     }
 
     @PutMapping("/{id}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> update(
             @PathVariable Long id,
             @RequestBody HolidayRequest req) {
@@ -38,6 +41,7 @@ public class HolidayController {
     }
 
     @DeleteMapping("/{id}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> delete(@PathVariable Long id) {
         holidayService.deleteHoliday(id);
         return ResponseEntity.status(HttpStatus.NO_CONTENT).body(Map.of(

@@ -1,5 +1,6 @@
 package com.sleekydz86.support.equipment.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.equipment.dto.EquipmentRegisterRequest;
 import com.sleekydz86.support.equipment.dto.EquipmentResponse;
 import com.sleekydz86.support.equipment.dto.EquipmentUpdateRequest;
@@ -20,6 +21,7 @@ public class EquipmentController {
     private final EquipmentService equipmentService;
 
     @PostMapping("/register")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerEquipment(@RequestBody EquipmentRegisterRequest request) {
         EquipmentEntity responseData = equipmentService.registerEquipment(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
@@ -29,6 +31,7 @@ public class EquipmentController {
     }
 
     @GetMapping("/read/{equipmentId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> viewEquipment(@PathVariable Long equipmentId) {
         EquipmentResponse equipmentResponse = equipmentService.readEquipment(equipmentId);
         return ResponseEntity.ok(Map.of(
@@ -38,6 +41,7 @@ public class EquipmentController {
     }
 
     @GetMapping("/read/name/{equipmentName}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getEquipmentByEquipmentName(@PathVariable String equipmentName) {
         List<EquipmentResponse> equipmentResponses = equipmentService.readEquipmentByEquipmentName(equipmentName);
         return ResponseEntity.ok(Map.of(
@@ -47,6 +51,7 @@ public class EquipmentController {
     }
 
     @GetMapping("/read/all")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAllEquipmentInfo() {
         List<EquipmentResponse> equipmentResponses = equipmentService.readAllEquipment();
         return ResponseEntity.ok(Map.of(
@@ -56,6 +61,7 @@ public class EquipmentController {
     }
 
     @PostMapping("/update/{equipmentId}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateEquipment(
             @PathVariable Long equipmentId,
             @RequestBody EquipmentUpdateRequest request) {
@@ -67,6 +73,7 @@ public class EquipmentController {
     }
 
     @PostMapping("/delete/{equipmentId}")
+    @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteEquipment(@PathVariable Long equipmentId) {
         EquipmentResponse deletedEquipment = equipmentService.deleteEquipment(equipmentId);
         return ResponseEntity.ok(Map.of(
