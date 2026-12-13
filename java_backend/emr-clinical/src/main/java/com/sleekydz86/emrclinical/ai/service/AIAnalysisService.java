@@ -107,6 +107,13 @@ public class AIAnalysisService {
         return response;
     }
 
+    @Transactional
+    public PatientHistoryAnalysisResponse readPatientHistoryAnalysis(Long userId, Long patientNo, String reason) {
+        PatientHistoryAnalysisResponse response = analyzePatientHistory(userId, patientNo);
+        auditService.logRead(userId, "PatientHistoryAnalysis", "patient:" + patientNo, reason);
+        return response;
+    }
+
     public PatientHistoryAnalysisResponse analyzePatientHistory(Long userId, Long patientNo) {
         return analyzePatientHistoryInternal(patientNo, userId, true);
     }
