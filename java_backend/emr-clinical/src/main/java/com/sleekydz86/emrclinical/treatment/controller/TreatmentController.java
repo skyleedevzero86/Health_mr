@@ -2,6 +2,7 @@ package com.sleekydz86.emrclinical.treatment.controller;
 
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
 import com.sleekydz86.emrclinical.treatment.dto.TreatmentCompleteRequest;
 import com.sleekydz86.emrclinical.treatment.dto.TreatmentCreateRequest;
@@ -58,14 +59,19 @@ public class TreatmentController {
 
     @GetMapping("/{treatmentId}")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
-    public ResponseEntity<TreatmentDetailResponse> getTreatmentDetail(@PathVariable Long treatmentId) {
-        TreatmentEntity treatment = treatmentService.getTreatmentById(treatmentId);
+    public ResponseEntity<TreatmentDetailResponse> getTreatmentDetail(
+            @AuthUser Long userId,
+            @PathVariable Long treatmentId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        TreatmentEntity treatment = treatmentService.readTreatmentById(userId, treatmentId, reason);
         return ResponseEntity.ok(TreatmentDetailResponse.from(treatment));
     }
 
     @GetMapping
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getAllTreatments(
+            @AuthUser Long userId,
+            
             @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable,
             @RequestParam(required = false) Long patientNo,
             @RequestParam(required = false) Long doctorId,
@@ -73,19 +79,20 @@ public class TreatmentController {
             @RequestParam(required = false) TreatmentType treatmentType,
             @RequestParam(required = false) TreatmentStatus treatmentStatus,
             @RequestParam(required = false) LocalDate startDate,
-            @RequestParam(required = false) LocalDate endDate) {
+            @RequestParam(required = false) LocalDate endDate,
+            @RequestParam(value = "reason", required = false) String reason) {
 
         Page<TreatmentEntity> treatments;
         if (patientNo != null) {
-            treatments = treatmentService.getTreatmentsByPatientNo(patientNo, pageable);
+            treatments = treatmentService.readTreatmentsByPatientNo(userId, patientNo, pageable, reason);
         } else if (doctorId != null) {
-            treatments = treatmentService.getTreatmentsByDoctor(doctorId, pageable);
+            treatments = treatmentService.readTreatmentsByDoctor(userId, doctorId, pageable, reason);
         } else if (treatmentType != null) {
-            treatments = treatmentService.getTreatmentsByType(treatmentType, pageable);
+            treatments = treatmentService.readTreatmentsByType(userId, treatmentType, pageable, reason);
         } else if (treatmentStatus != null) {
-            treatments = treatmentService.getTreatmentsByStatus(treatmentStatus, pageable);
+            treatments = treatmentService.readTreatmentsByStatus(userId, treatmentStatus, pageable, reason);
         } else {
-            treatments = treatmentService.getAllTreatments(pageable);
+            treatments = treatmentService.readAllTreatments(userId, pageable, reason);
         }
 
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
@@ -94,59 +101,79 @@ public class TreatmentController {
     @GetMapping("/patient/{patientNo}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByPatient(
+            @AuthUser Long userId,
+            
             @PathVariable Long patientNo,
-            @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<TreatmentEntity> treatments = treatmentService.getTreatmentsByPatientNo(patientNo, pageable);
+            @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<TreatmentEntity> treatments = treatmentService.readTreatmentsByPatientNo(userId, patientNo, pageable, reason);
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
     }
 
     @GetMapping("/doctor/{doctorId}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByDoctor(
+            @AuthUser Long userId,
+            
             @PathVariable Long doctorId,
-            @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<TreatmentEntity> treatments = treatmentService.getTreatmentsByDoctor(doctorId, pageable);
+            @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<TreatmentEntity> treatments = treatmentService.readTreatmentsByDoctor(userId, doctorId, pageable, reason);
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
     }
 
     @GetMapping("/type/{type}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByType(
+            @AuthUser Long userId,
+            
             @PathVariable TreatmentType type,
-            @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<TreatmentEntity> treatments = treatmentService.getTreatmentsByType(type, pageable);
+            @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<TreatmentEntity> treatments = treatmentService.readTreatmentsByType(userId, type, pageable, reason);
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
     }
 
     @GetMapping("/status/{status}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByStatus(
+            @AuthUser Long userId,
+            
             @PathVariable TreatmentStatus status,
-            @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<TreatmentEntity> treatments = treatmentService.getTreatmentsByStatus(status, pageable);
+            @PageableDefault(size = 20, sort = "treatmentDate", direction = Sort.Direction.DESC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<TreatmentEntity> treatments = treatmentService.readTreatmentsByStatus(userId, status, pageable, reason);
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
     }
 
     @GetMapping("/date-range")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<List<TreatmentResponse>> getTreatmentsByDateRange(
+            @AuthUser Long userId,
+            
             @RequestParam LocalDate start,
-            @RequestParam LocalDate end) {
-        List<TreatmentEntity> treatments = treatmentService.getTreatmentsByDateRange(start, end);
+            @RequestParam LocalDate end,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<TreatmentEntity> treatments = treatmentService.readTreatmentsByDateRange(userId, start, end, reason);
         return ResponseEntity.ok(treatments.stream().map(TreatmentResponse::from).toList());
     }
 
     @GetMapping("/today")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
-    public ResponseEntity<List<TreatmentResponse>> getTodayTreatments() {
-        List<TreatmentEntity> treatments = treatmentService.getTodayTreatments();
+    public ResponseEntity<List<TreatmentResponse>> getTodayTreatments(
+            @AuthUser Long userId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<TreatmentEntity> treatments = treatmentService.readTodayTreatments(userId, reason);
         return ResponseEntity.ok(treatments.stream().map(TreatmentResponse::from).toList());
     }
 
     @GetMapping("/checkin/{checkInId}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
-    public ResponseEntity<TreatmentResponse> getTreatmentByCheckIn(@PathVariable Long checkInId) {
-        TreatmentEntity treatment = treatmentService.getTreatmentByCheckInId(checkInId);
+    public ResponseEntity<TreatmentResponse> getTreatmentByCheckIn(
+            @AuthUser Long userId,
+            @PathVariable Long checkInId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        TreatmentEntity treatment = treatmentService.readTreatmentByCheckInId(userId, checkInId, reason);
         return ResponseEntity.ok(TreatmentResponse.from(treatment));
     }
 
@@ -213,26 +240,16 @@ public class TreatmentController {
     @GetMapping("/export")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public void exportTreatmentsToExcel(
+            @AuthUser Long userId,
+            @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(required = false) Long patientNo,
             @RequestParam(required = false) Long doctorId,
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate,
             HttpServletResponse response) throws IOException {
 
-        List<TreatmentEntity> treatments;
-        if (patientNo != null) {
-            treatments = treatmentService
-                    .getTreatmentsByPatientNo(patientNo, Pageable.unpaged())
-                    .getContent();
-        } else if (doctorId != null) {
-            treatments = treatmentService
-                    .getTreatmentsByDoctor(doctorId, Pageable.unpaged())
-                    .getContent();
-        } else if (startDate != null && endDate != null) {
-            treatments = treatmentService.getTreatmentsByDateRange(startDate, endDate);
-        } else {
-            treatments = treatmentService.getAllTreatments(Pageable.unpaged()).getContent();
-        }
+        List<TreatmentEntity> treatments = treatmentService.readTreatmentsForExport(
+                userId, patientNo, doctorId, startDate, endDate, reason);
 
         List<String> headers = List.of(
                 "진료ID",

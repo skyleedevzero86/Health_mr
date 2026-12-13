@@ -40,6 +40,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import com.sleekydz86.core.audit.service.AuditService;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,6 +65,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     private final EmergencyTreatmentRepository emergencyTreatmentRepository;
     private final TreatmentNotificationService treatmentNotificationService;
     private final ObjectProvider<TreatmentPaymentGuard> treatmentPaymentGuard;
+    private final AuditService auditService;
 
     @Value("${clinical.integration.auto-complete-reservation-on-treatment-complete:true}")
     private boolean autoCompleteReservationOnTreatmentComplete;
@@ -160,6 +162,91 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
                 emergencyTreatmentRepository.save(emergencyTreatment);
                 break;
         }
+    }
+
+    @Transactional
+    public TreatmentEntity readTreatmentById(Long userId, Long treatmentId, String reason) {
+        TreatmentEntity treatment = getTreatmentById(treatmentId);
+        auditService.logRead(userId, "Treatment", String.valueOf(treatmentId), reason);
+        return treatment;
+    }
+
+    @Transactional
+    public TreatmentEntity readTreatmentByCheckInId(Long userId, Long checkInId, String reason) {
+        TreatmentEntity treatment = getTreatmentByCheckInId(checkInId);
+        auditService.logRead(userId, "Treatment", String.valueOf(treatment.getTreatmentId()), reason);
+        return treatment;
+    }
+
+    @Transactional
+    public Page<TreatmentEntity> readTreatmentsByPatientNo(Long userId, Long patientNo, Pageable pageable, String reason) {
+        Page<TreatmentEntity> treatments = getTreatmentsByPatientNo(patientNo, pageable);
+        auditService.logRead(userId, "Treatment", "patient:" + patientNo, reason);
+        return treatments;
+    }
+
+    @Transactional
+    public Page<TreatmentEntity> readTreatmentsByDoctor(Long userId, Long doctorId, Pageable pageable, String reason) {
+        Page<TreatmentEntity> treatments = getTreatmentsByDoctor(doctorId, pageable);
+        auditService.logRead(userId, "Treatment", "doctor:" + doctorId, reason);
+        return treatments;
+    }
+
+    @Transactional
+    public Page<TreatmentEntity> readTreatmentsByType(Long userId, TreatmentType type, Pageable pageable, String reason) {
+        Page<TreatmentEntity> treatments = getTreatmentsByType(type, pageable);
+        auditService.logRead(userId, "Treatment", "type:" + type, reason);
+        return treatments;
+    }
+
+    @Transactional
+    public Page<TreatmentEntity> readTreatmentsByStatus(Long userId, TreatmentStatus status, Pageable pageable, String reason) {
+        Page<TreatmentEntity> treatments = getTreatmentsByStatus(status, pageable);
+        auditService.logRead(userId, "Treatment", "status:" + status, reason);
+        return treatments;
+    }
+
+    @Transactional
+    public Page<TreatmentEntity> readAllTreatments(Long userId, Pageable pageable, String reason) {
+        Page<TreatmentEntity> treatments = getAllTreatments(pageable);
+        auditService.logRead(userId, "Treatment", "all", reason);
+        return treatments;
+    }
+
+    @Transactional
+    public List<TreatmentEntity> readTreatmentsByDateRange(Long userId, LocalDate start, LocalDate end, String reason) {
+        List<TreatmentEntity> treatments = getTreatmentsByDateRange(start, end);
+        auditService.logRead(userId, "Treatment", "date-range:" + start + "~" + end, reason);
+        return treatments;
+    }
+
+    @Transactional
+    public List<TreatmentEntity> readTodayTreatments(Long userId, String reason) {
+        List<TreatmentEntity> treatments = getTodayTreatments();
+        auditService.logRead(userId, "Treatment", "today", reason);
+        return treatments;
+    }
+
+    @Transactional
+    public List<TreatmentEntity> readTreatmentsForExport(
+            Long userId, Long patientNo, Long doctorId, LocalDate startDate, LocalDate endDate, String reason) {
+        List<TreatmentEntity> treatments;
+        String target;
+        if (patientNo != null) {
+            treatments = getTreatmentsByPatientNo(patientNo, Pageable.unpaged()).getContent();
+            target = "export:patient:" + patientNo;
+        } else if (doctorId != null) {
+            treatments = getTreatmentsByDoctor(doctorId, Pageable.unpaged()).getContent();
+            target = "export:doctor:" + doctorId;
+        } else if (startDate != null && endDate != null) {
+            treatments = getTreatmentsByDateRange(startDate, endDate);
+            target = "export:date-range:" + startDate + "~" + endDate;
+        } else {
+            treatments = getAllTreatments(Pageable.unpaged()).getContent();
+            target = "export:all";
+        }
+        auditService.logRead(userId, "Treatment", target, reason);
+        return treatments;
     }
 
     public TreatmentEntity getTreatmentById(Long treatmentId) {
