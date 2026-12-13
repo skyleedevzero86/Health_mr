@@ -14,6 +14,7 @@ import com.sleekydz86.support.examination.journal.dto.BloodBankUpdateRequest;
 import com.sleekydz86.support.examination.journal.repository.BloodBankRepository;
 import com.sleekydz86.support.examination.repository.ExaminationRepository;
 import org.springframework.transaction.annotation.Transactional;
+import com.sleekydz86.core.audit.service.AuditService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.util.List;
@@ -28,6 +29,7 @@ public class BloodBankService {
     private final PatientRepository patientRepository;
     private final TreatmentRepository treatmentRepository;
     private final UserRepository userRepository;
+    private final AuditService auditService;
 
     @Transactional
     public BloodBankResponse registerBloodBank(BloodBankRegisterRequest request) {
@@ -56,6 +58,27 @@ public class BloodBankService {
 
         BloodBankEntity saved = bloodBankRepository.save(bloodBank);
         return toResponse(saved);
+    }
+
+    @Transactional
+    public BloodBankResponse readBloodBank(Long userId, Long bloodBankId, String reason) {
+        BloodBankResponse response = getBloodBank(bloodBankId);
+        auditService.logRead(userId, "BloodBank", String.valueOf(bloodBankId), reason);
+        return response;
+    }
+
+    @Transactional
+    public List<BloodBankResponse> readBloodBanksByPatient(Long userId, Long patientNo, String reason) {
+        List<BloodBankResponse> responses = getBloodBanksByPatient(patientNo);
+        auditService.logRead(userId, "BloodBank", "patient:" + patientNo, reason);
+        return responses;
+    }
+
+    @Transactional
+    public List<BloodBankResponse> readBloodBanksByBloodType(Long userId, String bloodType, String reason) {
+        List<BloodBankResponse> responses = getBloodBanksByBloodType(bloodType);
+        auditService.logRead(userId, "BloodBank", "blood-type:" + bloodType, reason);
+        return responses;
     }
 
     @Transactional(readOnly = true)

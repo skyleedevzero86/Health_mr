@@ -1,6 +1,8 @@
 package com.sleekydz86.support.examination.journal.controller;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
+import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.support.examination.journal.dto.ExaminationResultRegisterRequest;
 import com.sleekydz86.support.examination.journal.dto.ExaminationResultResponse;
 import com.sleekydz86.support.examination.journal.dto.ExaminationResultUpdateRequest;
@@ -44,9 +46,12 @@ public class ExaminationResultController {
 
     @GetMapping("/{resultId}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
-    public ResponseEntity<Map<String, Object>> getResult(@PathVariable Long resultId) {
+    public ResponseEntity<Map<String, Object>> getResult(
+            @AuthUser Long userId,
+            @PathVariable Long resultId,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            ExaminationResultResponse response = resultService.getResult(resultId);
+            ExaminationResultResponse response = resultService.readResult(userId, resultId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "검사 결과 조회 성공",
                     "data", response
@@ -61,13 +66,18 @@ public class ExaminationResultController {
 
     @GetMapping("/patient/{patientNo}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
-    public ResponseEntity<Map<String, Object>> getResultsByPatient(@PathVariable Long patientNo) {
+    public ResponseEntity<Map<String, Object>> getResultsByPatient(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<ExaminationResultResponse> responses = resultService.getResultsByPatient(patientNo);
+            List<ExaminationResultResponse> responses = resultService.readResultsByPatient(userId, patientNo, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "환자별 검사 결과 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "환자별 검사 결과 조회 중 오류가 발생했습니다.",
@@ -78,13 +88,18 @@ public class ExaminationResultController {
 
     @GetMapping("/examination/{examinationId}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
-    public ResponseEntity<Map<String, Object>> getResultsByExamination(@PathVariable Long examinationId) {
+    public ResponseEntity<Map<String, Object>> getResultsByExamination(
+            @AuthUser Long userId,
+            @PathVariable Long examinationId,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<ExaminationResultResponse> responses = resultService.getResultsByExamination(examinationId);
+            List<ExaminationResultResponse> responses = resultService.readResultsByExamination(userId, examinationId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "검사별 검사 결과 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "검사별 검사 결과 조회 중 오류가 발생했습니다.",
@@ -95,13 +110,18 @@ public class ExaminationResultController {
 
     @GetMapping("/date/{date}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
-    public ResponseEntity<Map<String, Object>> getResultsByDate(@PathVariable LocalDate date) {
+    public ResponseEntity<Map<String, Object>> getResultsByDate(
+            @AuthUser Long userId,
+            @PathVariable LocalDate date,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<ExaminationResultResponse> responses = resultService.getResultsByDate(date);
+            List<ExaminationResultResponse> responses = resultService.readResultsByDate(userId, date, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "날짜별 검사 결과 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "날짜별 검사 결과 조회 중 오류가 발생했습니다.",
