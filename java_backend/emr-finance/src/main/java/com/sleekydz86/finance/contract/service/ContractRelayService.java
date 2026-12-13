@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.contract.service;
 
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -32,11 +33,47 @@ public class ContractRelayService implements BaseService<ContractRelayEntity, Lo
     private final ContractRepository contractRepository;
     private final PatientService patientService;
     private final ContractService contractService;
+    private final AuditService auditService;
 
     public ContractRelayResponse getContractRelayById(Long contractRelayId) {
         ContractRelayEntity relay = validateExists(contractRelayRepository, contractRelayId,
                 "연결을 찾을 수 없습니다. ID: " + contractRelayId);
         return ContractRelayResponse.from(relay);
+    }
+
+    @Transactional
+    public ContractRelayDetailResponse readContractRelayDetail(Long userId, Long contractRelayId, String reason) {
+        ContractRelayDetailResponse response = getContractRelayDetailById(contractRelayId);
+        auditService.logRead(userId, "ContractRelay", String.valueOf(contractRelayId), reason);
+        return response;
+    }
+
+    @Transactional
+    public Page<ContractRelayResponse> readAllContractRelays(Long userId, Pageable pageable, String reason) {
+        Page<ContractRelayResponse> relays = getAllContractRelays(pageable);
+        auditService.logRead(userId, "ContractRelay", "all", reason);
+        return relays;
+    }
+
+    @Transactional
+    public List<ContractRelayResponse> readContractRelaysByPatientNo(Long userId, Long patientNo, String reason) {
+        List<ContractRelayResponse> relays = getContractRelaysByPatientNo(patientNo);
+        auditService.logRead(userId, "ContractRelay", "patient:" + patientNo, reason);
+        return relays;
+    }
+
+    @Transactional
+    public List<ContractRelayResponse> readActiveContractRelaysByPatientNo(Long userId, Long patientNo, String reason) {
+        List<ContractRelayResponse> relays = getActiveContractRelaysByPatientNo(patientNo);
+        auditService.logRead(userId, "ContractRelay", "patient:" + patientNo + ":active", reason);
+        return relays;
+    }
+
+    @Transactional
+    public Page<ContractRelayResponse> readContractRelaysByContractCode(Long userId, Long contractCode, Pageable pageable, String reason) {
+        Page<ContractRelayResponse> relays = getContractRelaysByContractCode(contractCode, pageable);
+        auditService.logRead(userId, "ContractRelay", "contract:" + contractCode, reason);
+        return relays;
     }
 
     public ContractRelayDetailResponse getContractRelayDetailById(Long contractRelayId) {

@@ -1,6 +1,7 @@
 package com.sleekydz86.finance.contract.controller;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.finance.contract.dto.ContractRelayDetailResponse;
 import com.sleekydz86.finance.contract.dto.ContractRelayRequest;
 import com.sleekydz86.finance.contract.dto.ContractRelayResponse;
@@ -36,8 +37,11 @@ public class ContractRelayController {
 
     @GetMapping("/{contractRelayId}")
     @AuthRole({"STAFF", "ADMIN"})
-    public ResponseEntity<Map<String, Object>> getContractRelay(@PathVariable Long contractRelayId) {
-        ContractRelayDetailResponse response = contractRelayService.getContractRelayDetailById(contractRelayId);
+    public ResponseEntity<Map<String, Object>> getContractRelay(
+            @AuthUser Long userId,
+            @PathVariable Long contractRelayId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        ContractRelayDetailResponse response = contractRelayService.readContractRelayDetail(userId, contractRelayId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "연결 조회 성공",
                 "data", response
@@ -46,15 +50,21 @@ public class ContractRelayController {
 
     @GetMapping
     @AuthRole({"STAFF", "ADMIN"})
-    public ResponseEntity<Page<ContractRelayResponse>> getAllContractRelays(Pageable pageable) {
-        Page<ContractRelayResponse> relays = contractRelayService.getAllContractRelays(pageable);
+    public ResponseEntity<Page<ContractRelayResponse>> getAllContractRelays(
+            @AuthUser Long userId,
+            Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<ContractRelayResponse> relays = contractRelayService.readAllContractRelays(userId, pageable, reason);
         return ResponseEntity.ok(relays);
     }
 
     @GetMapping("/patient/{patientNo}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
-    public ResponseEntity<Map<String, Object>> getContractRelaysByPatientNo(@PathVariable Long patientNo) {
-        List<ContractRelayResponse> relays = contractRelayService.getContractRelaysByPatientNo(patientNo);
+    public ResponseEntity<Map<String, Object>> getContractRelaysByPatientNo(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<ContractRelayResponse> relays = contractRelayService.readContractRelaysByPatientNo(userId, patientNo, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "연결 조회 성공",
                 "data", relays
@@ -63,8 +73,11 @@ public class ContractRelayController {
 
     @GetMapping("/patient/{patientNo}/active")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
-    public ResponseEntity<Map<String, Object>> getActiveContractRelaysByPatientNo(@PathVariable Long patientNo) {
-        List<ContractRelayResponse> relays = contractRelayService.getActiveContractRelaysByPatientNo(patientNo);
+    public ResponseEntity<Map<String, Object>> getActiveContractRelaysByPatientNo(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<ContractRelayResponse> relays = contractRelayService.readActiveContractRelaysByPatientNo(userId, patientNo, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "활성화된 연결 조회 성공",
                 "data", relays
@@ -74,9 +87,11 @@ public class ContractRelayController {
     @GetMapping("/contract/{contractCode}")
     @AuthRole({"STAFF", "ADMIN"})
     public ResponseEntity<Page<ContractRelayResponse>> getContractRelaysByContractCode(
+            @AuthUser Long userId,
             @PathVariable Long contractCode,
-            Pageable pageable) {
-        Page<ContractRelayResponse> relays = contractRelayService.getContractRelaysByContractCode(contractCode, pageable);
+            Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<ContractRelayResponse> relays = contractRelayService.readContractRelaysByContractCode(userId, contractCode, pageable, reason);
         return ResponseEntity.ok(relays);
     }
 

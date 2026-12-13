@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.service;
 
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
@@ -45,6 +46,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     private final MedicalFeeNotificationService medicalFeeNotificationService;
     private final RedisTemplate<String, Object> redisTemplate;
     private final NonCoveredMedicalFeeSyncService nonCoveredMedicalFeeSyncService;
+    private final AuditService auditService;
 
     private static final String CACHE_PREFIX_MEDICAL_FEE = "medicalfee:";
     private static final String CACHE_PREFIX_MEDICAL_FEE_TREATMENT = "medicalfee:treatment:";
@@ -111,6 +113,65 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
         MedicalFeeEntity medicalFee = validateExists(medicalFeeRepository, medicalFeeId,
                 "진료비를 찾을 수 없습니다. ID: " + medicalFeeId);
         return MedicalFeeResponse.from(medicalFee);
+    }
+
+    @Transactional
+    public MedicalFeeDetailResponse readMedicalFeeDetail(Long userId, Long medicalFeeId, String reason) {
+        MedicalFeeDetailResponse response = getMedicalFeeDetailById(medicalFeeId);
+        auditService.logRead(userId, "MedicalFee", String.valueOf(medicalFeeId), reason);
+        return response;
+    }
+
+    @Transactional
+    public Page<MedicalFeeResponse> readAllMedicalFees(Long userId, Pageable pageable, String reason) {
+        Page<MedicalFeeResponse> medicalFees = getAllMedicalFees(pageable);
+        auditService.logRead(userId, "MedicalFee", "all", reason);
+        return medicalFees;
+    }
+
+    @Transactional
+    public List<MedicalFeeResponse> readMedicalFeesByTreatmentId(Long userId, Long treatmentId, String reason) {
+        List<MedicalFeeResponse> medicalFees = getMedicalFeesByTreatmentId(treatmentId);
+        auditService.logRead(userId, "MedicalFee", "treatment:" + treatmentId, reason);
+        return medicalFees;
+    }
+
+    @Transactional
+    public Long readTotalMedicalFeeByTreatmentId(Long userId, Long treatmentId, String reason) {
+        Long totalFee = getTotalMedicalFeeByTreatmentId(treatmentId);
+        auditService.logRead(userId, "MedicalFee", "treatment:" + treatmentId + ":total", reason);
+        return totalFee;
+    }
+
+    @Transactional
+    public List<MedicalFeeEntity> readMedicalFeesForExport(Long userId, java.time.LocalDate startDate,
+                                                           java.time.LocalDate endDate, Long medicalTypeId, String reason) {
+        List<MedicalFeeEntity> medicalFees;
+        String target;
+        if (startDate != null && endDate != null) {
+            java.time.LocalDateTime start = startDate.atStartOfDay();
+            java.time.LocalDateTime end = endDate.atTime(java.time.LocalTime.MAX);
+            medicalFees = medicalFeeRepository.findAll().stream()
+                    .filter(mf -> mf.getCreatedDate() != null &&
+                            mf.getCreatedDate().isAfter(start) &&
+                            mf.getCreatedDate().isBefore(end))
+                    .toList();
+            if (medicalTypeId != null) {
+                medicalFees = medicalFees.stream()
+                        .filter(mf -> mf.getMedicalTypeEntity() != null &&
+                                mf.getMedicalTypeEntity().getMedicalTypeId().equals(medicalTypeId))
+                        .toList();
+            }
+            target = "export:date-range:" + startDate + "~" + endDate + (medicalTypeId != null ? ":type:" + medicalTypeId : "");
+        } else if (medicalTypeId != null) {
+            medicalFees = medicalFeeRepository.findByMedicalTypeEntity_MedicalTypeId(medicalTypeId);
+            target = "export:type:" + medicalTypeId;
+        } else {
+            medicalFees = medicalFeeRepository.findAll();
+            target = "export:all";
+        }
+        auditService.logRead(userId, "MedicalFee", target, reason);
+        return medicalFees;
     }
 
     public MedicalFeeDetailResponse getMedicalFeeDetailById(Long medicalFeeId) {

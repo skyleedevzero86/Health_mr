@@ -1,6 +1,7 @@
 package com.sleekydz86.finance.medicalfee.controller;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
 import com.sleekydz86.finance.medicalfee.dto.DailyMedicalFeeStatistics;
 import com.sleekydz86.finance.medicalfee.dto.MedicalFeeDetailResponse;
@@ -53,8 +54,11 @@ public class MedicalFeeController {
 
     @GetMapping("/{medicalFeeId}")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
-    public ResponseEntity<Map<String, Object>> getMedicalFee(@PathVariable Long medicalFeeId) {
-        MedicalFeeDetailResponse response = medicalFeeService.getMedicalFeeDetailById(medicalFeeId);
+    public ResponseEntity<Map<String, Object>> getMedicalFee(
+            @AuthUser Long userId,
+            @PathVariable Long medicalFeeId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        MedicalFeeDetailResponse response = medicalFeeService.readMedicalFeeDetail(userId, medicalFeeId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "진료비 조회 성공",
                 "data", response));
@@ -62,15 +66,21 @@ public class MedicalFeeController {
 
     @GetMapping
     @AuthRole({ "STAFF", "ADMIN" })
-    public ResponseEntity<Page<MedicalFeeResponse>> getAllMedicalFees(Pageable pageable) {
-        Page<MedicalFeeResponse> medicalFees = medicalFeeService.getAllMedicalFees(pageable);
+    public ResponseEntity<Page<MedicalFeeResponse>> getAllMedicalFees(
+            @AuthUser Long userId,
+            Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<MedicalFeeResponse> medicalFees = medicalFeeService.readAllMedicalFees(userId, pageable, reason);
         return ResponseEntity.ok(medicalFees);
     }
 
     @GetMapping("/treatment/{treatmentId}")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
-    public ResponseEntity<Map<String, Object>> getMedicalFeesByTreatmentId(@PathVariable Long treatmentId) {
-        List<MedicalFeeResponse> medicalFees = medicalFeeService.getMedicalFeesByTreatmentId(treatmentId);
+    public ResponseEntity<Map<String, Object>> getMedicalFeesByTreatmentId(
+            @AuthUser Long userId,
+            @PathVariable Long treatmentId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<MedicalFeeResponse> medicalFees = medicalFeeService.readMedicalFeesByTreatmentId(userId, treatmentId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "진료비 조회 성공",
                 "data", medicalFees));
@@ -78,8 +88,11 @@ public class MedicalFeeController {
 
     @GetMapping("/treatment/{treatmentId}/total")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
-    public ResponseEntity<Map<String, Object>> getTotalMedicalFeeByTreatmentId(@PathVariable Long treatmentId) {
-        Long totalFee = medicalFeeService.getTotalMedicalFeeByTreatmentId(treatmentId);
+    public ResponseEntity<Map<String, Object>> getTotalMedicalFeeByTreatmentId(
+            @AuthUser Long userId,
+            @PathVariable Long treatmentId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Long totalFee = medicalFeeService.readTotalMedicalFeeByTreatmentId(userId, treatmentId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "총 진료비 조회 성공",
                 "totalFee", totalFee));
@@ -133,32 +146,14 @@ public class MedicalFeeController {
     @GetMapping("/export")
     @AuthRole({ "STAFF", "ADMIN" })
     public void exportMedicalFees(
+            @AuthUser Long userId,
+            @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
             @RequestParam(required = false) Long medicalTypeId,
             HttpServletResponse response) throws IOException {
 
-        List<MedicalFeeEntity> medicalFees;
-        if (startDate != null && endDate != null) {
-            LocalDateTime start = startDate.atStartOfDay();
-            LocalDateTime end = endDate.atTime(LocalTime.MAX);
-            medicalFees = medicalFeeRepository.findAll().stream()
-                    .filter(mf -> mf.getCreatedDate() != null &&
-                            mf.getCreatedDate().isAfter(start) &&
-                            mf.getCreatedDate().isBefore(end))
-                    .toList();
-            if (medicalTypeId != null) {
-                medicalFees = medicalFees.stream()
-                        .filter(mf -> mf.getMedicalTypeEntity() != null &&
-                                mf.getMedicalTypeEntity().getMedicalTypeId()
-                                        .equals(medicalTypeId))
-                        .toList();
-            }
-        } else if (medicalTypeId != null) {
-            medicalFees = medicalFeeRepository.findByMedicalTypeEntity_MedicalTypeId(medicalTypeId);
-        } else {
-            medicalFees = medicalFeeRepository.findAll();
-        }
+        List<MedicalFeeEntity> medicalFees = medicalFeeService.readMedicalFeesForExport(userId, startDate, endDate, medicalTypeId, reason);
 
         List<String> headers = List.of(
                 "진료비ID", "진료ID", "진료유형ID", "진료유형명", "진료유형코드",
