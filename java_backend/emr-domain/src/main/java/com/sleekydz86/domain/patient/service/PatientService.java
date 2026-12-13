@@ -43,6 +43,34 @@ public class PatientService implements BaseService<PatientEntity, Long> {
         return patient;
     }
 
+    @Transactional
+    public List<PatientEntity> readPatientsByName(Long userId, String name, String reason) {
+        List<PatientEntity> patients = searchPatientsByName(name);
+        auditService.logRead(userId, "Patient", "search:name", reason);
+        return patients;
+    }
+
+    @Transactional
+    public List<PatientEntity> readPatientsByCriteria(Long userId, PatientSearchRequest request, String reason) {
+        List<PatientEntity> patients = searchPatients(request);
+        auditService.logRead(userId, "Patient", "search:advanced", reason);
+        return patients;
+    }
+
+    @Transactional
+    public Page<PatientEntity> readAllPatients(Long userId, Pageable pageable, String reason) {
+        Page<PatientEntity> patients = getAllPatients(pageable);
+        auditService.logRead(userId, "Patient", "all", reason);
+        return patients;
+    }
+
+    @Transactional
+    public List<PatientEntity> readRecentPatients(Long userId, int days, String reason) {
+        List<PatientEntity> patients = getRecentPatients(days);
+        auditService.logRead(userId, "Patient", "recent:" + days, reason);
+        return patients;
+    }
+
     public List<PatientEntity> searchPatientsByName(String name) {
         if (name == null || name.isEmpty()) {
             throw new IllegalArgumentException("환자 이름은 필수입니다.");

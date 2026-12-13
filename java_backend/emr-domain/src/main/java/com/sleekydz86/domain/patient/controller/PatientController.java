@@ -35,8 +35,10 @@ public class PatientController {
     @PostMapping("/search")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientSearchResponse>> searchPatient(
-            @RequestParam("patientName") String patientName) {
-        List<PatientEntity> patients = patientService.searchPatientsByName(patientName);
+            @AuthUser Long userId,
+            @RequestParam("patientName") String patientName,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<PatientEntity> patients = patientService.readPatientsByName(userId, patientName, reason);
         List<PatientSearchResponse> response = patients.stream()
                 .map(PatientSearchResponse::from)
                 .collect(Collectors.toList());
@@ -46,8 +48,10 @@ public class PatientController {
     @PostMapping("/search/advanced")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientSearchResponse>> searchPatients(
-            @Valid @RequestBody PatientSearchRequest request) {
-        List<PatientEntity> patients = patientService.searchPatients(request);
+            @AuthUser Long userId,
+            @Valid @RequestBody PatientSearchRequest request,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<PatientEntity> patients = patientService.readPatientsByCriteria(userId, request, reason);
         List<PatientSearchResponse> response = patients.stream()
                 .map(PatientSearchResponse::from)
                 .collect(Collectors.toList());
@@ -77,8 +81,10 @@ public class PatientController {
     @GetMapping
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Page<PatientListResponse>> getAllPatients(
-            @PageableDefault(size = 20, sort = "patientLastVisit") Pageable pageable) {
-        Page<PatientEntity> patients = patientService.getAllPatients(pageable);
+            @AuthUser Long userId,
+            @PageableDefault(size = 20, sort = "patientLastVisit") Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<PatientEntity> patients = patientService.readAllPatients(userId, pageable, reason);
         Page<PatientListResponse> response = patients.map(PatientListResponse::from);
         return ResponseEntity.ok(response);
     }
@@ -102,8 +108,10 @@ public class PatientController {
     @GetMapping("/recent")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientListResponse>> getRecentPatients(
-            @RequestParam(defaultValue = "7") int days) {
-        List<PatientEntity> patients = patientService.getRecentPatients(days);
+            @AuthUser Long userId,
+            @RequestParam(defaultValue = "7") int days,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<PatientEntity> patients = patientService.readRecentPatients(userId, days, reason);
         List<PatientListResponse> response = patients.stream()
                 .map(PatientListResponse::from)
                 .collect(Collectors.toList());
