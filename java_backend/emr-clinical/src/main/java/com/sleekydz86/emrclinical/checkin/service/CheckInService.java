@@ -14,6 +14,7 @@ import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInRepository;
 import com.sleekydz86.emrclinical.reservation.entity.ReservationEntity;
 import com.sleekydz86.emrclinical.types.CheckInStatus;
+import com.sleekydz86.core.audit.service.AuditService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,21 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
     private final PatientService patientService;
     private final UserService userService;
     private final DepartmentService departmentService;
+    private final AuditService auditService;
+
+    @Transactional
+    public CheckInEntity readCheckInById(Long userId, Long checkInId, String reason) {
+        CheckInEntity checkIn = getCheckInById(checkInId);
+        auditService.logRead(userId, "CheckIn", String.valueOf(checkInId), reason);
+        return checkIn;
+    }
+
+    @Transactional
+    public List<CheckInEntity> readCheckInsByPatientNo(Long userId, Long patientNo, String reason) {
+        List<CheckInEntity> checkIns = getCheckInsByPatientNo(patientNo);
+        auditService.logRead(userId, "CheckIn", "patient:" + patientNo, reason);
+        return checkIns;
+    }
 
     public CheckInEntity getById(Long id) {
         return validateExists(checkInRepository, id, "접수를 찾을 수 없습니다. ID: " + id);

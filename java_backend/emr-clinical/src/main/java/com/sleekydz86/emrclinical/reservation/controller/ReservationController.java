@@ -48,21 +48,24 @@ public class ReservationController {
     @GetMapping
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<ReservationResponse>> getAllReservations(
+            @AuthUser Long actorId,
+            
             @PageableDefault(size = 20, sort = "reservationDate", direction = Sort.Direction.ASC) Pageable pageable,
             @RequestParam(required = false) Long patientNo,
             @RequestParam(required = false) Long userId,
             @RequestParam(required = false) ReservationStatus status,
             @RequestParam(required = false) LocalDate startDate,
-            @RequestParam(required = false) LocalDate endDate) {
+            @RequestParam(required = false) LocalDate endDate,
+            @RequestParam(value = "reason", required = false) String reason) {
 
         Page<ReservationEntity> reservations;
 
         if (patientNo != null) {
-            reservations = reservationService.getReservationsByPatientNo(patientNo, pageable);
+            reservations = reservationService.readReservationsByPatientNo(actorId, patientNo, pageable, reason);
         } else if (status != null) {
-            reservations = reservationService.getReservationsByStatus(status, pageable);
+            reservations = reservationService.readReservationsByStatus(actorId, status, pageable, reason);
         } else {
-            reservations = reservationService.getAllReservations(pageable);
+            reservations = reservationService.readAllReservations(actorId, pageable, reason);
         }
 
         Page<ReservationResponse> response = reservations.map(ReservationResponse::from);
@@ -71,25 +74,34 @@ public class ReservationController {
 
     @GetMapping("/{reservationId}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
-    public ResponseEntity<ReservationDetailResponse> getReservationDetail(@PathVariable Long reservationId) {
-        ReservationEntity reservation = reservationService.getReservationById(reservationId);
+    public ResponseEntity<ReservationDetailResponse> getReservationDetail(
+            @AuthUser Long actorId,
+            @PathVariable Long reservationId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        ReservationEntity reservation = reservationService.readReservationById(actorId, reservationId, reason);
         return ResponseEntity.ok(ReservationDetailResponse.from(reservation));
     }
 
     @GetMapping("/patient/{patientNo}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<ReservationResponse>> getReservationsByPatient(
+            @AuthUser Long actorId,
+            
             @PathVariable Long patientNo,
-            @PageableDefault(size = 20, sort = "reservationDate", direction = Sort.Direction.ASC) Pageable pageable) {
-        Page<ReservationEntity> reservations = reservationService.getReservationsByPatientNo(patientNo, pageable);
+            @PageableDefault(size = 20, sort = "reservationDate", direction = Sort.Direction.ASC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<ReservationEntity> reservations = reservationService.readReservationsByPatientNo(actorId, patientNo, pageable, reason);
         Page<ReservationResponse> response = reservations.map(ReservationResponse::from);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/date/{date}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
-    public ResponseEntity<List<ReservationResponse>> getReservationsByDate(@PathVariable LocalDate date) {
-        List<ReservationEntity> reservations = reservationService.getReservationsByDate(date);
+    public ResponseEntity<List<ReservationResponse>> getReservationsByDate(
+            @AuthUser Long actorId,
+            @PathVariable LocalDate date,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<ReservationEntity> reservations = reservationService.readReservationsByDate(actorId, date, reason);
         List<ReservationResponse> response = reservations.stream()
                 .map(ReservationResponse::from)
                 .collect(Collectors.toList());
@@ -99,9 +111,12 @@ public class ReservationController {
     @GetMapping("/date-range")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<List<ReservationResponse>> getReservationsByDateRange(
+            @AuthUser Long actorId,
+            
             @RequestParam LocalDate start,
-            @RequestParam LocalDate end) {
-        List<ReservationEntity> reservations = reservationService.getReservationsByDateRange(start, end);
+            @RequestParam LocalDate end,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<ReservationEntity> reservations = reservationService.readReservationsByDateRange(actorId, start, end, reason);
         List<ReservationResponse> response = reservations.stream()
                 .map(ReservationResponse::from)
                 .collect(Collectors.toList());
@@ -110,8 +125,10 @@ public class ReservationController {
 
     @GetMapping("/today")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
-    public ResponseEntity<List<ReservationResponse>> getTodayReservations() {
-        List<ReservationEntity> reservations = reservationService.getTodayReservations();
+    public ResponseEntity<List<ReservationResponse>> getTodayReservations(
+            @AuthUser Long actorId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<ReservationEntity> reservations = reservationService.readTodayReservations(actorId, reason);
         List<ReservationResponse> response = reservations.stream()
                 .map(ReservationResponse::from)
                 .collect(Collectors.toList());
@@ -121,9 +138,12 @@ public class ReservationController {
     @GetMapping("/status/{status}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<ReservationResponse>> getReservationsByStatus(
+            @AuthUser Long actorId,
+            
             @PathVariable ReservationStatus status,
-            @PageableDefault(size = 20, sort = "reservationDate", direction = Sort.Direction.ASC) Pageable pageable) {
-        Page<ReservationEntity> reservations = reservationService.getReservationsByStatus(status, pageable);
+            @PageableDefault(size = 20, sort = "reservationDate", direction = Sort.Direction.ASC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<ReservationEntity> reservations = reservationService.readReservationsByStatus(actorId, status, pageable, reason);
         Page<ReservationResponse> response = reservations.map(ReservationResponse::from);
         return ResponseEntity.ok(response);
     }
@@ -131,9 +151,12 @@ public class ReservationController {
     @GetMapping("/doctor/{doctorId}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<List<ReservationResponse>> getReservationsByDoctor(
+            @AuthUser Long actorId,
+            
             @PathVariable Long doctorId,
-            @RequestParam(required = false) LocalDate date) {
-        List<ReservationEntity> reservations = reservationService.getReservationsByDoctor(doctorId, date);
+            @RequestParam(required = false) LocalDate date,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<ReservationEntity> reservations = reservationService.readReservationsByDoctor(actorId, doctorId, date, reason);
         List<ReservationResponse> response = reservations.stream()
                 .map(ReservationResponse::from)
                 .collect(Collectors.toList());
@@ -177,19 +200,15 @@ public class ReservationController {
     @GetMapping("/export")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public void exportReservationsToExcel(
+            @AuthUser Long actorId,
+            @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(required = false) Long patientNo,
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate,
             HttpServletResponse response) throws IOException {
 
-        List<ReservationEntity> reservations;
-        if (patientNo != null) {
-            reservations = reservationService.getReservationsByPatientNo(patientNo, org.springframework.data.domain.Pageable.unpaged()).getContent();
-        } else if (startDate != null && endDate != null) {
-            reservations = reservationService.getReservationsByDateRange(startDate, endDate);
-        } else {
-            reservations = reservationService.getAllReservations(org.springframework.data.domain.Pageable.unpaged()).getContent();
-        }
+        List<ReservationEntity> reservations = reservationService.readReservationsForExport(
+                actorId, patientNo, startDate, endDate, reason);
 
         List<String> headers = List.of("예약 ID", "환자 번호", "환자 이름", "예약 일시", "예약 상태", "담당 직원");
         List<Map<String, Object>> data = reservations.stream().map(r -> Map.of(

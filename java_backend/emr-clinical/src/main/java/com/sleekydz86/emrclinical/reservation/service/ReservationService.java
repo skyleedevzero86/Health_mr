@@ -24,6 +24,7 @@ import com.sleekydz86.emrclinical.types.ReservationStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import com.sleekydz86.core.audit.service.AuditService;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +44,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     private final EventPublisher eventPublisher;
     private final CheckInService checkInService;
     private final ReservationNotificationService reservationNotificationService;
+    private final AuditService auditService;
 
     @Value("${clinical.integration.auto-create-checkin-on-reservation-complete:true}")
     private boolean autoCreateCheckInOnReservationComplete;
@@ -95,6 +97,82 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
         reservationNotificationService.sendReservationRegisteredNotification(saved);
 
         return saved;
+    }
+
+    @Transactional
+    public ReservationEntity readReservationById(Long userId, Long reservationId, String reason) {
+        ReservationEntity reservation = getReservationById(reservationId);
+        auditService.logRead(userId, "Reservation", String.valueOf(reservationId), reason);
+        return reservation;
+    }
+
+    @Transactional
+    public Page<ReservationEntity> readReservationsByPatientNo(Long userId, Long patientNo, Pageable pageable, String reason) {
+        Page<ReservationEntity> reservations = getReservationsByPatientNo(patientNo, pageable);
+        auditService.logRead(userId, "Reservation", "patient:" + patientNo, reason);
+        return reservations;
+    }
+
+    @Transactional
+    public List<ReservationEntity> readReservationsByDate(Long userId, LocalDate date, String reason) {
+        List<ReservationEntity> reservations = getReservationsByDate(date);
+        auditService.logRead(userId, "Reservation", "date:" + date, reason);
+        return reservations;
+    }
+
+    @Transactional
+    public List<ReservationEntity> readReservationsByDateRange(Long userId, LocalDate start, LocalDate end, String reason) {
+        List<ReservationEntity> reservations = getReservationsByDateRange(start, end);
+        auditService.logRead(userId, "Reservation", "date-range:" + start + "~" + end, reason);
+        return reservations;
+    }
+
+    @Transactional
+    public List<ReservationEntity> readTodayReservations(Long userId, String reason) {
+        List<ReservationEntity> reservations = getTodayReservations();
+        auditService.logRead(userId, "Reservation", "today", reason);
+        return reservations;
+    }
+
+    @Transactional
+    public Page<ReservationEntity> readReservationsByStatus(Long userId, ReservationStatus status, Pageable pageable, String reason) {
+        Page<ReservationEntity> reservations = getReservationsByStatus(status, pageable);
+        auditService.logRead(userId, "Reservation", "status:" + status, reason);
+        return reservations;
+    }
+
+    @Transactional
+    public List<ReservationEntity> readReservationsByDoctor(Long userId, Long doctorId, LocalDate date, String reason) {
+        List<ReservationEntity> reservations = getReservationsByDoctor(doctorId, date);
+        String target = date == null ? "doctor:" + doctorId : "doctor:" + doctorId + ":date:" + date;
+        auditService.logRead(userId, "Reservation", target, reason);
+        return reservations;
+    }
+
+    @Transactional
+    public Page<ReservationEntity> readAllReservations(Long userId, Pageable pageable, String reason) {
+        Page<ReservationEntity> reservations = getAllReservations(pageable);
+        auditService.logRead(userId, "Reservation", "all", reason);
+        return reservations;
+    }
+
+    @Transactional
+    public List<ReservationEntity> readReservationsForExport(
+            Long userId, Long patientNo, LocalDate startDate, LocalDate endDate, String reason) {
+        List<ReservationEntity> reservations;
+        String target;
+        if (patientNo != null) {
+            reservations = getReservationsByPatientNo(patientNo, Pageable.unpaged()).getContent();
+            target = "export:patient:" + patientNo;
+        } else if (startDate != null && endDate != null) {
+            reservations = getReservationsByDateRange(startDate, endDate);
+            target = "export:date-range:" + startDate + "~" + endDate;
+        } else {
+            reservations = getAllReservations(Pageable.unpaged()).getContent();
+            target = "export:all";
+        }
+        auditService.logRead(userId, "Reservation", target, reason);
+        return reservations;
     }
 
     public ReservationEntity getReservationById(Long reservationId) {
