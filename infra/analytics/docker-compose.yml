@@ -4,7 +4,7 @@ x-airflow-common: &airflow-common
   image: apache/airflow:2.11.0-python3.11
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?AIRFLOW_DB_PASSWORD 값이 필요합니다}@airflow-postgres:5432/airflow
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?AIRFLOW_DB_PASSWORD 값이 필요합니다}@${AIRFLOW_DB_HOST:-host.docker.internal}:${AIRFLOW_DB_PORT:-5433}/airflow
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?AIRFLOW_FERNET_KEY 값이 필요합니다}
     AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY:?AIRFLOW_WEBSERVER_SECRET_KEY 값이 필요합니다}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
@@ -80,22 +80,6 @@ services:
           echo "적용 $$f"
         done
 
-  airflow-postgres:
-    image: postgres:16-alpine
-    container_name: health-mr-airflow-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: airflow
-      POSTGRES_USER: airflow
-      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?AIRFLOW_DB_PASSWORD 값이 필요합니다}
-    volumes:
-      - airflow_pg_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
   airflow-webserver:
     <<: *airflow-common
     container_name: health-mr-airflow-webserver
@@ -120,8 +104,6 @@ services:
       start_period: 120s
     restart: unless-stopped
     depends_on:
-      airflow-postgres:
-        condition: service_healthy
       clickhouse-init:
         condition: service_completed_successfully
 
@@ -142,5 +124,4 @@ services:
 
 volumes:
   clickhouse_data:
-  airflow_pg_data:
   airflow_logs:
