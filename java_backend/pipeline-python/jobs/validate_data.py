@@ -18,6 +18,7 @@ from common.config import load_settings
 from common.db_clickhouse import create_clickhouse_client
 from common.db_mysql import create_mysql_engine, fetch_rows
 from common.logger import get_logger
+from common.read_audit_validation import find_read_audit_mismatches
 
 MYSQL_TREATMENT_SQL = """
 SELECT
@@ -63,6 +64,24 @@ WHERE metric_date = %(target_date)s
 """
 
 
+MYSQL_READ_AUDIT_SQL = """
+SELECT
+    CAST(COUNT(*) AS UNSIGNED) AS read_count,
+    CAST(COUNT(DISTINCT user_id) AS UNSIGNED) AS user_count
+FROM audit_log
+WHERE action_type = 'READ'
+  AND DATE(created_at) = :target_date
+"""
+
+CLICKHOUSE_READ_AUDIT_SQL = """
+SELECT
+    sum(read_count) AS read_count,
+    uniqExact(user_id) AS user_count
+FROM analytics_read_audit_daily
+WHERE metric_date = %(target_date)s
+"""
+
+
 def default_target_date() -> str:
     return (date.today() - timedelta(days=1)).isoformat()
 
@@ -88,11 +107,17 @@ def main() -> None:
     }
     mysql_p = mysql_payment[0] if mysql_payment else {"payment_count": 0, "total_amount": 0, "unpaid_amount": 0}
 
+    mysql_read_audit = fetch_rows(engine, MYSQL_READ_AUDIT_SQL, {"target_date": args.target_date})
+    mysql_r = mysql_read_audit[0] if mysql_read_audit else {"read_count": 0, "user_count": 0}
+
     ch_client = create_clickhouse_client(settings)
     ch_t_result = ch_client.query(CLICKHOUSE_TREATMENT_SQL, parameters={"target_date": args.target_date})
     ch_p_result = ch_client.query(CLICKHOUSE_PAYMENT_SQL, parameters={"target_date": args.target_date})
     ch_t_row = ch_t_result.first_row if ch_t_result.row_count > 0 else (0, 0, 0, 0)
     ch_p_row = ch_p_result.first_row if ch_p_result.row_count > 0 else (0, 0, 0)
+    ch_r_result = ch_client.query(CLICKHOUSE_READ_AUDIT_SQL, parameters={"target_date": args.target_date})
+    ch_r_row = ch_r_result.first_row if ch_r_result.row_count > 0 else (0, 0)
+    ch_r = {"read_count": ch_r_row[0] or 0, "user_count": ch_r_row[1] or 0}
     ch_t = {
         "total_count": ch_t_row[0] or 0,
         "visit_patient_count": ch_t_row[1] or 0,
@@ -117,12 +142,14 @@ def main() -> None:
         if mysql_val != ch_val:
             mismatches.append(f"  payment.{key}: MySQL={mysql_val}, ClickHouse={ch_val}")
 
+    mismatches.extend(find_read_audit_mismatches(mysql_r, ch_r))
+
     if mismatches:
         logger.warning("정합성 불일치 발견 (%s):\n%s", args.target_date, "\n".join(mismatches))
         sys.exit(1)
 
     logger.info(
-        "정합성 검증 통과: %s (진료=%s, 연환자=%s, 실환자=%s, 진료비=%s, 결제=%s, 결제액=%s, 미수=%s)",
+        "정합성 검증 통과: %s (진료=%s, 연환자=%s, 실환자=%s, 진료비=%s, 결제=%s, 결제액=%s, 미수=%s, 조회=%s)",
         args.target_date,
         mysql_t["total_count"],
         mysql_t["visit_patient_count"],
@@ -131,6 +158,7 @@ def main() -> None:
         mysql_p["payment_count"],
         mysql_p["total_amount"],
         mysql_p["unpaid_amount"],
+        mysql_r["read_count"],
     )
 
 
