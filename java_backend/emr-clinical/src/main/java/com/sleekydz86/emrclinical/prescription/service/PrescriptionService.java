@@ -207,21 +207,6 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
                 .build();
 
         if (request.getPrescriptionItems() != null && !request.getPrescriptionItems().isEmpty()) {
-            if (drugValidationEnabled && request.getPrescriptionItems().size() > 1) {
-                List<String> drugCodes = request.getPrescriptionItems().stream()
-                        .map(PrescriptionItemCreateRequest::getDrugCode)
-                        .filter(code -> code != null && !code.isBlank())
-                        .collect(Collectors.toList());
-                
-                if (drugCodes.size() > 1) {
-                    List<String> interactionWarnings = drugInfoService.checkDrugInteractions(drugCodes);
-                    if (!interactionWarnings.isEmpty()) {
-                        log.warn("약물 상호작용 경고: prescriptionId={}, warnings={}", 
-                                prescription.getPrescriptionId(), interactionWarnings.size());
-                    }
-                }
-            }
-            
             List<String> warnings = new ArrayList<>();
             List<PrescriptionItemEntity> items = request.getPrescriptionItems().stream()
                     .map(itemRequest -> {
@@ -340,21 +325,6 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
         }
 
         if (request.getPrescriptionItems() != null && !request.getPrescriptionItems().isEmpty()) {
-            if (drugValidationEnabled && request.getPrescriptionItems().size() > 1) {
-                List<String> drugCodes = request.getPrescriptionItems().stream()
-                        .map(PrescriptionItemCreateRequest::getDrugCode)
-                        .filter(code -> code != null && !code.isBlank())
-                        .collect(Collectors.toList());
-                
-                if (drugCodes.size() > 1) {
-                    List<String> interactionWarnings = drugInfoService.checkDrugInteractions(drugCodes);
-                    if (!interactionWarnings.isEmpty()) {
-                        log.warn("약물 상호작용 경고: prescriptionId={}, warnings={}", 
-                                prescription.getPrescriptionId(), interactionWarnings.size());
-                    }
-                }
-            }
-            
             prescription.getPrescriptionItems().clear();
             List<PrescriptionItemEntity> items = request.getPrescriptionItems().stream()
                     .map(itemRequest -> createPrescriptionItemWithValidation(itemRequest, prescription))

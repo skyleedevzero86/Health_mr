@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.prescription.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import com.sleekydz86.emrclinical.types.PrescriptionType;
@@ -10,7 +11,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class PrescriptionResponse {
 
     private Long prescriptionId;
@@ -26,6 +27,13 @@ public class PrescriptionResponse {
     private List<PrescriptionItemResponse> prescriptionItems;
     private LocalDateTime createdDate;
     private LocalDateTime lastModifiedDate;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private SafetyCheckResult safetyCheck;
+
+    public PrescriptionResponse withSafetyCheck(SafetyCheckResult safetyCheck) {
+        return toBuilder().safetyCheck(safetyCheck).build();
+    }
 
     public static PrescriptionResponse from(PrescriptionEntity entity) {
         return PrescriptionResponse.builder()

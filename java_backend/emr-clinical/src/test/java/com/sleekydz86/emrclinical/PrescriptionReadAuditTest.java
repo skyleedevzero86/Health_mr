@@ -215,7 +215,7 @@ class PrescriptionReadAuditTest {
                 return 9L;
             }
         };
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PrescriptionController(mockedService, null, null))
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PrescriptionController(mockedService, null, null, null))
                 .setCustomArgumentResolvers(authUser, new PageableHandlerMethodArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment()))
                 .build();

@@ -7,6 +7,7 @@ import com.sleekydz86.core.file.excel.export.ExcelExportService;
 import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.emrclinical.prescription.dto.*;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
+import com.sleekydz86.emrclinical.prescription.service.PrescriptionSafetyService;
 import com.sleekydz86.emrclinical.prescription.service.PrescriptionService;
 import com.sleekydz86.emrclinical.prescription.statistics.PrescriptionStatisticsResponse;
 import com.sleekydz86.emrclinical.prescription.statistics.PrescriptionStatisticsService;
@@ -37,6 +38,7 @@ public class PrescriptionController {
     private final PrescriptionService prescriptionService;
     private final PrescriptionStatisticsService prescriptionStatisticsService;
     private final ExcelExportService excelExportService;
+    private final PrescriptionSafetyService prescriptionSafetyService;
 
     @PostMapping("/register")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
@@ -44,8 +46,9 @@ public class PrescriptionController {
     public ResponseEntity<PrescriptionResponse> registerPrescription(
             @Valid @RequestBody PrescriptionCreateRequest request) {
         PrescriptionEntity prescription = prescriptionService.registerPrescription(request);
+        SafetyCheckResult safetyCheck = prescriptionSafetyService.checkItems(request.getPrescriptionItems());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(PrescriptionResponse.from(prescription));
+                .body(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
     }
 
     @GetMapping("/{prescriptionId}")
@@ -187,7 +190,8 @@ public class PrescriptionController {
             @PathVariable Long prescriptionId,
             @Valid @RequestBody PrescriptionUpdateRequest request) {
         PrescriptionEntity prescription = prescriptionService.updatePrescription(prescriptionId, request);
-        return ResponseEntity.ok(PrescriptionResponse.from(prescription));
+        SafetyCheckResult safetyCheck = prescriptionSafetyService.checkItems(request.getPrescriptionItems());
+        return ResponseEntity.ok(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
     }
 
     @PostMapping("/{prescriptionId}/dispense")
