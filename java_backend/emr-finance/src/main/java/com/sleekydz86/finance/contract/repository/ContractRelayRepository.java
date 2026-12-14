@@ -13,18 +13,23 @@ import java.util.Optional;
 @Repository
 public interface ContractRelayRepository extends BaseRepository<ContractRelayEntity, Long> {
 
-    List<ContractRelayEntity> findByPatientEntity_PatientNo(Long patientNo);
+    @Query("SELECT cr FROM Contract_relay cr WHERE cr.patientEntity.patientNo.value = :patientNo")
+    List<ContractRelayEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
 
     List<ContractRelayEntity> findByContractEntity_ContractCode(Long contractCode);
 
+    @Query("SELECT cr FROM Contract_relay cr "
+            + "WHERE cr.patientEntity.patientNo.value = :patientNo AND cr.contractEntity.contractCode = :contractCode")
     Optional<ContractRelayEntity> findByPatientEntity_PatientNoAndContractEntity_ContractCode(
-            Long patientNo, Long contractCode);
+            @Param("patientNo") Long patientNo, @Param("contractCode") Long contractCode);
 
     List<ContractRelayEntity> findByIsActive(Boolean isActive);
 
     Page<ContractRelayEntity> findAll(Pageable pageable);
 
-    Page<ContractRelayEntity> findByPatientEntity_PatientNo(Long patientNo, Pageable pageable);
+    @Query(value = "SELECT cr FROM Contract_relay cr WHERE cr.patientEntity.patientNo.value = :patientNo",
+            countQuery = "SELECT COUNT(cr) FROM Contract_relay cr WHERE cr.patientEntity.patientNo.value = :patientNo")
+    Page<ContractRelayEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo, Pageable pageable);
 
     List<ContractRelayEntity> findAllByOrderByCreatedDateDesc();
 

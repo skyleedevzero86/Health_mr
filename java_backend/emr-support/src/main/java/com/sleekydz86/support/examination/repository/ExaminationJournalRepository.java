@@ -3,6 +3,8 @@ package com.sleekydz86.support.examination.repository;
 import com.sleekydz86.domain.common.repository.BaseRepository;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.support.examination.entity.ExaminationJournalEntity;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -12,7 +14,8 @@ public interface ExaminationJournalRepository extends BaseRepository<Examination
 
     List<ExaminationJournalEntity> findExaminationJournalEntitiesByPatientEntity(PatientEntity patientEntity);
 
-    List<ExaminationJournalEntity> findByPatientEntity_PatientNo(Long patientNo);
+    @Query("SELECT j FROM Examination_Journal j WHERE j.patientEntity.patientNo.value = :patientNo")
+    List<ExaminationJournalEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
 
     List<ExaminationJournalEntity> findByExaminationEntity_ExaminationId(Long examinationId);
 
