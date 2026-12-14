@@ -73,6 +73,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -84,6 +85,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -187,12 +189,14 @@ class MySqlConcurrencyIntegrationTest {
     @Test
     @DisplayName("concurrent payment completion changes state once and retry is already processed")
     void concurrentPaymentCompletionIsAppliedOnce() throws Exception {
+        // given
         Fixture fixture = createFixture();
         PaymentEntity payment = savePayment(fixture.treatment(), fixture.patient(), PaymentStatus.UNPAID, 0L, 10000L);
         PaymentCompleteRequest request = completeRequest();
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
 
+        // when
         List<PaymentResponse> responses;
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             Future<PaymentResponse> first = executor.submit(() -> completeTogether(payment.getPaymentId(), request, ready, start));
@@ -202,6 +206,7 @@ class MySqlConcurrencyIntegrationTest {
             responses = List.of(first.get(), second.get());
         }
 
+        // then
         assertThat(responses).allMatch(response -> response.getPaymentStatus() == PaymentStatus.PAID);
         assertThat(responses.stream().filter(PaymentResponse::isAlreadyProcessed)).hasSize(1);
         assertThat(responses.stream().filter(response -> !response.isAlreadyProcessed())).hasSize(1);
@@ -215,6 +220,7 @@ class MySqlConcurrencyIntegrationTest {
     @Test
     @DisplayName("concurrent treatment creation for one check-in stores one treatment")
     void concurrentTreatmentCreationStoresOneTreatment() throws Exception {
+        // given
         Fixture fixture = createFixtureWithoutTreatment();
         TreatmentCreateRequest request = treatmentRequest(fixture.checkIn(), fixture.doctor(), fixture.department());
         CountDownLatch ready = new CountDownLatch(2);
@@ -222,6 +228,7 @@ class MySqlConcurrencyIntegrationTest {
         int success = 0;
         int duplicate = 0;
 
+        // when
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             Future<TreatmentEntity> first = executor.submit(() -> createTreatmentTogether(request, ready, start));
             Future<TreatmentEntity> second = executor.submit(() -> createTreatmentTogether(request, ready, start));
@@ -238,6 +245,7 @@ class MySqlConcurrencyIntegrationTest {
             }
         }
 
+        // then
         assertThat(success).isEqualTo(1);
         assertThat(duplicate).isEqualTo(1);
         assertThat(treatmentRepository.findByCheckInEntity_CheckInId(fixture.checkIn().getCheckInId())).hasSize(1);
@@ -246,55 +254,82 @@ class MySqlConcurrencyIntegrationTest {
     @Test
     @DisplayName("duplicate check-in is rejected and cancelled check-in frees the slot")
     void duplicateCheckInRuleUsesActiveSlot() {
+        // given
         PatientEntity patient = savePatient();
         DepartmentEntity department = saveDepartment();
         UserEntity doctor = saveDoctor(department);
         CheckInEntity first = checkInService.createCheckIn(patient.getPatientNoValue(), doctor.getId(), department.getId());
 
-        assertThatThrownBy(() -> checkInService.createCheckIn(
-                patient.getPatientNoValue(), doctor.getId(), department.getId()))
-                .isInstanceOf(DuplicateException.class);
-
+        // when
+        Throwable duplicate = catchThrowable(() -> checkInService.createCheckIn(
+                patient.getPatientNoValue(), doctor.getId(), department.getId()));
         checkInService.cancelCheckIn(first.getCheckInId());
         CheckInEntity replacement = checkInService.createCheckIn(
                 patient.getPatientNoValue(), doctor.getId(), department.getId());
+
+        // then
+        assertThat(duplicate).isInstanceOf(DuplicateException.class);
         assertThat(replacement.getCheckInStatus()).isEqualTo(CheckInStatus.PENDING);
     }
 
     @Test
     @DisplayName("cancellation guards reject invalid states and full refund succeeds")
     void cancellationRulesAndFullRefund() {
+        // given
         Fixture completedFixture = createFixture();
+
+        // when
+        // then
         assertThatThrownBy(() -> checkInService.cancelCheckIn(completedFixture.checkIn().getCheckInId()))
                 .isInstanceOf(BusinessException.class);
 
+        // given
         treatmentService.completeTreatment(completedFixture.treatment().getTreatmentId(), new TreatmentCompleteRequest());
+
+        // when
+        // then
         assertThatThrownBy(() -> treatmentService.cancelTreatment(completedFixture.treatment().getTreatmentId(), "cancel"))
                 .isInstanceOf(BusinessException.class);
 
+        // given
         Fixture paidFixture = createFixture();
         PaymentEntity paid = savePayment(paidFixture.treatment(), paidFixture.patient(), PaymentStatus.PAID, 10000L, 0L);
+
+        // when
+        // then
         assertThatThrownBy(() -> treatmentService.cancelTreatment(paidFixture.treatment().getTreatmentId(), "cancel"))
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> paymentService.cancelPayment(paid.getPaymentId(), new PaymentCancelRequest("cancel")))
                 .isInstanceOf(BusinessException.class);
 
+        // given
         Fixture unpaidFixture = createFixture();
         PaymentEntity unpaid = savePayment(unpaidFixture.treatment(), unpaidFixture.patient(), PaymentStatus.UNPAID, 0L, 10000L);
+
+        // when
         treatmentService.cancelTreatment(unpaidFixture.treatment().getTreatmentId(), "cancel");
+
+        // then
         assertThat(treatmentService.getTreatmentById(unpaidFixture.treatment().getTreatmentId()).getTreatmentStatus())
                 .isEqualTo(TreatmentStatus.CANCELLED);
         assertThatThrownBy(() -> paymentService.refundPayment(
                 unpaid.getPaymentId(), new PaymentRefundRequest(10000L, PaymentMethod.CASH)))
                 .isInstanceOf(BusinessException.class);
 
+        // when
         PaymentResponse refunded = paymentService.refundPayment(
                 paid.getPaymentId(), new PaymentRefundRequest(10000L, PaymentMethod.CASH));
+
+        // then
         assertThat(refunded.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(refunded.getPaymentCurrentMoney()).isZero();
 
+        // given
         Fixture prescriptionFixture = createFixture();
         PrescriptionEntity prescription = saveDispensedPrescription(prescriptionFixture);
+
+        // when
+        // then
         assertThatThrownBy(() -> prescriptionService.cancelPrescription(prescription.getPrescriptionId(), "cancel"))
                 .isInstanceOf(BusinessException.class);
     }
@@ -302,10 +337,13 @@ class MySqlConcurrencyIntegrationTest {
     @Test
     @DisplayName("rolled back request writes fail audit only and personal fields are removed")
     void rollbackAuditIsFailOnlyAndPersonalDataIsRemoved() {
+        // given
         Fixture fixture = createFixture();
         PaymentEntity paid = savePayment(fixture.treatment(), fixture.patient(), PaymentStatus.PAID, 10000L, 0L);
         authenticate(fixture.doctor().getId());
 
+        // when
+        // then
         assertThatThrownBy(() -> paymentService.cancelPayment(paid.getPaymentId(), new PaymentCancelRequest("cancel")))
                 .isInstanceOf(BusinessException.class);
 
@@ -316,6 +354,7 @@ class MySqlConcurrencyIntegrationTest {
                 .toList();
         assertThat(requestAudits).extracting(AuditEntity::getOutcome).contains("FAIL").doesNotContain("SUCCESS");
 
+        // when
         auditService.logAudit(
                 fixture.doctor().getId(),
                 "UPDATE",
@@ -334,9 +373,117 @@ class MySqlConcurrencyIntegrationTest {
                 .filter(audit -> "Patient".equals(audit.getEntityType()))
                 .reduce((first, second) -> second)
                 .orElseThrow();
+
+        // then
         assertThat(sanitized.getAfterData())
                 .contains("safeField")
                 .doesNotContain("sensitive-name", "900101-1234567", "010-0000-0000");
+    }
+
+    @Test
+    @DisplayName("concurrent check-in for one patient day and department stores one check-in")
+    void concurrentCheckInStoresOneCheckIn() throws Exception {
+        // given
+        PatientEntity patient = savePatient();
+        DepartmentEntity department = saveDepartment();
+        UserEntity doctor = saveDoctor(department);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        int success = 0;
+        List<Throwable> failures = new ArrayList<>();
+
+        // when
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<CheckInEntity> first = executor.submit(() -> createCheckInTogether(
+                    patient.getPatientNoValue(), doctor.getId(), department.getId(), ready, start));
+            Future<CheckInEntity> second = executor.submit(() -> createCheckInTogether(
+                    patient.getPatientNoValue(), doctor.getId(), department.getId(), ready, start));
+            ready.await();
+            start.countDown();
+            for (Future<CheckInEntity> future : List.of(first, second)) {
+                try {
+                    future.get();
+                    success++;
+                } catch (ExecutionException exception) {
+                    failures.add(exception.getCause());
+                }
+            }
+        }
+
+        // then
+        assertThat(success).isEqualTo(1);
+        assertThat(failures).hasSize(1);
+        assertThat(failures.get(0)).isInstanceOf(DuplicateException.class);
+        assertThat(checkInService.getCheckInsByPatientNo(patient.getPatientNoValue())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("concurrent complete and cancel of one unpaid payment never both succeed")
+    void concurrentCompleteAndCancelNeverBothSucceed() throws Exception {
+        // given
+        int rounds = 10;
+        List<String> violations = new ArrayList<>();
+
+        // when
+        for (int round = 0; round < rounds; round++) {
+            Fixture fixture = createFixture();
+            PaymentEntity payment = savePayment(
+                    fixture.treatment(), fixture.patient(), PaymentStatus.UNPAID, 0L, 10000L);
+            Long paymentId = payment.getPaymentId();
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            boolean completed;
+            boolean cancelled;
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                Future<PaymentResponse> complete = executor.submit(
+                        () -> completeTogether(paymentId, completeRequest(), ready, start));
+                Future<PaymentResponse> cancel = executor.submit(
+                        () -> cancelTogether(paymentId, ready, start));
+                ready.await();
+                start.countDown();
+                completed = succeeded(complete);
+                cancelled = succeeded(cancel);
+            }
+            PaymentStatus finalStatus = paymentRepository.findById(paymentId).orElseThrow().getPaymentStatus();
+            if (completed == cancelled
+                    || (completed && finalStatus != PaymentStatus.PAID)
+                    || (cancelled && finalStatus != PaymentStatus.CANCELLED)) {
+                violations.add("round=" + round + " completed=" + completed
+                        + " cancelled=" + cancelled + " finalStatus=" + finalStatus);
+            }
+        }
+
+        // then
+        assertThat(violations).isEmpty();
+    }
+
+    private boolean succeeded(Future<?> future) throws InterruptedException {
+        try {
+            future.get();
+            return true;
+        } catch (ExecutionException exception) {
+            return false;
+        }
+    }
+
+    private CheckInEntity createCheckInTogether(
+            Long patientNo,
+            Long userId,
+            Long departmentId,
+            CountDownLatch ready,
+            CountDownLatch start) throws InterruptedException {
+        ready.countDown();
+        start.await();
+        return checkInService.createCheckIn(patientNo, userId, departmentId);
+    }
+
+    private PaymentResponse cancelTogether(
+            Long paymentId,
+            CountDownLatch ready,
+            CountDownLatch start) throws InterruptedException {
+        ready.countDown();
+        start.await();
+        return paymentService.cancelPayment(paymentId, new PaymentCancelRequest("cancel"));
     }
 
     private PaymentResponse completeTogether(

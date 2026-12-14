@@ -379,9 +379,21 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             throw new BusinessException("미수납 건만 취소할 수 있습니다.");
         }
 
-        payment.cancel(request.getCancelReason());
+        if (request.getCancelReason() == null || request.getCancelReason().isBlank()) {
+            throw new IllegalArgumentException("취소 사유는 필수입니다.");
+        }
 
-        PaymentEntity saved = paymentRepository.save(payment);
+        int updated = paymentRepository.markCancelledIfUnpaid(
+                paymentId,
+                PaymentStatus.CANCELLED,
+                request.getCancelReason(),
+                PaymentStatus.UNPAID);
+        if (updated == 0) {
+            throw new BusinessException("미수납 건만 취소할 수 있습니다.");
+        }
+
+        PaymentEntity saved = paymentRepository.findDetailById(paymentId)
+                .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
 
         eventPublisher.publish(new PaymentCancelledEvent(
                 saved.getPaymentId(),

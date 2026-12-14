@@ -50,21 +50,47 @@ class AuthInterceptorTest {
     @Test
     @DisplayName("ADMIN은 @AuthRole 목록에 없어도 통과한다")
     void adminPassesEveryRoleCheck() throws Exception {
-        assertThat(call("ADMIN", "dispense")).isTrue();
-        assertThat(call("ADMIN", "checkIn")).isTrue();
+        // given
+        String role = "ADMIN";
+
+        // when
+        boolean dispense = call(role, "dispense");
+        boolean checkIn = call(role, "checkIn");
+
+        // then
+        assertThat(dispense).isTrue();
+        assertThat(checkIn).isTrue();
     }
 
     @Test
     @DisplayName("조제는 약사만, 의사는 거절된다")
     void dispenseIsPharmacistOnly() throws Exception {
-        assertThat(call("PHARMACIST", "dispense")).isTrue();
-        assertThat(call("DOCTOR", "dispense")).isFalse();
+        // given
+        String allowedRole = "PHARMACIST";
+        String deniedRole = "DOCTOR";
+
+        // when
+        boolean allowed = call(allowedRole, "dispense");
+        boolean denied = call(deniedRole, "dispense");
+
+        // then
+        assertThat(allowed).isTrue();
+        assertThat(denied).isFalse();
     }
 
     @Test
     @DisplayName("목록에 있는 NURSE는 통과하고, 없는 역할은 403")
     void nurseAllowedWhenListed() throws Exception {
-        assertThat(call("NURSE", "checkIn")).isTrue();
-        assertThat(call("MEDICAL_RECORDS", "checkIn")).isFalse();
+        // given
+        String listedRole = "NURSE";
+        String unlistedRole = "MEDICAL_RECORDS";
+
+        // when
+        boolean listed = call(listedRole, "checkIn");
+        boolean unlisted = call(unlistedRole, "checkIn");
+
+        // then
+        assertThat(listed).isTrue();
+        assertThat(unlisted).isFalse();
     }
 }

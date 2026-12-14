@@ -82,5 +82,14 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
             @Param("cardCompany") String cardCompany,
             @Param("paidAt") LocalDateTime paidAt,
             @Param("openStatuses") List<PaymentStatus> openStatuses);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Payment p set p.paymentStatus = :cancelledStatus, p.cancelReason = :reason "
+            + "where p.paymentId = :paymentId and p.paymentStatus = :unpaidStatus")
+    int markCancelledIfUnpaid(
+            @Param("paymentId") Long paymentId,
+            @Param("cancelledStatus") PaymentStatus cancelledStatus,
+            @Param("reason") String reason,
+            @Param("unpaidStatus") PaymentStatus unpaidStatus);
 }
 

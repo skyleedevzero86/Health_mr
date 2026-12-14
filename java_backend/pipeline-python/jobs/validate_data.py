@@ -1,8 +1,3 @@
-"""데이터 정합성 검증 스크립트.
-
-MySQL 원본 데이터와 ClickHouse 분석 데이터 간 건수/합계 일치 여부를 검증합니다.
-불일치가 발견되면 경고를 로그에 기록하고 종료 코드 1을 반환합니다.
-"""
 from __future__ import annotations
 
 import argparse
