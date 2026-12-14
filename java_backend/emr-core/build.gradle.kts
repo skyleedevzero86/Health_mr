@@ -42,6 +42,9 @@ dependencies {
     annotationProcessor("jakarta.annotation:jakarta.annotation-api")
     annotationProcessor("jakarta.persistence:jakarta.persistence-api")
 
+    implementation("org.springframework.ai:spring-ai-anthropic:2.0.3")
+    implementation("org.springframework.ai:spring-ai-openai:2.0.3")
+
     api("com.mysql:mysql-connector-j")
     api("org.postgresql:postgresql")
 
