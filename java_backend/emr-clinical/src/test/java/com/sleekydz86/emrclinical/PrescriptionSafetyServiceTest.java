@@ -4,6 +4,8 @@ import com.sleekydz86.emrclinical.prescription.api.exception.DrugInfoApiExceptio
 import com.sleekydz86.emrclinical.prescription.dto.PrescriptionItemCreateRequest;
 import com.sleekydz86.emrclinical.prescription.dto.SafetyCheckResult;
 import com.sleekydz86.emrclinical.prescription.dto.SafetyCheckStatus;
+import com.sleekydz86.emrclinical.prescription.dur.repository.DrugCodeMappingRepository;
+import com.sleekydz86.emrclinical.prescription.dur.repository.DurContraindicationRepository;
 import com.sleekydz86.emrclinical.prescription.service.DrugInfoService;
 import com.sleekydz86.emrclinical.prescription.service.PrescriptionSafetyService;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,8 +31,10 @@ class PrescriptionSafetyServiceTest {
     @BeforeEach
     void setUp() {
         drugInfoService = mock(DrugInfoService.class);
-        safetyService = new PrescriptionSafetyService(drugInfoService);
+        safetyService = new PrescriptionSafetyService(drugInfoService,
+                mock(DrugCodeMappingRepository.class), mock(DurContraindicationRepository.class));
         ReflectionTestUtils.setField(safetyService, "drugValidationEnabled", true);
+        ReflectionTestUtils.setField(safetyService, "durCheckEnabled", true);
     }
 
     private PrescriptionItemCreateRequest item(String drugCode) {

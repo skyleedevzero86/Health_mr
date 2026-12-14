@@ -2,6 +2,8 @@ package com.sleekydz86.emrclinical;
 
 import com.sleekydz86.emrclinical.prescription.api.exception.DrugInfoApiException;
 import com.sleekydz86.emrclinical.prescription.controller.PrescriptionController;
+import com.sleekydz86.emrclinical.prescription.dur.repository.DrugCodeMappingRepository;
+import com.sleekydz86.emrclinical.prescription.dur.repository.DurContraindicationRepository;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import com.sleekydz86.emrclinical.prescription.service.DrugInfoService;
 import com.sleekydz86.emrclinical.prescription.service.PrescriptionSafetyService;
@@ -39,8 +41,10 @@ class PrescriptionSafetyHttpTest {
     void setUp() {
         prescriptionService = mock(PrescriptionService.class);
         drugInfoService = mock(DrugInfoService.class);
-        PrescriptionSafetyService safetyService = new PrescriptionSafetyService(drugInfoService);
+        PrescriptionSafetyService safetyService = new PrescriptionSafetyService(drugInfoService,
+                mock(DrugCodeMappingRepository.class), mock(DurContraindicationRepository.class));
         ReflectionTestUtils.setField(safetyService, "drugValidationEnabled", true);
+        ReflectionTestUtils.setField(safetyService, "durCheckEnabled", true);
 
         PrescriptionEntity prescription = mock(PrescriptionEntity.class, RETURNS_DEEP_STUBS);
         when(prescription.getPrescriptionItems()).thenReturn(List.of());
