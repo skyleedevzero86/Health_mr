@@ -111,6 +111,36 @@ class AiGatewayTest {
     }
 
     @Test
+    @DisplayName("모델이 모두 실패하면 제공사와 예외 종류와 조치 안내가 로그에 남고 프롬프트 원문은 남지 않는다")
+    void allFailLogsDetailWithoutPromptText() {
+        // given
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(AiGateway.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        AiGateway gateway = new AiGateway(clients(
+                failure(AiProvider.ANTHROPIC, new AtomicInteger()),
+                failure(AiProvider.OPENAI, new AtomicInteger())), properties, masker);
+
+        try {
+            // when
+            gateway.complete(AiTask.PRESCRIPTION_EXPLANATION, "시스템", "홍길동 010-1234-5678 처방");
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        // then
+        String logs = appender.list.stream()
+                .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .reduce("", (a, b) -> a + "\n" + b);
+        assertThat(logs).contains("provider=ANTHROPIC", "provider=OPENAI", "예외=java.lang.IllegalStateException",
+                "모든 AI 모델이 응답하지 못했습니다", "관리자에게 문의");
+        assertThat(logs).doesNotContain("홍길동", "010-1234-5678");
+    }
+
+    @Test
     @DisplayName("설정이 없는 제공사는 건너뛰고 남은 모델로 응답한다")
     void missingProviderIsSkipped() {
         // given
