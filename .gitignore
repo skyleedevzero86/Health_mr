@@ -42,3 +42,4 @@ kubeconfig*
 .config-*/
 !infra/jenkins-local/init.groovy.d/
 !infra/jenkins-local/init.groovy.d/*.groovy
+scripts/

@@ -45,6 +45,7 @@ import com.sleekydz86.finance.payment.dto.PaymentCancelRequest;
 import com.sleekydz86.finance.payment.dto.PaymentCompleteRequest;
 import com.sleekydz86.finance.payment.dto.PaymentRefundRequest;
 import com.sleekydz86.finance.payment.dto.PaymentResponse;
+import com.sleekydz86.finance.payment.dto.PaymentUpdateRequest;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
 import com.sleekydz86.finance.payment.listener.TreatmentCompletedEventListener;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
@@ -450,6 +451,97 @@ class MySqlConcurrencyIntegrationTest {
                     || (cancelled && finalStatus != PaymentStatus.CANCELLED)) {
                 violations.add("round=" + round + " completed=" + completed
                         + " cancelled=" + cancelled + " finalStatus=" + finalStatus);
+            }
+        }
+
+        // then
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    @DisplayName("concurrent complete and cancel of one pending check-in never both succeed")
+    void concurrentCheckInCompleteAndCancelNeverBothSucceed() throws Exception {
+        // given
+        int rounds = 10;
+        List<String> violations = new ArrayList<>();
+
+        // when
+        for (int round = 0; round < rounds; round++) {
+            PatientEntity patient = savePatient();
+            DepartmentEntity department = saveDepartment();
+            UserEntity doctor = saveDoctor(department);
+            Long checkInId = checkInService.createCheckIn(
+                    patient.getPatientNoValue(), doctor.getId(), department.getId()).getCheckInId();
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            boolean completed;
+            boolean cancelled;
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                Future<CheckInEntity> complete = executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    return checkInService.completeCheckIn(checkInId);
+                });
+                Future<CheckInEntity> cancel = executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    return checkInService.cancelCheckIn(checkInId);
+                });
+                ready.await();
+                start.countDown();
+                completed = succeeded(complete);
+                cancelled = succeeded(cancel);
+            }
+            CheckInStatus finalStatus = checkInService.getCheckInById(checkInId).getCheckInStatus();
+            if (completed == cancelled
+                    || (completed && finalStatus != CheckInStatus.COMPLETED)
+                    || (cancelled && finalStatus != CheckInStatus.CANCELLED)) {
+                violations.add("round=" + round + " completed=" + completed
+                        + " cancelled=" + cancelled + " finalStatus=" + finalStatus);
+            }
+        }
+
+        // then
+        assertThat(violations).isEmpty();
+    }
+
+    @Test
+    @DisplayName("concurrent partial payment and cancel of one unpaid payment never both succeed")
+    void concurrentPartialPaymentAndCancelNeverBothSucceed() throws Exception {
+        // given
+        int rounds = 10;
+        List<String> violations = new ArrayList<>();
+
+        // when
+        for (int round = 0; round < rounds; round++) {
+            Fixture fixture = createFixture();
+            PaymentEntity payment = savePayment(
+                    fixture.treatment(), fixture.patient(), PaymentStatus.UNPAID, 0L, 10000L);
+            Long paymentId = payment.getPaymentId();
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            boolean partiallyPaid;
+            boolean cancelled;
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                Future<PaymentResponse> partial = executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    return paymentService.updatePayment(paymentId, new PaymentUpdateRequest(3000L, PaymentMethod.CARD));
+                });
+                Future<PaymentResponse> cancel = executor.submit(() -> cancelTogether(paymentId, ready, start));
+                ready.await();
+                start.countDown();
+                partiallyPaid = succeeded(partial);
+                cancelled = succeeded(cancel);
+            }
+            PaymentEntity stored = paymentRepository.findById(paymentId).orElseThrow();
+            PaymentStatus finalStatus = stored.getPaymentStatus();
+            long currentMoney = stored.getPaymentCurrentMoneyValue();
+            if (partiallyPaid == cancelled
+                    || (partiallyPaid && (finalStatus != PaymentStatus.PARTIAL || currentMoney != 3000L))
+                    || (cancelled && (finalStatus != PaymentStatus.CANCELLED || currentMoney != 0L))) {
+                violations.add("round=" + round + " partiallyPaid=" + partiallyPaid + " cancelled=" + cancelled
+                        + " finalStatus=" + finalStatus + " currentMoney=" + currentMoney);
             }
         }
 

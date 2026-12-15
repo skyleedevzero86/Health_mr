@@ -56,7 +56,7 @@ class PrescriptionReadAuditTest {
     @BeforeEach
     void setUp() {
         auditService = mock(AuditService.class);
-        service = spy(new PrescriptionService(null, null, null, null, null, null, auditService));
+        service = spy(new PrescriptionService(null, null, null, null, null, null, auditService, null));
         prescription = mock(PrescriptionEntity.class);
         when(prescription.getPrescriptionId()).thenReturn(5L);
         page = new PageImpl<>(List.of(prescription));

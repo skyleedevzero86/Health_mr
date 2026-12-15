@@ -300,8 +300,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             leaseTime = 10L
     )
     public PaymentResponse updatePayment(Long paymentId, PaymentUpdateRequest request) {
-        PaymentEntity payment = validateExists(paymentRepository, paymentId,
-                "결제를 찾을 수 없습니다. ID: " + paymentId);
+        PaymentEntity payment = getPaymentForStatusChange(paymentId);
 
         paymentValidationService.validateNotPaid(payment);
 
@@ -406,8 +405,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     @Transactional
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public PaymentResponse refundPayment(Long paymentId, PaymentRefundRequest request) {
-        PaymentEntity payment = validateExists(paymentRepository, paymentId,
-                "결제를 찾을 수 없습니다. ID: " + paymentId);
+        PaymentEntity payment = getPaymentForStatusChange(paymentId);
 
         paymentValidationService.validateCanRefund(payment);
 
@@ -424,6 +422,11 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 request.getRefundAmount()));
 
         return PaymentResponse.from(saved);
+    }
+
+    private PaymentEntity getPaymentForStatusChange(Long paymentId) {
+        return paymentRepository.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
     }
 
     public Page<PaymentResponse> getAllPayments(Pageable pageable) {

@@ -6,6 +6,7 @@ import com.sleekydz86.finance.type.PaymentMethod;
 import com.sleekydz86.finance.type.PaymentStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -23,6 +24,10 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
 
     @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity WHERE p.paymentId = :paymentId")
     Optional<PaymentEntity> findDetailById(@Param("paymentId") Long paymentId);
+
+    @Query("SELECT p FROM Payment p WHERE p.paymentId = :paymentId")
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<PaymentEntity> findByIdForUpdate(@Param("paymentId") Long paymentId);
 
     @Query("SELECT p FROM Payment p WHERE p.patientEntity.patientNo.value = :patientNo")
     List<PaymentEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
