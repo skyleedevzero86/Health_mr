@@ -189,9 +189,22 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public PrescriptionEntity registerPrescription(PrescriptionCreateRequest request) {
+        validateTreatmentAndPatient(request);
         List<ItemLookup> lookups = lookUpItems(request);
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         return transaction.execute(status -> savePrescription(request, lookups));
+    }
+
+    private void validateTreatmentAndPatient(PrescriptionCreateRequest request) {
+        TreatmentEntity treatment = treatmentService.getTreatmentById(request.getTreatmentId());
+        Long treatmentPatientNo = treatmentService.findStoredPatientNo(treatment.getTreatmentId());
+        if (treatmentPatientNo == null) {
+            throw new BusinessException("진료에 환자 정보가 없습니다.");
+        }
+        PatientEntity patient = patientService.getPatientByNo(request.getPatientNo());
+        if (!treatmentPatientNo.equals(patient.getPatientNoValue())) {
+            throw new BusinessException("처방 환자는 진료 환자와 같아야 합니다.");
+        }
     }
 
     private List<ItemLookup> lookUpItems(PrescriptionCreateRequest request) {

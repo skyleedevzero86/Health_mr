@@ -1,6 +1,7 @@
 package com.sleekydz86.emrclinical;
 
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
 import com.sleekydz86.domain.user.entity.UserEntity;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -40,6 +42,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class PrescriptionRegistrationResilienceTest {
@@ -131,5 +134,39 @@ class PrescriptionRegistrationResilienceTest {
         InOrder order = inOrder(adminActionService, transactionManager);
         order.verify(adminActionService).checkAdministrativeAction("200000001");
         order.verify(transactionManager).getTransaction(any());
+    }
+
+    @Test
+    @DisplayName("진료와 환자가 맞지 않으면 외부 조회 없이 거절된다")
+    void mismatchedPatientIsRejectedBeforeExternalLookup() {
+        // given
+        TreatmentService treatmentService = mock(TreatmentService.class);
+        PatientService patientService = mock(PatientService.class);
+        DrugInfoService drugInfoService = mock(DrugInfoService.class);
+        DrugAdministrativeActionService adminActionService = mock(DrugAdministrativeActionService.class);
+        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+        PrescriptionService service = new PrescriptionService(
+                mock(PrescriptionRepository.class), treatmentService, patientService, mock(UserService.class),
+                drugInfoService, adminActionService, mock(AuditService.class), transactionManager);
+        ReflectionTestUtils.setField(service, "drugValidationEnabled", true);
+        ReflectionTestUtils.setField(service, "checkAdministrativeActionOnPrescription", true);
+        TreatmentEntity treatment = mock(TreatmentEntity.class);
+        when(treatment.getTreatmentId()).thenReturn(1L);
+        when(treatmentService.getTreatmentById(1L)).thenReturn(treatment);
+        when(treatmentService.findStoredPatientNo(1L)).thenReturn(10L);
+        PatientEntity otherPatient = mock(PatientEntity.class);
+        when(otherPatient.getPatientNoValue()).thenReturn(99L);
+        when(patientService.getPatientByNo(99L)).thenReturn(otherPatient);
+        PrescriptionItemCreateRequest item = new PrescriptionItemCreateRequest();
+        item.setDrugCode("200000001");
+        PrescriptionCreateRequest request = new PrescriptionCreateRequest();
+        request.setTreatmentId(1L);
+        request.setPatientNo(99L);
+        request.setPrescriptionItems(List.of(item));
+
+        // when / then
+        assertThatThrownBy(() -> service.registerPrescription(request))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(drugInfoService, adminActionService, transactionManager);
     }
 }

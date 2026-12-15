@@ -30,6 +30,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.concurrent.TimeUnit;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -313,16 +315,19 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         }
 
         PaymentEntity saved = paymentRepository.save(payment);
-        invalidatePaymentCache(saved);
-        if (saved.getPaymentStatus() == PaymentStatus.PAID) {
-            eventPublisher.publish(new PaymentCompletedEvent(
-                    saved.getPaymentId(),
-                    saved.getTreatmentEntity().getTreatmentId(),
-                    saved.getPatientEntity() != null ? saved.getPatientEntity().getPatientNoValue() : null));
-            paymentNotificationService.sendPaymentCompletedNotification(saved);
-        }
+        PaymentResponse response = PaymentResponse.from(saved);
+        runAfterCommit(() -> {
+            invalidatePaymentCache(saved);
+            if (saved.getPaymentStatus() == PaymentStatus.PAID) {
+                eventPublisher.publish(new PaymentCompletedEvent(
+                        saved.getPaymentId(),
+                        saved.getTreatmentEntity().getTreatmentId(),
+                        saved.getPatientEntity() != null ? saved.getPatientEntity().getPatientNoValue() : null));
+                paymentNotificationService.sendPaymentCompletedNotification(saved);
+            }
+        });
 
-        return PaymentResponse.from(saved);
+        return response;
     }
 
     @Transactional
@@ -422,6 +427,23 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 request.getRefundAmount()));
 
         return PaymentResponse.from(saved);
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    action.run();
+                } catch (RuntimeException exception) {
+                    log.warn("커밋 뒤 후속 처리에 실패했습니다", exception);
+                }
+            }
+        });
     }
 
     private PaymentEntity getPaymentForStatusChange(Long paymentId) {
