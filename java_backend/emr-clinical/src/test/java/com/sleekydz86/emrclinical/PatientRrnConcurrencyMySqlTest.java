@@ -1,7 +1,14 @@
 package com.sleekydz86.emrclinical;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
+import ch.qos.logback.core.read.ListAppender;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.security.encryption.BlindIndexService;
+import com.sleekydz86.core.security.encryption.EncryptionService;
+import com.sleekydz86.domain.patient.backfill.PatientBlindIndexBackfillRunner;
+import jakarta.persistence.EntityManager;
 import com.sleekydz86.domain.patient.dto.PatientRegisterRequest;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
@@ -11,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -136,6 +144,136 @@ class PatientRrnConcurrencyMySqlTest {
         assertThat(rawColumn).isNotBlank().doesNotContain(RRN).doesNotContain(RRN_DIGITS);
         assertThat(byHyphen).hasSize(1);
         assertThat(byDigits).hasSize(1);
+    }
+
+    private static String renderedWithCauses(ILoggingEvent event) {
+        StringBuilder text = new StringBuilder(event.getFormattedMessage());
+        for (IThrowableProxy cause = event.getThrowableProxy(); cause != null; cause = cause.getCause()) {
+            text.append(' ').append(cause.getClassName()).append(' ').append(cause.getMessage());
+        }
+        return text.toString();
+    }
+
+    @Autowired
+    private EncryptionService encryptionService;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Test
+    @DisplayName("백필이 같은 주민번호의 해시를 다시 계산하다 유니크 위반으로 실패해도 로그에 해시와 주민번호가 남지 않는다")
+    void backfillFailureLogsWithoutHashOrRrn() {
+        // given
+        PatientEntity first = patientService.registerPatient(requestWithOwnRrn(1));
+        PatientEntity second = patientService.registerPatient(requestWithOwnRrn(2));
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("UPDATE patient SET patient_rrn = (SELECT rrn FROM (SELECT patient_rrn AS rrn FROM patient WHERE patient_no = ?) AS src) WHERE patient_no = ?",
+                first.getPatientNoValue(), second.getPatientNoValue());
+        jdbc.update("UPDATE patient SET rrn_hmac = NULL");
+        String rrn = requestWithOwnRrn(1).getPatientRrn();
+        String hash = blindIndexService.hmacRrn(rrn);
+        PatientBlindIndexBackfillRunner runner = new PatientBlindIndexBackfillRunner(
+                entityManager, encryptionService, blindIndexService, transactionManager);
+        Logger runnerLogger = (Logger) LoggerFactory.getLogger(PatientBlindIndexBackfillRunner.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        runnerLogger.addAppender(logs);
+
+        // when
+        try {
+            runner.run(null);
+        } finally {
+            runnerLogger.detachAppender(logs);
+        }
+        List<String> rendered = logs.list.stream().map(PatientRrnConcurrencyMySqlTest::renderedWithCauses).toList();
+
+        // then
+        assertThat(rendered).isNotEmpty();
+        assertThat(rendered).anyMatch(line -> line.contains("uk_patient_rrn_hmac") && line.contains("sqlState=23000"));
+        assertThat(rendered).noneMatch(line -> line.contains(hash));
+        assertThat(rendered).noneMatch(line -> line.contains(rrn) || line.contains(rrn.replace("-", "")));
+        assertThat(new JdbcTemplate(dataSource).queryForObject(
+                "SELECT COUNT(*) FROM patient WHERE rrn_hmac IS NOT NULL", Long.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("카운터가 실제 번호보다 낮아 기본 키가 겹치면 제약 이름과 SQLState와 오류 번호를 로그에 남기고 주민번호 값은 남기지 않는다")
+    void primaryKeyCollisionLogsDiagnosticsWithoutValues() {
+        // given
+        patientService.registerPatient(requestWithOwnRrn(1));
+        setCounter(0);
+        Logger serviceLogger = (Logger) LoggerFactory.getLogger(PatientService.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        serviceLogger.addAppender(logs);
+        String rrn = requestWithOwnRrn(2).getPatientRrn();
+        String hash = blindIndexService.hmacRrn(rrn);
+
+        // when
+        try {
+            catchThrowable(() -> patientService.registerPatient(requestWithOwnRrn(2)));
+        } finally {
+            serviceLogger.detachAppender(logs);
+        }
+        List<String> rendered = logs.list.stream().map(PatientRrnConcurrencyMySqlTest::renderedWithCauses).toList();
+
+        // then
+        assertThat(rendered).hasSize(1);
+        assertThat(rendered.get(0)).contains("constraint=patient.PRIMARY").contains("sqlState=23000").contains("vendorCode=1062")
+                .doesNotContain(hash).doesNotContain(rrn).doesNotContain(rrn.replace("-", ""));
+        assertThat(logs.list.get(0).getThrowableProxy()).isNull();
+    }
+
+    @Test
+    @DisplayName("같은 주민번호 동시 등록은 카운터 순서에서 사전 조회로 거절되어 DB 제약 위반 로그가 없고 대조용 직접 위반은 수집되며 앱 로거 어디에도 해시와 원문이 없다")
+    void sameRrnRaceIsRejectedBeforeReachingUniqueConstraint() throws Exception {
+        // given
+        Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        root.addAppender(logs);
+        String hash = blindIndexService.hmacRrn(RRN);
+        int threads = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Boolean>> results = new ArrayList<>();
+        int raceEvents;
+
+        // when
+        try {
+            for (int i = 0; i < threads; i++) {
+                int index = i;
+                results.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        patientService.registerPatient(request(index));
+                        return true;
+                    } catch (DuplicateException e) {
+                        return false;
+                    }
+                }));
+            }
+            start.countDown();
+            for (Future<Boolean> result : results) {
+                result.get();
+            }
+            pool.shutdown();
+            raceEvents = logs.list.size();
+            catchThrowable(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                    patientRepository.saveAndFlush(entity(8800002L, 3))));
+        } finally {
+            root.detachAppender(logs);
+        }
+        List<String> rendered = logs.list.stream().map(PatientRrnConcurrencyMySqlTest::renderedWithCauses).toList();
+        List<String> raceLogs = rendered.subList(0, raceEvents);
+        List<String> controlLogs = rendered.subList(raceEvents, rendered.size());
+
+        // then
+        assertThat(patientRows()).isEqualTo(1L);
+        assertThat(controlLogs).anyMatch(line -> line.contains("uk_patient_rrn_hmac"));
+        assertThat(raceLogs).noneMatch(line -> line.contains("uk_patient_rrn_hmac"));
+        assertThat(raceLogs).noneMatch(line -> line.contains(hash));
+        assertThat(rendered).noneMatch(line -> line.contains(RRN) || line.contains(RRN.replace("-", "")));
     }
 
     @Test

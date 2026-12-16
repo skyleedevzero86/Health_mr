@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <conversionRule conversionWord="m" class="com.sleekydz86.core.logging.SensitiveValueMaskingConverter"/>
+    <conversionRule conversionWord="msg" class="com.sleekydz86.core.logging.SensitiveValueMaskingConverter"/>
+    <conversionRule conversionWord="message" class="com.sleekydz86.core.logging.SensitiveValueMaskingConverter"/>
+    <conversionRule conversionWord="wEx" class="com.sleekydz86.core.logging.SensitiveThrowableMaskingConverter"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

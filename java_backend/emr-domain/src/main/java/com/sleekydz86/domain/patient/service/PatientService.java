@@ -1,6 +1,7 @@
 package com.sleekydz86.domain.patient.service;
 
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
@@ -109,6 +110,7 @@ public class PatientService implements BaseService<PatientEntity, Long> {
 
     @Transactional
     public PatientEntity registerPatient(PatientRegisterRequest request) {
+        Long patientNoValue = patientNumberGenerator.generate();
 
         validateNotDuplicate(patientRepository.existsByRrnHmac(blindIndexService.hmacRrn(request.getPatientRrn())),
                 "이미 등록된 주민등록번호입니다.");
@@ -120,7 +122,6 @@ public class PatientService implements BaseService<PatientEntity, Long> {
                     "이미 등록된 여권번호입니다.");
         }
 
-        Long patientNoValue = patientNumberGenerator.generate();
         PatientNumber patientNo = PatientNumber.of(patientNoValue);
 
         PatientEntity patient = request.toEntity(patientNo);
@@ -146,10 +147,12 @@ public class PatientService implements BaseService<PatientEntity, Long> {
                 throw new DuplicateException("이미 등록된 주민등록번호입니다.");
             }
             if (violated.equals("primary") || violated.endsWith(".primary")) {
-                log.error("환자 번호 {} 가 이미 있어 등록을 멈춥니다. 번호 카운터 점검이 필요합니다.", patient.getPatientNoValue());
+                log.error("환자 번호 {} 가 이미 있어 등록을 멈춥니다. 번호 카운터 점검이 필요합니다. {}", patient.getPatientNoValue(),
+                    ConstraintViolationDiagnostics.from(e).describe());
                 throw new IllegalStateException("환자 번호 카운터가 실제 번호와 맞지 않아 등록을 멈춥니다.");
             }
-            log.error("환자 등록 중 알 수 없는 제약 위반으로 등록을 멈춥니다. 환자 번호 {}", patient.getPatientNoValue());
+            log.error("환자 등록 중 알 수 없는 제약 위반으로 등록을 멈춥니다. 환자 번호 {} {}", patient.getPatientNoValue(),
+                    ConstraintViolationDiagnostics.from(e).describe());
             throw new IllegalStateException("환자 등록 중 데이터 제약 위반이 발생해 등록을 멈춥니다.");
         }
     }

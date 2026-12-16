@@ -3,6 +3,8 @@ package com.sleekydz86.emrclinical;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -235,6 +237,45 @@ class PatientNumberMigrationMySqlTest {
             assertThat(queryLong(statement, "SELECT COUNT(*) FROM information_schema.statistics "
                     + "WHERE table_schema = DATABASE() AND table_name = 'patient' "
                     + "AND index_name = 'uk_patient_rrn_hmac'")).isZero();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {
+            "CREATE INDEX uk_patient_rrn_hmac ON patient (rrn_hmac)",
+            "CREATE UNIQUE INDEX uk_patient_rrn_hmac ON patient (patient_no)",
+            "CREATE UNIQUE INDEX uk_patient_rrn_hmac ON patient (rrn_hmac, patient_no)",
+            "CREATE UNIQUE INDEX uk_patient_rrn_hmac ON patient (rrn_hmac(10))"
+    })
+    @DisplayName("같은 이름이지만 유니크가 아니거나 열이나 순서나 길이가 다른 인덱스가 있으면 V24는 넘어가지 않고 실패한다")
+    void uniqueIndexFailsWhenSameNameHasWrongShape(String wrongIndex) throws Exception {
+        // given
+        try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+            statement.execute(wrongIndex);
+
+            // when
+            Throwable thrown = catchThrowable(() -> run(statement, V24));
+
+            // then
+            assertThat(thrown).isInstanceOf(SQLException.class).hasMessageContaining("uk_patient_rrn_hmac");
+        }
+    }
+
+    @Test
+    @DisplayName("올바른 모양의 인덱스가 이미 있으면 V24는 그대로 넘어간다")
+    void uniqueIndexWithRightShapeIsKept() throws Exception {
+        // given
+        try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+            statement.execute("CREATE UNIQUE INDEX uk_patient_rrn_hmac ON patient (rrn_hmac)");
+
+            // when
+            run(statement, V24);
+
+            // then
+            assertThat(queryLong(statement, "SELECT COUNT(*) FROM information_schema.statistics "
+                    + "WHERE table_schema = DATABASE() AND table_name = 'patient' "
+                    + "AND index_name = 'uk_patient_rrn_hmac' AND non_unique = 0 AND column_name = 'rrn_hmac'"))
+                    .isEqualTo(1L);
         }
     }
 }
