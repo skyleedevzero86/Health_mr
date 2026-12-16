@@ -67,6 +67,23 @@ public class AuditService {
     }
 
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void logAuditRequired(Long userId, String actionType, String entityType, String entityId,
+                                 Object beforeData, Object afterData, String ipAddress, String userAgent) {
+        auditRepository.saveAndFlush(AuditEntity.builder()
+                .userId(userId)
+                .actionType(actionType)
+                .entityType(entityType)
+                .entityId(entityId)
+                .beforeData(toJson(beforeData))
+                .afterData(toJson(afterData))
+                .ipAddress(ipAddress)
+                .userAgent(userAgent)
+                .outcome("SUCCESS")
+                .createdAt(LocalDateTime.now())
+                .build());
+    }
+
     private String toJson(Object obj) {
         if (obj == null) {
             return null;

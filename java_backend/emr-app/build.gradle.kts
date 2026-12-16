@@ -27,5 +27,9 @@ dependencies {
     implementation(project(":emr-fhir"))
     implementation(project(":emr-care"))
 
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
+    implementation("io.micrometer:micrometer-registry-prometheus")
+
     testRuntimeOnly("com.h2database:h2")
+    testImplementation("org.springframework.boot:spring-boot-starter-test")
 }

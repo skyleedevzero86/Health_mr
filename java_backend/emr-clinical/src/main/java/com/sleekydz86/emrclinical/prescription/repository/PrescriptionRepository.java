@@ -43,8 +43,13 @@ public interface PrescriptionRepository extends BaseRepository<PrescriptionEntit
 
     List<PrescriptionEntity> findAllByOrderByPrescriptionDateDesc();
 
-    @Query("SELECT p FROM Prescription p WHERE DATE(p.prescriptionDate) = :date")
-    List<PrescriptionEntity> findTodayPrescriptions(@Param("date") LocalDate date);
+    @Query("SELECT p FROM Prescription p WHERE p.prescriptionDate >= :start AND p.prescriptionDate < :end")
+    List<PrescriptionEntity> findByPrescriptionDateRange(@Param("start") LocalDateTime start,
+            @Param("end") LocalDateTime end);
+
+    default List<PrescriptionEntity> findTodayPrescriptions(LocalDate date) {
+        return findByPrescriptionDateRange(date.atStartOfDay(), date.plusDays(1).atStartOfDay());
+    }
 
     @Query("SELECT COUNT(p) FROM Prescription p WHERE p.prescriptionDate BETWEEN :start AND :end")
     Long countByDateRange(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);

@@ -4,7 +4,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -74,24 +73,46 @@ class AiPropertiesAndConfigTest {
         AiConfig config = new AiConfig();
 
         // when
-        AiGateway gateway = config.aiGateway(properties, config.aiPromptMasker());
+        java.util.Map<AiProvider, AiTextClient> clients = config.clients(properties);
 
         // then
-        assertThat(gateway).isNotNull();
+        assertThat(clients).containsOnlyKeys(AiProvider.ANTHROPIC, AiProvider.OPENAI);
     }
 
     @Test
-    @DisplayName("키가 하나도 없으면 모델 객체를 만들지 않고 호출은 빈 값이 된다")
-    void noKeysMeansNoModelCalls() {
+    @DisplayName("키가 하나도 없으면 모델 객체를 만들지 않는다")
+    void noKeysMeansNoModelClients() {
         // given
         AiProperties properties = new AiProperties();
         AiConfig config = new AiConfig();
-        AiGateway gateway = config.aiGateway(properties, config.aiPromptMasker());
 
         // when
-        Optional<AiResult> result = gateway.complete(AiTask.PRESCRIPTION_EXPLANATION, "시스템", "사용자");
+        java.util.Map<AiProvider, AiTextClient> clients = config.clients(properties);
 
         // then
-        assertThat(result).isEmpty();
+        assertThat(clients).isEmpty();
+    }
+
+    @Test
+    @DisplayName("기본 운영 값은 승인된 값과 같다")
+    void defaultOperatingValues() {
+        // given
+        AiProperties properties = new AiProperties();
+
+        // when
+        AiProperties.Budget budget = properties.getBudget();
+        AiProperties.Resilience resilience = properties.getResilience();
+
+        // then
+        assertThat(budget.getDailyLimitWon()).isEqualByComparingTo("1000");
+        assertThat(budget.getMonthlyLimitWon()).isEqualByComparingTo("20000");
+        assertThat(budget.getWarnRatio()).isEqualTo(0.8);
+        assertThat(resilience.getMaxConcurrentCalls()).isEqualTo(3);
+        assertThat(properties.getTimeout()).isEqualTo(java.time.Duration.ofSeconds(20));
+        assertThat(resilience.getSameModelRetries()).isEqualTo(1);
+        assertThat(resilience.getMaxFallbackSwitches()).isEqualTo(1);
+        assertThat(resilience.getCircuitOpenWait()).isEqualTo(java.time.Duration.ofSeconds(60));
+        assertThat(properties.getHealth().getInterval()).isEqualTo(java.time.Duration.ofMinutes(5));
+        assertThat(properties.getMinAggregateCount()).isEqualTo(20);
     }
 }

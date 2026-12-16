@@ -38,8 +38,12 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
 
     List<PaymentEntity> findByPaymentDateBetween(LocalDateTime start, LocalDateTime end);
 
-    @Query("SELECT p FROM Payment p WHERE CAST(p.paymentDate AS localdate) = :date")
-    List<PaymentEntity> findByPaymentDate(@Param("date") LocalDate date);
+    @Query("SELECT p FROM Payment p WHERE p.paymentDate >= :start AND p.paymentDate < :end")
+    List<PaymentEntity> findByPaymentDateRange(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    default List<PaymentEntity> findByPaymentDate(LocalDate date) {
+        return findByPaymentDateRange(date.atStartOfDay(), date.plusDays(1).atStartOfDay());
+    }
 
     Optional<PaymentEntity> findByTreatmentEntity_TreatmentIdAndPaymentStatus(Long treatmentId, PaymentStatus status);
 
@@ -54,8 +58,9 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
 
     List<PaymentEntity> findAllByOrderByPaymentDateDesc();
 
-    @Query("SELECT p FROM Payment p WHERE CAST(p.paymentDate AS localdate) = CURRENT_DATE")
-    List<PaymentEntity> findTodayPayments();
+    default List<PaymentEntity> findTodayPayments() {
+        return findByPaymentDate(LocalDate.now());
+    }
 
     @Query("SELECT COUNT(p), SUM(p.paymentTotalAmount.value), SUM(p.paymentCurrentMoney.value) " +
             "FROM Payment p WHERE p.paymentDate BETWEEN :start AND :end")

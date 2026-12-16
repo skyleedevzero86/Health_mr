@@ -44,10 +44,16 @@ dependencies {
 
     implementation("org.springframework.ai:spring-ai-anthropic:2.0.3")
     implementation("org.springframework.ai:spring-ai-openai:2.0.3")
+    implementation("io.github.resilience4j:resilience4j-circuitbreaker:2.4.0")
+    implementation("io.github.resilience4j:resilience4j-ratelimiter:2.4.0")
+    api("io.micrometer:micrometer-core")
 
     api("com.mysql:mysql-connector-j")
     api("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
+    testImplementation(platform("org.testcontainers:testcontainers-bom:1.21.2"))
+    testImplementation("org.testcontainers:junit-jupiter")
+    testImplementation("org.testcontainers:mysql")
 }

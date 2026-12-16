@@ -34,6 +34,8 @@ public class ChatModelTextClient implements AiTextClient {
         String text = response.getResult().getOutput().getText();
         Usage usage = response.getMetadata().getUsage();
         int tokens = usage == null || usage.getTotalTokens() == null ? 0 : usage.getTotalTokens();
-        return new AiResult(provider, text, tokens, millis);
+        int inputTokens = usage == null || usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
+        int outputTokens = usage == null || usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
+        return new AiResult(provider, text, tokens, millis, inputTokens, outputTokens);
     }
 }
