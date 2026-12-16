@@ -21,4 +21,8 @@ dependencies {
 
     implementation("ca.uhn.hapi.fhir:hapi-fhir-base:8.10.1")
     implementation("ca.uhn.hapi.fhir:hapi-fhir-structures-r4:8.10.1")
+
+    testImplementation(platform("org.testcontainers:testcontainers-bom:1.21.2"))
+    testImplementation("org.testcontainers:junit-jupiter")
+    testImplementation("org.testcontainers:mysql")
 }
