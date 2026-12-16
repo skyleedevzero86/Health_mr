@@ -33,9 +33,9 @@ import java.util.regex.Pattern;
 public class ConsentTemplateService {
 
     static final List<String> DEFAULT_RESOURCES = List.of(
-            "consent/templates/surgery.json",
-            "consent/templates/anesthesia.json",
-            "consent/templates/blood.json");
+            "consent/templates/surgery.tpl",
+            "consent/templates/anesthesia.tpl",
+            "consent/templates/blood.tpl");
 
     private static final Pattern CODE = Pattern.compile("[A-Z][A-Z0-9_]{1,39}");
     private static final Pattern KEY = Pattern.compile("[a-zA-Z][a-zA-Z0-9]{0,29}");

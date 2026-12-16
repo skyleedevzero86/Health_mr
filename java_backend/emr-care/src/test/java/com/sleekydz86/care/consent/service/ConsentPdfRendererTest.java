@@ -103,6 +103,30 @@ class ConsentPdfRendererTest {
         }
     }
 
+    @Test
+    @DisplayName("글꼴 경로를 지정하면 그 글꼴로 만들고 없는 경로면 분명히 실패한다")
+    void configuredFontPathIsUsed() throws IOException {
+        // given
+        java.nio.file.Path copy = java.nio.file.Files.createTempFile("font", ".ttf");
+        try (java.io.InputStream in = getClass().getResourceAsStream("/fonts/NanumGothic-Regular.ttf")) {
+            java.nio.file.Files.copy(in, copy, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        System.setProperty(ConsentPdfRenderer.FONT_PATH_PROPERTY, copy.toString());
+        try {
+            // when
+            byte[] pdf = renderer.render(model("지정 글꼴", png(), null, null));
+
+            // then
+            assertThat(new String(pdf, 0, 4, StandardCharsets.US_ASCII)).isEqualTo("%PDF");
+            System.setProperty(ConsentPdfRenderer.FONT_PATH_PROPERTY, copy + ".missing");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> renderer.render(model("x", png(), null, null)))
+                    .hasRootCauseInstanceOf(IOException.class);
+        } finally {
+            System.clearProperty(ConsentPdfRenderer.FONT_PATH_PROPERTY);
+            java.nio.file.Files.deleteIfExists(copy);
+        }
+    }
+
     private static ConsentPdfModel model(String explanation, byte[] signature, Long corrects, String reason) {
         List<StaffEntry> staff = new ArrayList<>(List.of(new StaffEntry("김의사", "집도의", true)));
         return new ConsentPdfModel("수술 동의서", "SURGERY", 1, "안내문입니다.", "홍길동", 1001L, null,

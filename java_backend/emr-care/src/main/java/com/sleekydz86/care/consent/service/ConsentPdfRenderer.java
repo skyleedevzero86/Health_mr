@@ -39,10 +39,7 @@ public class ConsentPdfRenderer {
                 document.getDocumentInformation().setCreationDate(
                         GregorianCalendar.from(model.confirmedAt().atZone(ZoneId.of("Asia/Seoul"))));
             }
-            PDType0Font font;
-            try (InputStream in = new ClassPathResource(FONT_RESOURCE).getInputStream()) {
-                font = PDType0Font.load(document, in);
-            }
+            PDType0Font font = loadFont(document);
             try (Layout layout = new Layout(document, font)) {
                 write(layout, model);
             }
@@ -52,6 +49,43 @@ public class ConsentPdfRenderer {
         } catch (IOException e) {
             throw new UncheckedIOException("동의서 문서를 만들지 못했습니다", e);
         }
+    }
+
+    static final String FONT_PATH_PROPERTY = "consent.pdf.font-path";
+
+    private static final List<String> SYSTEM_FONTS = List.of(
+            "C:/Windows/Fonts/malgun.ttf",
+            "C:/Windows/Fonts/NanumGothic.ttf",
+            "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+            "/usr/share/fonts/nanum/NanumGothic.ttf",
+            "/Library/Fonts/NanumGothic.ttf",
+            "/System/Library/Fonts/Supplemental/AppleGothic.ttf");
+
+    private static PDType0Font loadFont(PDDocument document) throws IOException {
+        String configured = System.getProperty(FONT_PATH_PROPERTY);
+        if (configured == null || configured.isBlank()) {
+            configured = System.getenv("CONSENT_PDF_FONT_PATH");
+        }
+        if (configured != null && !configured.isBlank()) {
+            java.io.File file = new java.io.File(configured);
+            if (!file.isFile()) {
+                throw new IOException("설정한 글꼴 파일이 없습니다: " + configured);
+            }
+            return PDType0Font.load(document, file);
+        }
+        ClassPathResource bundled = new ClassPathResource(FONT_RESOURCE);
+        if (bundled.exists()) {
+            try (InputStream in = bundled.getInputStream()) {
+                return PDType0Font.load(document, in);
+            }
+        }
+        for (String candidate : SYSTEM_FONTS) {
+            java.io.File file = new java.io.File(candidate);
+            if (file.isFile()) {
+                return PDType0Font.load(document, file);
+            }
+        }
+        throw new IOException("한글 글꼴을 찾지 못했습니다. CONSENT_PDF_FONT_PATH에 글꼴 파일 경로를 지정하세요.");
     }
 
     private void write(Layout l, ConsentPdfModel m) throws IOException {
