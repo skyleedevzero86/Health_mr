@@ -41,6 +41,8 @@ class ConsentControllerAuthTest {
             "sign,NURSE,true", "sign,DOCTOR,true", "sign,MEDICAL_RECORDS,false", "sign,STAFF,false", "sign,GUEST,false",
             "confirm,DOCTOR,true", "confirm,ADMIN,true", "confirm,NURSE,false", "confirm,MEDICAL_RECORDS,false",
             "correct,DOCTOR,true", "correct,NURSE,false", "correct,STAFF,false",
+            "cancelCorrection,DOCTOR,true", "cancelCorrection,ADMIN,true", "cancelCorrection,NURSE,false",
+            "cancelCorrection,MEDICAL_RECORDS,false", "cancelCorrection,STAFF,false", "cancelCorrection,GUEST,false",
             "get,DOCTOR,true", "get,NURSE,true", "get,MEDICAL_RECORDS,true", "get,STAFF,false", "get,PHARMACIST,false", "get,GUEST,false",
             "history,MEDICAL_RECORDS,true", "history,STAFF,false",
             "listByPatient,NURSE,true", "listByPatient,PHARMACIST,false",

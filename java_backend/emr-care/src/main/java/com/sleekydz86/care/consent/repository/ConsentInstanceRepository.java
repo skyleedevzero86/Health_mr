@@ -73,4 +73,11 @@ public interface ConsentInstanceRepository extends JpaRepository<ConsentInstance
     @Query("UPDATE ConsentInstance c SET c.status = com.sleekydz86.care.consent.entity.ConsentStatus.SUPERSEDED "
             + "WHERE c.consentId = :id AND c.status = com.sleekydz86.care.consent.entity.ConsentStatus.CONFIRMED")
     int supersede(@Param("id") Long id);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE ConsentInstance c SET c.status = com.sleekydz86.care.consent.entity.ConsentStatus.CANCELLED "
+            + "WHERE c.consentId = :id AND c.correctsConsentId IS NOT NULL "
+            + "AND c.status IN (com.sleekydz86.care.consent.entity.ConsentStatus.ISSUED, "
+            + "com.sleekydz86.care.consent.entity.ConsentStatus.SIGNED)")
+    int cancelCorrection(@Param("id") Long id);
 }

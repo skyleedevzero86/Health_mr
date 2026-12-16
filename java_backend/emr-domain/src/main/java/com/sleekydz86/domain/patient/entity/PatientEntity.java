@@ -16,13 +16,17 @@ import java.time.LocalDate;
 
 @Entity(name = "Patient")
 @EntityListeners(PatientBlindIndexListener.class)
-@Table(indexes = {
+@Table(uniqueConstraints = {
+        @UniqueConstraint(name = PatientEntity.RRN_HMAC_UNIQUE, columnNames = "rrn_hmac")
+}, indexes = {
         @Index(name = "idx_patient_tel_hmac", columnList = "tel_hmac"),
         @Index(name = "idx_patient_email_hmac", columnList = "email_hmac")
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class PatientEntity extends BaseEntity {
+
+    public static final String RRN_HMAC_UNIQUE = "uk_patient_rrn_hmac";
 
     @Id
     @Embedded

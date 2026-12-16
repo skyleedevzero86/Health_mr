@@ -1,5 +1,6 @@
 package com.sleekydz86.care.consent.controller;
 
+import com.sleekydz86.care.consent.dto.CancelRequest;
 import com.sleekydz86.care.consent.dto.ConsentResponse;
 import com.sleekydz86.care.consent.dto.CorrectRequest;
 import com.sleekydz86.care.consent.dto.ExplanationRequest;
@@ -56,6 +57,15 @@ public class ConsentController {
     @AuthRole({"DOCTOR"})
     public ResponseEntity<ConsentResponse> confirm(@AuthUser Long userId, @PathVariable("consentId") Long consentId) {
         return ResponseEntity.ok(consentService.confirm(userId, consentId));
+    }
+
+    @PostMapping("/{consentId}/cancellation")
+    @AuthRole({"DOCTOR"})
+    public ResponseEntity<ConsentResponse> cancelCorrection(@AuthUser Long userId,
+                                                            @PathVariable("consentId") Long consentId,
+                                                            @RequestBody CancelRequest request) {
+        return ResponseEntity.ok(consentService.cancelCorrection(userId, consentId,
+                request == null ? null : request.reason()));
     }
 
     @PostMapping("/{consentId}/corrections")

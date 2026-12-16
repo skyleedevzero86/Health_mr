@@ -15,6 +15,7 @@ tasks.named("jar") {
 dependencies {
     implementation(project(":emr-core"))
     implementation(project(":emr-domain"))
+    implementation(project(":emr-clinical"))
     implementation("io.minio:minio:8.5.17")
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
 

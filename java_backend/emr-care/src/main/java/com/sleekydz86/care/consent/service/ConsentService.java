@@ -2,6 +2,7 @@ package com.sleekydz86.care.consent.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.sleekydz86.care.consent.dto.CheckDef;
+import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.care.consent.dto.ConsentResponse;
 import com.sleekydz86.care.consent.dto.ExplanationRequest;
 import com.sleekydz86.care.consent.dto.IssueRequest;
@@ -73,6 +74,7 @@ public class ConsentService {
     private final ConsentPdfRenderer pdfRenderer;
     private final DocumentService documentService;
     private final PatientRepository patientRepository;
+    private final TreatmentRepository treatmentRepository;
     private final UserRepository userRepository;
     private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
@@ -86,6 +88,10 @@ public class ConsentService {
             throw new ValidationException("환자 번호와 양식 코드가 필요합니다.");
         }
         findPatient(request.patientNo());
+        if (request.treatmentId() != null
+                && !treatmentRepository.existsByTreatmentIdAndPatientNo(request.treatmentId(), request.patientNo())) {
+            throw new ValidationException("진료 번호가 해당 환자의 진료가 아닙니다.");
+        }
         ConsentTemplateEntity template = templateRepository
                 .findFirstByTemplateCodeAndStatusOrderByVersionNoDesc(request.templateCode(), ConsentTemplateStatus.PUBLISHED)
                 .orElseThrow(() -> new BusinessException("배포된 양식이 없습니다."));
@@ -259,6 +265,23 @@ public class ConsentService {
         return toResponse(saved);
     }
 
+    @Transactional
+    public ConsentResponse cancelCorrection(Long userId, Long consentId, String reason) {
+        ConsentInstanceEntity consent = find(consentId);
+        if (reason == null || reason.isBlank() || reason.length() > 200) {
+            throw new ValidationException("취소 사유는 1자에서 200자여야 합니다.");
+        }
+        if (consent.getCorrectsConsentId() == null) {
+            throw new BusinessException("정정본만 취소할 수 있습니다.");
+        }
+        if (instanceRepository.cancelCorrection(consentId) == 0) {
+            throw new BusinessException("발행이나 서명 단계의 정정본만 취소할 수 있습니다.");
+        }
+        audit(userId, "CONSENT_CORRECTION_CANCEL", consentId,
+                "corrects=" + consent.getCorrectsConsentId() + " reason=" + reason.strip());
+        return toResponse(find(consentId));
+    }
+
     @Transactional(readOnly = true)
     public ConsentResponse get(Long userId, Long consentId, String reason) {
         ConsentInstanceEntity consent = find(consentId);
@@ -282,12 +305,18 @@ public class ConsentService {
         }
         auditService.logRead(userId, AUDIT_ENTITY, "history:" + root.getConsentId(), reason);
         List<ConsentResponse> chain = new ArrayList<>();
+        chain.add(toResponse(root));
         ConsentInstanceEntity current = root;
         while (current != null) {
-            chain.add(toResponse(current));
-            List<ConsentInstanceEntity> next = instanceRepository
-                    .findByCorrectsConsentIdOrderByConsentIdAsc(current.getConsentId());
-            current = next.isEmpty() ? null : next.get(0);
+            ConsentInstanceEntity follow = null;
+            for (ConsentInstanceEntity child : instanceRepository
+                    .findByCorrectsConsentIdOrderByConsentIdAsc(current.getConsentId())) {
+                chain.add(toResponse(child));
+                if (child.getStatus() != ConsentStatus.CANCELLED) {
+                    follow = child;
+                }
+            }
+            current = follow;
         }
         return chain;
     }

@@ -22,6 +22,7 @@ import com.sleekydz86.care.document.entity.MedicalDocumentEntity;
 import com.sleekydz86.care.document.service.DocumentService;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
+import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
@@ -71,7 +72,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -107,6 +111,9 @@ class ConsentMySqlIntegrationTest {
     @Import({ConsentService.class, ConsentTemplateService.class, ConsentPdfRenderer.class})
     static class Config {
     }
+
+    @MockitoBean
+    private com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository treatmentRepository;
 
     @MockitoBean
     private DocumentService documentService;
@@ -402,6 +409,259 @@ class ConsentMySqlIntegrationTest {
         assertThat(history).extracting(ConsentResponse::consentId)
                 .containsExactly(original.consentId(), confirmed.consentId());
         verify(documentService).uploadNewVersion(eq(original.documentId()), eq("application/pdf"), any(), eq(DOCTOR));
+    }
+
+    @Test
+    @DisplayName("진료 번호가 해당 환자의 진료가 아니면 발행을 거부하고 맞으면 발행한다")
+    void issueChecksTreatmentBelongsToPatient() {
+        // given
+        publishedTemplate("TEST_FORM", "안내");
+        when(treatmentRepository.existsByTreatmentIdAndPatientNo(500L, PATIENT_NO)).thenReturn(true);
+        when(treatmentRepository.existsByTreatmentIdAndPatientNo(501L, PATIENT_NO)).thenReturn(false);
+
+        // when
+        ConsentResponse ok = consentService.issue(DOCTOR, new IssueRequest(PATIENT_NO, 500L, "TEST_FORM"));
+        long before = instanceRepository.count();
+
+        // then
+        assertThat(ok.treatmentId()).isEqualTo(500L);
+        assertThatThrownBy(() -> consentService.issue(DOCTOR, new IssueRequest(PATIENT_NO, 501L, "TEST_FORM")))
+                .isInstanceOf(ValidationException.class);
+        assertThat(instanceRepository.count()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("진료 번호 없이 발행하면 진료 대조를 하지 않는다")
+    void issueWithoutTreatmentSkipsCheck() {
+        // given
+        publishedTemplate("TEST_FORM", "안내");
+
+        // when
+        ConsentResponse issued = consentService.issue(DOCTOR, new IssueRequest(PATIENT_NO, null, "TEST_FORM"));
+
+        // then
+        assertThat(issued.treatmentId()).isNull();
+        verify(treatmentRepository, never()).existsByTreatmentIdAndPatientNo(any(), any());
+    }
+
+    @Test
+    @DisplayName("발행이나 서명 단계의 정정본은 취소할 수 있고 원본은 그대로이며 다시 정정할 수 있다")
+    void correctionCanBeCancelledBeforeConfirm() {
+        // given
+        ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
+        ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "수술 부위 오기");
+
+        // when
+        ConsentResponse cancelled = consentService.cancelCorrection(DOCTOR, correction.consentId(), "잘못 시작함");
+        ConsentResponse second = consentService.correct(DOCTOR, original.consentId(), "다시 정정");
+
+        // then
+        assertThat(cancelled.status()).isEqualTo("CANCELLED");
+        assertThat(statusOf(original.consentId())).isEqualTo(ConsentStatus.CONFIRMED);
+        assertThat(second.consentId()).isNotEqualTo(correction.consentId());
+        assertThatThrownBy(() -> consentService.recordExplanation(DOCTOR, correction.consentId(), explanation()))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    @DisplayName("서명까지 끝난 정정본도 취소하면 확정할 수 없다")
+    void signedCorrectionCancelledCannotBeConfirmed() {
+        // given
+        ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
+        ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "오기");
+        consentService.recordExplanation(DOCTOR, correction.consentId(), explanation());
+        consentService.sign(NURSE, correction.consentId(), signRequest("SELF", null, true));
+
+        // when
+        consentService.cancelCorrection(DOCTOR, correction.consentId(), "철회");
+
+        // then
+        assertThatThrownBy(() -> consentService.confirm(DOCTOR, correction.consentId()))
+                .isInstanceOf(BusinessException.class);
+        assertThat(statusOf(original.consentId())).isEqualTo(ConsentStatus.CONFIRMED);
+    }
+
+    @Test
+    @DisplayName("정정본이 아닌 동의서와 확정된 정정본은 취소할 수 없고 사유가 없어도 거부한다")
+    void cancelRejectsWrongTargets() {
+        // given
+        ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
+        ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "오기");
+        consentService.recordExplanation(DOCTOR, correction.consentId(), explanation());
+        consentService.sign(NURSE, correction.consentId(), signRequest("SELF", null, true));
+        ConsentResponse confirmedCorrection = consentService.confirm(DOCTOR, correction.consentId());
+
+        // when then
+        assertThatThrownBy(() -> consentService.cancelCorrection(DOCTOR, original.consentId(), "사유"))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> consentService.cancelCorrection(DOCTOR, confirmedCorrection.consentId(), "사유"))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> consentService.cancelCorrection(DOCTOR, correction.consentId(), " "))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> consentService.cancelCorrection(DOCTOR, 999999L, "사유"))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("정정본을 취소하고 다시 정정해도 이력에 취소된 시도와 새 정정본이 모두 시간순으로 나온다")
+    void historyShowsCancelledAttemptAndNewCorrection() {
+        // given
+        ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
+        ConsentResponse first = consentService.correct(DOCTOR, original.consentId(), "첫 정정");
+        consentService.cancelCorrection(DOCTOR, first.consentId(), "취소");
+        ConsentResponse second = consentService.correct(DOCTOR, original.consentId(), "두 번째 정정");
+        consentService.recordExplanation(DOCTOR, second.consentId(), explanation());
+        consentService.sign(NURSE, second.consentId(), signRequest("SELF", null, true));
+        ConsentResponse confirmed = consentService.confirm(DOCTOR, second.consentId());
+
+        // when
+        List<ConsentResponse> fromOriginal = consentService.history(DOCTOR, original.consentId(), null);
+        List<ConsentResponse> fromCancelled = consentService.history(DOCTOR, first.consentId(), null);
+
+        // then
+        assertThat(fromOriginal).extracting(ConsentResponse::consentId)
+                .containsExactly(original.consentId(), first.consentId(), confirmed.consentId());
+        assertThat(fromOriginal).extracting(ConsentResponse::status)
+                .containsExactly("SUPERSEDED", "CANCELLED", "CONFIRMED");
+        assertThat(fromCancelled).extracting(ConsentResponse::consentId)
+                .isEqualTo(fromOriginal.stream().map(ConsentResponse::consentId).toList());
+    }
+
+    @Test
+    @DisplayName("취소된 정정본에는 설명 서명 확정 PDF가 모두 거부된다")
+    void cancelledCorrectionRejectsEverything() {
+        // given
+        ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
+        ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "오기");
+        consentService.cancelCorrection(DOCTOR, correction.consentId(), "취소");
+
+        // when then
+        assertThatThrownBy(() -> consentService.recordExplanation(DOCTOR, correction.consentId(), explanation()))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> consentService.sign(NURSE, correction.consentId(), signRequest("SELF", null, true)))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> consentService.confirm(DOCTOR, correction.consentId()))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> consentService.pdf(DOCTOR, correction.consentId(), null))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> consentService.cancelCorrection(DOCTOR, correction.consentId(), "또 취소"))
+                .isInstanceOf(BusinessException.class);
+        assertThat(signatureRepository.findAll()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("취소의 감사 기록이 실패하면 상태 변경도 취소되어 정정본이 그대로 남는다")
+    void cancelAuditFailureRollsBackStatus() {
+        // given
+        ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
+        ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "오기");
+        doThrow(new IllegalStateException("감사 저장 실패")).when(auditService)
+                .logAuditRequired(eq(DOCTOR), eq("CONSENT_CORRECTION_CANCEL"), any(), any(), any(), any(), any(), any());
+
+        // when
+        assertThatThrownBy(() -> consentService.cancelCorrection(DOCTOR, correction.consentId(), "취소"))
+                .isInstanceOf(IllegalStateException.class);
+
+        // then
+        assertThat(statusOf(correction.consentId())).isEqualTo(ConsentStatus.ISSUED);
+    }
+
+    @Test
+    @DisplayName("저장소의 취소 조건 자체가 정정본이 아닌 동의서를 바꾸지 않는다")
+    void repositoryCancelIgnoresNonCorrections() {
+        // given
+        publishedTemplate("TEST_FORM", "안내");
+        ConsentResponse issued = consentService.issue(DOCTOR, new IssueRequest(PATIENT_NO, null, "TEST_FORM"));
+
+        // when
+        Integer rows = tx.execute(status -> instanceRepository.cancelCorrection(issued.consentId()));
+
+        // then
+        assertThat(rows).isZero();
+        assertThat(statusOf(issued.consentId())).isEqualTo(ConsentStatus.ISSUED);
+    }
+
+    @Test
+    @DisplayName("같은 정정본을 동시에 취소하면 한 번만 성공하고 취소 기록도 한 건이다")
+    void concurrentCancelSucceedsOnce() throws Exception {
+        // given
+        ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
+        ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "오기");
+        reset(auditService);
+        int threads = 6;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Boolean>> results = new ArrayList<>();
+
+        // when
+        for (int i = 0; i < threads; i++) {
+            results.add(pool.submit(() -> {
+                start.await();
+                try {
+                    consentService.cancelCorrection(DOCTOR, correction.consentId(), "동시 취소");
+                    return true;
+                } catch (BusinessException e) {
+                    return false;
+                }
+            }));
+        }
+        start.countDown();
+        int success = 0;
+        for (Future<Boolean> result : results) {
+            if (result.get()) {
+                success++;
+            }
+        }
+        pool.shutdown();
+
+        // then
+        assertThat(success).isEqualTo(1);
+        assertThat(statusOf(correction.consentId())).isEqualTo(ConsentStatus.CANCELLED);
+        verify(auditService, times(1)).logAuditRequired(eq(DOCTOR), eq("CONSENT_CORRECTION_CANCEL"), any(), any(),
+                any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("취소와 확정이 동시에 와도 하나만 이기고 확정이 이기면 취소는 거부된다")
+    void cancelAndConfirmRaceHasSingleWinner() throws Exception {
+        // given
+        ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
+        ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "오기");
+        consentService.recordExplanation(DOCTOR, correction.consentId(), explanation());
+        consentService.sign(NURSE, correction.consentId(), signRequest("SELF", null, true));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        // when
+        Future<Boolean> cancel = pool.submit(() -> {
+            start.await();
+            try {
+                consentService.cancelCorrection(DOCTOR, correction.consentId(), "경쟁 취소");
+                return true;
+            } catch (BusinessException e) {
+                return false;
+            }
+        });
+        Future<Boolean> confirm = pool.submit(() -> {
+            start.await();
+            try {
+                consentService.confirm(DOCTOR, correction.consentId());
+                return true;
+            } catch (BusinessException e) {
+                return false;
+            }
+        });
+        start.countDown();
+        boolean cancelled = cancel.get();
+        boolean confirmed = confirm.get();
+        pool.shutdown();
+
+        // then
+        assertThat(cancelled ^ confirmed).isTrue();
+        ConsentStatus finalStatus = statusOf(correction.consentId());
+        assertThat(finalStatus).isEqualTo(cancelled ? ConsentStatus.CANCELLED : ConsentStatus.CONFIRMED);
+        assertThat(statusOf(original.consentId()))
+                .isEqualTo(cancelled ? ConsentStatus.CONFIRMED : ConsentStatus.SUPERSEDED);
     }
 
     @Test

@@ -4,5 +4,6 @@ public enum ConsentStatus {
     ISSUED,
     SIGNED,
     CONFIRMED,
-    SUPERSEDED
+    SUPERSEDED,
+    CANCELLED
 }

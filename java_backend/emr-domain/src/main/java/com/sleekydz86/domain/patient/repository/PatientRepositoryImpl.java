@@ -17,11 +17,20 @@ import java.util.List;
 @Repository
 public class PatientRepositoryImpl implements PatientRepositoryCustom {
 
+    private final EntityManager entityManager;
     private final JPAQueryFactory queryFactory;
     private final QPatientEntity patient = QPatientEntity.patientEntity;
 
     public PatientRepositoryImpl(EntityManager entityManager) {
+        this.entityManager = entityManager;
         this.queryFactory = new JPAQueryFactory(entityManager);
+    }
+
+    @Override
+    public PatientEntity persistNew(PatientEntity patient) {
+        entityManager.persist(patient);
+        entityManager.flush();
+        return patient;
     }
 
     @Override

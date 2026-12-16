@@ -1,6 +1,7 @@
 package com.sleekydz86.domain.patient.service;
 
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.security.encryption.BlindIndexService;
@@ -13,13 +14,18 @@ import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.patient.service.generators.PatientNumberGenerator;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -120,7 +126,7 @@ public class PatientService implements BaseService<PatientEntity, Long> {
         PatientEntity patient = request.toEntity(patientNo);
         patient.updateLastVisit();
 
-        PatientEntity savedPatient = patientRepository.save(patient);
+        PatientEntity savedPatient = persistNewPatient(patient);
 
         eventPublisher.publish(new com.sleekydz86.core.event.domain.PatientRegisteredEvent(
                 savedPatient.getPatientNoValue(),
@@ -129,6 +135,32 @@ public class PatientService implements BaseService<PatientEntity, Long> {
         ));
 
         return savedPatient;
+    }
+
+    private PatientEntity persistNewPatient(PatientEntity patient) {
+        try {
+            return patientRepository.persistNew(patient);
+        } catch (DataIntegrityViolationException e) {
+            String violated = violatedConstraint(e);
+            if (violated.endsWith(PatientEntity.RRN_HMAC_UNIQUE)) {
+                throw new DuplicateException("이미 등록된 주민등록번호입니다.");
+            }
+            if (violated.equals("primary") || violated.endsWith(".primary")) {
+                log.error("환자 번호 {} 가 이미 있어 등록을 멈춥니다. 번호 카운터 점검이 필요합니다.", patient.getPatientNoValue());
+                throw new IllegalStateException("환자 번호 카운터가 실제 번호와 맞지 않아 등록을 멈춥니다.");
+            }
+            log.error("환자 등록 중 알 수 없는 제약 위반으로 등록을 멈춥니다. 환자 번호 {}", patient.getPatientNoValue());
+            throw new IllegalStateException("환자 등록 중 데이터 제약 위반이 발생해 등록을 멈춥니다.");
+        }
+    }
+
+    private String violatedConstraint(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
+                return violation.getConstraintName().toLowerCase(Locale.ROOT);
+            }
+        }
+        return "";
     }
 
     @Transactional
