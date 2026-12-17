@@ -7,15 +7,11 @@ public class PatientRegisteredEvent implements DomainEvent {
     private final UUID eventId;
     private final LocalDateTime occurredAt;
     private final Long patientNo;
-    private final String patientName;
-    private final String patientRrn;
 
-    public PatientRegisteredEvent(Long patientNo, String patientName, String patientRrn) {
+    public PatientRegisteredEvent(Long patientNo) {
         this.eventId = UUID.randomUUID();
         this.occurredAt = LocalDateTime.now();
         this.patientNo = patientNo;
-        this.patientName = patientName;
-        this.patientRrn = patientRrn;
     }
 
     @Override
@@ -35,14 +31,6 @@ public class PatientRegisteredEvent implements DomainEvent {
 
     public Long getPatientNo() {
         return patientNo;
-    }
-
-    public String getPatientRrn() {
-        return patientRrn;
-    }
-
-    public String getPatientName() {
-        return patientName;
     }
 }
 

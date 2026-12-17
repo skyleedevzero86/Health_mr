@@ -130,9 +130,7 @@ public class PatientService implements BaseService<PatientEntity, Long> {
         PatientEntity savedPatient = persistNewPatient(patient);
 
         eventPublisher.publish(new com.sleekydz86.core.event.domain.PatientRegisteredEvent(
-                savedPatient.getPatientNoValue(),
-                savedPatient.getPatientName(),
-                savedPatient.getPatientRrnValue()
+                savedPatient.getPatientNoValue()
         ));
 
         return savedPatient;
