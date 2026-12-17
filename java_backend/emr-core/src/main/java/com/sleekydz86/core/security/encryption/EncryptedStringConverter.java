@@ -2,6 +2,7 @@ package com.sleekydz86.core.security.encryption;
 
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
+import com.sleekydz86.core.security.keycheck.KeyIntegrityException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Component;
@@ -43,6 +44,8 @@ public class EncryptedStringConverter implements AttributeConverter<String, Stri
         }
         try {
             return getEncryptionService().decrypt(dbData);
+        } catch (KeyIntegrityException e) {
+            throw e;
         } catch (Exception e) {
             return dbData;
         }

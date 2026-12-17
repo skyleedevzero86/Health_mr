@@ -15,5 +15,6 @@ public class PatientBlindIndexListener {
                 service.hmacPhone(patient.getPatientTelValue()),
                 service.hmacEmail(patient.getPatientEmailValue()),
                 service.hmacPassport(patient.getPatientPassport()));
+        patient.applyPassportEncryptionVersion();
     }
 }

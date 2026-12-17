@@ -3,6 +3,7 @@ package com.sleekydz86.domain.patient.backfill;
 import com.sleekydz86.core.security.encryption.BlindIndexService;
 import com.sleekydz86.core.security.encryption.EncryptionService;
 import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
+import com.sleekydz86.core.security.keycheck.KeyIntegrityException;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -201,6 +202,8 @@ public class PatientBlindIndexBackfillRunner implements ApplicationRunner {
         }
         try {
             return encryptionService.decrypt(raw);
+        } catch (KeyIntegrityException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
             return raw;
         }
