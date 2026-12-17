@@ -8,6 +8,7 @@ import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.security.encryption.BlindIndexService;
 import com.sleekydz86.core.security.encryption.EncryptionService;
 import com.sleekydz86.domain.patient.backfill.PatientBlindIndexBackfillRunner;
+import com.sleekydz86.domain.patient.numbering.PatientNumberCounterStartupCheck;
 import jakarta.persistence.EntityManager;
 import com.sleekydz86.domain.patient.dto.PatientRegisterRequest;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
@@ -152,6 +153,85 @@ class PatientRrnConcurrencyMySqlTest {
             text.append(' ').append(cause.getClassName()).append(' ').append(cause.getMessage());
         }
         return text.toString();
+    }
+
+    @Autowired
+    private PatientNumberCounterStartupCheck counterStartupCheck;
+
+    private List<ILoggingEvent> captureStartupCheck() {
+        Logger checkLogger = (Logger) LoggerFactory.getLogger(PatientNumberCounterStartupCheck.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        checkLogger.addAppender(logs);
+        try {
+            counterStartupCheck.run(null);
+        } finally {
+            checkLogger.detachAppender(logs);
+        }
+        return logs.list;
+    }
+
+    @Test
+    @DisplayName("카운터 줄이 없는데 이미 있는 주민번호로 등록하면 중복 409가 아니라 카운터 오류로 멈추고 기존 환자는 그대로다")
+    void missingCounterWithExistingRrnStopsBeforeDuplicateCheck() {
+        // given
+        PatientEntity existing = patientService.registerPatient(request(1));
+        new JdbcTemplate(dataSource).update("DELETE FROM patient_number_counter");
+
+        // when
+        Throwable thrown = catchThrowable(() -> patientService.registerPatient(request(2)));
+
+        // then
+        assertThat(thrown).isInstanceOf(IllegalStateException.class).isNotInstanceOf(DuplicateException.class)
+                .hasMessageContaining("카운터가 없어");
+        assertThat(patientRows()).isEqualTo(1L);
+        assertThat(new JdbcTemplate(dataSource).queryForObject(
+                "SELECT patient_name FROM patient WHERE patient_no = ?", String.class, existing.getPatientNoValue()))
+                .isEqualTo("동시환자1");
+    }
+
+    @Test
+    @DisplayName("기동 점검은 카운터 줄이 있고 최대 환자 번호 이상이면 ERROR 없이 정상으로 기록한다")
+    void startupCheckPassesWhenCounterIsReady() {
+        // given
+        patientService.registerPatient(requestWithOwnRrn(1));
+
+        // when
+        List<ILoggingEvent> events = captureStartupCheck();
+
+        // then
+        assertThat(events).noneMatch(event -> event.getLevel() == ch.qos.logback.classic.Level.ERROR);
+        assertThat(events).anyMatch(event -> event.getFormattedMessage().contains("정상"));
+    }
+
+    @Test
+    @DisplayName("기동 점검은 카운터 줄이 없으면 V23 실행이 필요하다는 ERROR를 남기고 기동을 막지 않는다")
+    void startupCheckReportsMissingCounter() {
+        // given
+        new JdbcTemplate(dataSource).update("DELETE FROM patient_number_counter");
+
+        // when
+        List<ILoggingEvent> events = captureStartupCheck();
+
+        // then
+        assertThat(events).anyMatch(event -> event.getLevel() == ch.qos.logback.classic.Level.ERROR
+                && event.getFormattedMessage().contains("카운터 줄이 없") && event.getFormattedMessage().contains("V23"));
+    }
+
+    @Test
+    @DisplayName("기동 점검은 카운터가 최대 환자 번호보다 낮으면 ERROR를 남긴다")
+    void startupCheckReportsCounterBehindPatients() {
+        // given
+        patientService.registerPatient(requestWithOwnRrn(1));
+        long maxPatientNo = patientService.registerPatient(requestWithOwnRrn(2)).getPatientNoValue();
+        setCounter(1);
+
+        // when
+        List<ILoggingEvent> events = captureStartupCheck();
+
+        // then
+        assertThat(events).anyMatch(event -> event.getLevel() == ch.qos.logback.classic.Level.ERROR
+                && event.getFormattedMessage().contains("카운터 1 가 최대 환자 번호 " + maxPatientNo + " 보다 낮아"));
     }
 
     @Autowired

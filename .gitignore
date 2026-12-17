@@ -43,3 +43,8 @@ kubeconfig*
 !infra/jenkins-local/init.groovy.d/
 !infra/jenkins-local/init.groovy.d/*.groovy
 scripts/
+/docs/evidence/test-runs/
+# 커밋 보류 중인 시험 파일 이미 추적 중이라 이 줄로는 막히지 않음
+java_backend/emr-clinical/src/test/java/com/sleekydz86/emrclinical/PatientEncryptedLookupIntegrationTest.java
+java_backend/emr-clinical/src/test/java/com/sleekydz86/emrclinical/PatientNumberMigrationMySqlTest.java
+java_backend/emr-clinical/src/test/java/com/sleekydz86/emrclinical/PatientRrnConcurrencyMySqlTest.java

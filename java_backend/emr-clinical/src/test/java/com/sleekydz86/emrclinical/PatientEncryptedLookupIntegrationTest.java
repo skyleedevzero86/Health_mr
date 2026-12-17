@@ -9,6 +9,8 @@ import com.sleekydz86.domain.common.valueobject.PhoneNumber;
 import com.sleekydz86.domain.common.valueobject.ResidentRegistrationNumber;
 import com.sleekydz86.domain.patient.dto.PatientRegisterRequest;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
+import com.sleekydz86.domain.patient.numbering.PatientNumberCounterEntity;
+import com.sleekydz86.domain.patient.numbering.PatientNumberCounterRepository;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.patient.service.PatientDuplicateChecker;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -55,6 +57,9 @@ class PatientEncryptedLookupIntegrationTest {
     @Autowired
     private EntityManager entityManager;
 
+    @Autowired
+    private PatientNumberCounterRepository counterRepository;
+
     @Test
     @DisplayName("같은 주민번호도 AES-GCM 암호화 결과가 매번 달라진다")
     void sameRrnProducesDifferentCiphertext() {
@@ -78,6 +83,8 @@ class PatientEncryptedLookupIntegrationTest {
     void sameRrnIsFoundRegardlessOfHyphenAndDuplicateRegisterIsRejected() {
         // given
         PatientEntity saved = savePatient("암호환자", SHARED_RRN, "p-enc-1@example.com", "010-3333-4444");
+        counterRepository.save(PatientNumberCounterEntity.start(
+                PatientNumberCounterEntity.PATIENT, saved.getPatientNoValue()));
         entityManager.flush();
         entityManager.clear();
 

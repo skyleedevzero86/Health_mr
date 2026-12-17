@@ -69,7 +69,7 @@ class PatientNumberMigrationMySqlTest {
                     "medical_documents", "audit_log"}) {
                 statement.execute("DROP TABLE IF EXISTS " + table);
             }
-            statement.execute("CREATE TABLE patient (patient_no BIGINT NOT NULL PRIMARY KEY, rrn_hmac VARCHAR(64) NULL)");
+            statement.execute("CREATE TABLE patient (patient_no BIGINT NOT NULL PRIMARY KEY, patient_rrn VARCHAR(500) NULL, rrn_hmac VARCHAR(64) NULL)");
             statement.execute("CREATE TABLE consent_instances (consent_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, patient_no BIGINT NOT NULL)");
             statement.execute("CREATE TABLE medical_documents (document_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, patient_no BIGINT NOT NULL)");
             statement.execute("CREATE TABLE audit_log (id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, entity_type VARCHAR(100) NOT NULL, entity_id VARCHAR(100) NOT NULL)");
@@ -276,6 +276,60 @@ class PatientNumberMigrationMySqlTest {
                     + "WHERE table_schema = DATABASE() AND table_name = 'patient' "
                     + "AND index_name = 'uk_patient_rrn_hmac' AND non_unique = 0 AND column_name = 'rrn_hmac'"))
                     .isEqualTo(1L);
+        }
+    }
+
+    @Test
+    @DisplayName("주민번호는 있는데 해시가 빈 행이 있으면 V24는 백필이 먼저라는 이름의 오류로 실패하고 인덱스를 만들지 않는다")
+    void uniqueIndexFailsWhenRowsLackHash() throws Exception {
+        // given
+        try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+            statement.execute("INSERT INTO patient (patient_no, patient_rrn, rrn_hmac) VALUES (30, 'cipher-text', NULL)");
+
+            // when
+            Throwable thrown = catchThrowable(() -> run(statement, V24));
+
+            // then
+            assertThat(thrown).isInstanceOf(SQLException.class)
+                    .hasMessageContaining("rrn_hmac_backfill_required_before_v24");
+            assertThat(queryLong(statement, "SELECT COUNT(*) FROM information_schema.statistics "
+                    + "WHERE table_schema = DATABASE() AND table_name = 'patient' "
+                    + "AND index_name = 'uk_patient_rrn_hmac'")).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("주민번호와 해시가 모두 빈 행은 백필 대상이 아니므로 V24를 막지 않는다")
+    void rowsWithoutRrnDoNotBlockV24() throws Exception {
+        // given
+        try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+            statement.execute("INSERT INTO patient (patient_no, patient_rrn, rrn_hmac) VALUES (31, NULL, NULL), (32, '', NULL)");
+
+            // when
+            run(statement, V24);
+
+            // then
+            assertThat(queryLong(statement, "SELECT COUNT(*) FROM information_schema.statistics "
+                    + "WHERE table_schema = DATABASE() AND table_name = 'patient' "
+                    + "AND index_name = 'uk_patient_rrn_hmac' AND non_unique = 0")).isEqualTo(1L);
+        }
+    }
+
+    @Test
+    @DisplayName("맞는 모양의 인덱스가 이미 있으면 해시가 빈 줄이 있어도 V24 재실행은 멈추지 않는다")
+    void rerunWithExistingIndexIsNotBlockedByRowsLackingHash() throws Exception {
+        // given
+        try (Connection connection = connect(); Statement statement = connection.createStatement()) {
+            run(statement, V24);
+            statement.execute("INSERT INTO patient (patient_no, patient_rrn, rrn_hmac) VALUES (33, 'cipher-text', NULL)");
+
+            // when
+            run(statement, V24);
+
+            // then
+            assertThat(queryLong(statement, "SELECT COUNT(*) FROM information_schema.statistics "
+                    + "WHERE table_schema = DATABASE() AND table_name = 'patient' "
+                    + "AND index_name = 'uk_patient_rrn_hmac' AND non_unique = 0")).isEqualTo(1L);
         }
     }
 }
