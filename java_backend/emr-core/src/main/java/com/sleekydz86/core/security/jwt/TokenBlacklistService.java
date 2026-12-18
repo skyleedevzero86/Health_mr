@@ -30,7 +30,7 @@ public class TokenBlacklistService {
             if (ttl > 0) {
                 String key = BLACKLIST_PREFIX + token;
                 redisTemplate.opsForValue().set(key, "true", ttl, TimeUnit.MILLISECONDS);
-                log.debug("토큰이 Blacklist에 추가되었습니다: {}", token.substring(0, Math.min(20, token.length())) + "...");
+                log.debug("토큰이 Blacklist에 추가되었습니다.");
             }
         } catch (Exception e) {
             log.error("토큰 Blacklist 추가 실패", e);
