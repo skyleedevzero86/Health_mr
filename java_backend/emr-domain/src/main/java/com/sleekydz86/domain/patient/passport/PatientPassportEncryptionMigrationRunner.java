@@ -15,6 +15,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -40,6 +41,7 @@ public class PatientPassportEncryptionMigrationRunner implements ApplicationRunn
     private final KeyIntegrityGuard guard;
     private final PlatformTransactionManager transactionManager;
     private final ApplicationContext applicationContext;
+    private final Environment environment;
     private final boolean backupConfirmed;
     private final boolean exitAfterMigration;
     private final int batchSize;
@@ -51,6 +53,7 @@ public class PatientPassportEncryptionMigrationRunner implements ApplicationRunn
             KeyIntegrityGuard guard,
             PlatformTransactionManager transactionManager,
             ApplicationContext applicationContext,
+            Environment environment,
             @Value("${patient.passport-encryption.backup-confirmed:false}") boolean backupConfirmed,
             @Value("${patient.passport-encryption.exit-after-migration:true}") boolean exitAfterMigration,
             @Value("${patient.passport-encryption.batch-size:200}") int batchSize) {
@@ -60,6 +63,7 @@ public class PatientPassportEncryptionMigrationRunner implements ApplicationRunn
         this.guard = guard;
         this.transactionManager = transactionManager;
         this.applicationContext = applicationContext;
+        this.environment = environment;
         this.backupConfirmed = backupConfirmed;
         this.exitAfterMigration = exitAfterMigration;
         this.batchSize = Math.max(1, batchSize);
@@ -81,6 +85,10 @@ public class PatientPassportEncryptionMigrationRunner implements ApplicationRunn
         if (!backupConfirmed) {
             log.error("백업 확인 설정 patient.passport-encryption.backup-confirmed 가 없어 이관을 시작하지 않습니다");
             return PassportMigrationResult.stopped(PassportMigrationResult.Outcome.NOT_STARTED_BACKUP_NOT_CONFIRMED);
+        }
+        if (environment.getProperty("app.scheduling.enabled", Boolean.class, true)) {
+            log.error("스케줄러가 켜져 있어 이관을 시작하지 않습니다 app.scheduling.enabled=false 로 실행하세요");
+            return PassportMigrationResult.stopped(PassportMigrationResult.Outcome.NOT_STARTED_SCHEDULING_ENABLED);
         }
         if (guard.state() != KeyIntegrityState.VERIFIED) {
             log.error("키 검증이 정상이 아니어서 이관을 시작하지 않습니다 상태={}", guard.state());

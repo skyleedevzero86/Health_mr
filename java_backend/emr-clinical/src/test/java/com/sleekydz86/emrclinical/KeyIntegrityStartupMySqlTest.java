@@ -103,6 +103,12 @@ class KeyIntegrityStartupMySqlTest {
     }
 
     private ConfigurableApplicationContext start(String... overrides) {
+        List<String> all = new ArrayList<>(List.of("--app.scheduling.enabled=false"));
+        all.addAll(List.of(overrides));
+        return startWithoutSchedulingDefault(all.toArray(String[]::new));
+    }
+
+    private ConfigurableApplicationContext startWithoutSchedulingDefault(String... overrides) {
         List<String> args = new ArrayList<>(List.of(
                 "--spring.profiles.active=test",
                 "--spring.datasource.mysql.url=" + MYSQL.getJdbcUrl(),
@@ -112,8 +118,7 @@ class KeyIntegrityStartupMySqlTest {
                 "--spring.datasource.mysql.driver-class-name=" + MYSQL.getDriverClassName(),
                 "--spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQLDialect",
                 "--spring.jpa.hibernate.ddl-auto=update",
-                "--server.port=0",
-                "--app.scheduling.enabled=false"));
+                "--server.port=0"));
         args.addAll(List.of(overrides));
         return new SpringApplicationBuilder(EmrClinicalApplicationTests.TestApp.class).run(args.toArray(String[]::new));
     }
@@ -329,5 +334,35 @@ class KeyIntegrityStartupMySqlTest {
         assertThat(failedState(thrown)).isEqualTo(KeyIntegrityState.CHECK_ROW_MISSING);
         assertThat(keyCheckRows()).isEmpty();
         assertThat(passportRow().get("passport")).isEqualTo("corrupted-ciphertext");
+    }
+
+    @Test
+    @DisplayName("스케줄러 설정을 주지 않고 기동하면 기존처럼 스케줄 처리기가 등록된다")
+    void defaultStartupKeepsSchedulingEnabled() {
+        // given
+        // when
+        boolean registered;
+        try (ConfigurableApplicationContext context = startWithoutSchedulingDefault()) {
+            registered = context.getBeanNamesForType(
+                    org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor.class).length > 0;
+        }
+
+        // then
+        assertThat(registered).isTrue();
+    }
+
+    @Test
+    @DisplayName("스케줄러를 끄고 기동하면 스케줄 처리기가 등록되지 않아 배치가 돌지 않는다")
+    void disabledSchedulingRegistersNoScheduler() {
+        // given
+        // when
+        boolean registered;
+        try (ConfigurableApplicationContext context = startWithoutSchedulingDefault("--app.scheduling.enabled=false")) {
+            registered = context.getBeanNamesForType(
+                    org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor.class).length > 0;
+        }
+
+        // then
+        assertThat(registered).isFalse();
     }
 }

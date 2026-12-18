@@ -44,6 +44,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 @SpringBootTest(classes = EmrClinicalApplicationTests.TestApp.class, properties = {
         "patient.passport-encryption.migrate=true",
+        "app.scheduling.enabled=false",
         "patient.passport-encryption.backup-confirmed=true",
         "patient.passport-encryption.exit-after-migration=false",
         "patient.passport-encryption.batch-size=2"
@@ -95,6 +96,9 @@ class PatientPassportMigrationRunnerMySqlTest {
 
     @Autowired
     private ApplicationContext applicationContext;
+
+    @Autowired
+    private org.springframework.core.env.Environment environment;
 
     @Autowired
     @Qualifier("mysqlDataSource")
@@ -153,7 +157,7 @@ class PatientPassportMigrationRunnerMySqlTest {
 
     private PatientPassportEncryptionMigrationRunner runnerWith(boolean backupConfirmed) {
         return new PatientPassportEncryptionMigrationRunner(entityManager, encryptionService, blindIndexService, guard,
-                transactionManager, applicationContext, backupConfirmed, false, 2);
+                transactionManager, applicationContext, environment, backupConfirmed, false, 2);
     }
 
     @Test
@@ -367,6 +371,43 @@ class PatientPassportMigrationRunnerMySqlTest {
         // then
         assertThat(result.outcome()).isEqualTo(Outcome.NOT_STARTED_BACKUP_NOT_CONFIRMED);
         assertThat(raw(plain).get("patient_passport")).isEqualTo("M1111");
+    }
+
+    @Test
+    @DisplayName("스케줄러가 켜져 있으면 이관을 시작하지 않고 아무것도 바꾸지 않는다")
+    void enabledSchedulingStopsBeforeStart() {
+        // given
+        Long plain = legacy(1, "M1111");
+        org.springframework.mock.env.MockEnvironment schedulingOn = new org.springframework.mock.env.MockEnvironment()
+                .withProperty("app.scheduling.enabled", "true");
+        PatientPassportEncryptionMigrationRunner schedulingRunner = new PatientPassportEncryptionMigrationRunner(
+                entityManager, encryptionService, blindIndexService, guard, transactionManager, applicationContext,
+                schedulingOn, true, false, 2);
+
+        // when
+        PassportMigrationResult result = schedulingRunner.migrate();
+
+        // then
+        assertThat(result.outcome()).isEqualTo(Outcome.NOT_STARTED_SCHEDULING_ENABLED);
+        assertThat(raw(plain).get("patient_passport")).isEqualTo("M1111");
+        assertThat(raw(plain).get("passport_enc_version")).isNull();
+    }
+
+    @Test
+    @DisplayName("스케줄러 설정이 아예 없으면 기본이 켜짐이라 이관을 시작하지 않는다")
+    void missingSchedulingPropertyStopsBeforeStart() {
+        // given
+        Long plain = legacy(1, "M1111");
+        PatientPassportEncryptionMigrationRunner noPropertyRunner = new PatientPassportEncryptionMigrationRunner(
+                entityManager, encryptionService, blindIndexService, guard, transactionManager, applicationContext,
+                new org.springframework.mock.env.MockEnvironment(), true, false, 2);
+
+        // when
+        PassportMigrationResult result = noPropertyRunner.migrate();
+
+        // then
+        assertThat(result.outcome()).isEqualTo(Outcome.NOT_STARTED_SCHEDULING_ENABLED);
+        assertThat(raw(plain).get("passport_enc_version")).isNull();
     }
 
     @Test
