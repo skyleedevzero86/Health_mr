@@ -1,21 +1,15 @@
 package com.sleekydz86.app;
 
-import com.sleekydz86.core.security.encryption.BlindIndexService;
-import com.sleekydz86.core.security.encryption.EncryptedStringConverter;
-import com.sleekydz86.core.security.encryption.PassportEncryptedConverter;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -48,37 +42,19 @@ class SchemaValidateStartupMySqlTest {
             .withUsername("test")
             .withPassword("test");
 
-    private BlindIndexService savedBlindIndex;
-    private ApplicationContext savedEncryptedConverterContext;
-    private ApplicationContext savedPassportConverterContext;
-
     @BeforeAll
     static void createBaselineFromEntities() throws Exception {
         rootExecute("DROP DATABASE IF EXISTS " + DATABASE);
         rootExecute("CREATE DATABASE " + DATABASE);
         rootExecute("GRANT ALL PRIVILEGES ON " + DATABASE + ".* TO 'test'@'%'");
-        BlindIndexService blindIndex = (BlindIndexService) ReflectionTestUtils.getField(BlindIndexService.class, "instance");
-        ApplicationContext encrypted = (ApplicationContext) ReflectionTestUtils.getField(
-                EncryptedStringConverter.class, "applicationContext");
-        ApplicationContext passport = (ApplicationContext) ReflectionTestUtils.getField(
-                PassportEncryptedConverter.class, "applicationContext");
         try (ConfigurableApplicationContext ignored = start("create")) {
             assertThat(ignored.isActive()).isTrue();
             createReservedWordLeaveTable();
-        } finally {
-            ReflectionTestUtils.setField(BlindIndexService.class, "instance", blindIndex);
-            ReflectionTestUtils.setField(EncryptedStringConverter.class, "applicationContext", encrypted);
-            ReflectionTestUtils.setField(PassportEncryptedConverter.class, "applicationContext", passport);
         }
     }
 
     @BeforeEach
-    void saveStaticsAndRestoreOldSchema() throws Exception {
-        savedBlindIndex = (BlindIndexService) ReflectionTestUtils.getField(BlindIndexService.class, "instance");
-        savedEncryptedConverterContext = (ApplicationContext) ReflectionTestUtils.getField(
-                EncryptedStringConverter.class, "applicationContext");
-        savedPassportConverterContext = (ApplicationContext) ReflectionTestUtils.getField(
-                PassportEncryptedConverter.class, "applicationContext");
+    void restoreOldSchema() throws Exception {
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             statement.execute("DROP TABLE IF EXISTS encryption_key_check");
             if (columnExists(statement, "patient", "passport_enc_version")) {
@@ -86,13 +62,6 @@ class SchemaValidateStartupMySqlTest {
             }
             statement.execute("ALTER TABLE patient MODIFY COLUMN patient_passport VARCHAR(50) NULL");
         }
-    }
-
-    @AfterEach
-    void restoreStatics() {
-        ReflectionTestUtils.setField(BlindIndexService.class, "instance", savedBlindIndex);
-        ReflectionTestUtils.setField(EncryptedStringConverter.class, "applicationContext", savedEncryptedConverterContext);
-        ReflectionTestUtils.setField(PassportEncryptedConverter.class, "applicationContext", savedPassportConverterContext);
     }
 
     @Test

@@ -2,26 +2,16 @@ package com.sleekydz86.core.security.encryption;
 
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationContext;
-import org.springframework.stereotype.Component;
+
+import java.util.Objects;
 
 @Converter
-@Component
 public class PassportEncryptedConverter implements AttributeConverter<String, String> {
 
-    private static ApplicationContext applicationContext;
+    private final EncryptionService encryptionService;
 
-    @Autowired
-    public void setApplicationContext(ApplicationContext applicationContext) {
-        PassportEncryptedConverter.applicationContext = applicationContext;
-    }
-
-    private EncryptionService getEncryptionService() {
-        if (applicationContext == null) {
-            throw new IllegalStateException("ApplicationContext가 초기화되지 않았습니다.");
-        }
-        return applicationContext.getBean(EncryptionService.class);
+    public PassportEncryptedConverter(EncryptionService encryptionService) {
+        this.encryptionService = Objects.requireNonNull(encryptionService, "encryptionService");
     }
 
     @Override
@@ -29,7 +19,7 @@ public class PassportEncryptedConverter implements AttributeConverter<String, St
         if (attribute == null || attribute.isEmpty()) {
             return attribute;
         }
-        return getEncryptionService().encrypt(attribute);
+        return encryptionService.encrypt(attribute);
     }
 
     @Override
@@ -37,6 +27,6 @@ public class PassportEncryptedConverter implements AttributeConverter<String, St
         if (dbData == null || dbData.isEmpty()) {
             return dbData;
         }
-        return getEncryptionService().decrypt(dbData);
+        return encryptionService.decrypt(dbData);
     }
 }

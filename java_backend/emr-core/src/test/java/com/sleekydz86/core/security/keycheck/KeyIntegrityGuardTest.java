@@ -7,12 +7,10 @@ import com.sleekydz86.core.security.encryption.KeyCheckCodec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class KeyIntegrityGuardTest {
@@ -131,10 +129,7 @@ class KeyIntegrityGuardTest {
     @DisplayName("차단 상태에서 변환기는 DB 값을 정상 조회 결과처럼 돌려주지 않고 예외를 낸다")
     void converterDoesNotReturnRawValueWhenBlocked() {
         // given
-        ApplicationContext context = mock(ApplicationContext.class);
-        when(context.getBean(EncryptionService.class)).thenReturn(encryption);
-        EncryptedStringConverter converter = new EncryptedStringConverter();
-        converter.setApplicationContext(context);
+        EncryptedStringConverter converter = new EncryptedStringConverter(encryption);
         guard.update(KeyIntegrityState.BOTH_KEYS_MISMATCH);
 
         // when
@@ -150,10 +145,7 @@ class KeyIntegrityGuardTest {
     @DisplayName("차단 상태가 아닐 때 변환기의 기존 동작은 그대로다")
     void converterKeepsExistingBehaviorWhenNotBlocked() {
         // given
-        ApplicationContext context = mock(ApplicationContext.class);
-        when(context.getBean(EncryptionService.class)).thenReturn(encryption);
-        EncryptedStringConverter converter = new EncryptedStringConverter();
-        converter.setApplicationContext(context);
+        EncryptedStringConverter converter = new EncryptedStringConverter(encryption);
         guard.update(KeyIntegrityState.VERIFIED);
 
         // when

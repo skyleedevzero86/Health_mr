@@ -4,17 +4,24 @@ import com.sleekydz86.core.security.encryption.BlindIndexService;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 
+import java.util.Objects;
+
 public class PatientBlindIndexListener {
+
+    private final BlindIndexService blindIndexService;
+
+    public PatientBlindIndexListener(BlindIndexService blindIndexService) {
+        this.blindIndexService = Objects.requireNonNull(blindIndexService, "blindIndexService");
+    }
 
     @PrePersist
     @PreUpdate
     public void apply(PatientEntity patient) {
-        BlindIndexService service = BlindIndexService.current();
         patient.applyBlindIndexes(
-                service.hmacRrn(patient.getPatientRrnValue()),
-                service.hmacPhone(patient.getPatientTelValue()),
-                service.hmacEmail(patient.getPatientEmailValue()),
-                service.hmacPassport(patient.getPatientPassport()));
+                blindIndexService.hmacRrn(patient.getPatientRrnValue()),
+                blindIndexService.hmacPhone(patient.getPatientTelValue()),
+                blindIndexService.hmacEmail(patient.getPatientEmailValue()),
+                blindIndexService.hmacPassport(patient.getPatientPassport()));
         patient.applyPassportEncryptionVersion();
     }
 }

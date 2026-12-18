@@ -6,12 +6,10 @@ import com.sleekydz86.core.security.keycheck.KeyIntegrityState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationContext;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class PassportEncryptedConverterTest {
@@ -26,10 +24,7 @@ class PassportEncryptedConverterTest {
         encryption = new EncryptionService();
         ReflectionTestUtils.setField(encryption, "secretKeyString", EncryptionService.generateSecretKey());
         ReflectionTestUtils.setField(encryption, "keyIntegrityGuard", guard);
-        ApplicationContext context = mock(ApplicationContext.class);
-        when(context.getBean(EncryptionService.class)).thenReturn(encryption);
-        converter = new PassportEncryptedConverter();
-        converter.setApplicationContext(context);
+        converter = new PassportEncryptedConverter(encryption);
         ReflectionTestUtils.invokeMethod(guard, "update", KeyIntegrityState.VERIFIED);
     }
 

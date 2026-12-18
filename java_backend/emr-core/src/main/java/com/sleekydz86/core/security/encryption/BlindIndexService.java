@@ -15,7 +15,6 @@ import java.util.Locale;
 public class BlindIndexService {
 
     private static final String HMAC_ALGORITHM = "HmacSHA256";
-    private static BlindIndexService instance;
 
     private final byte[] hmacKey;
 
@@ -27,14 +26,6 @@ public class BlindIndexService {
             throw new IllegalStateException("블라인드 인덱스 키가 설정되지 않았습니다.");
         }
         this.hmacKey = hmacKeyValue.getBytes(StandardCharsets.UTF_8);
-        instance = this;
-    }
-
-    public static BlindIndexService current() {
-        if (instance == null) {
-            throw new IllegalStateException("블라인드 인덱스 서비스가 초기화되지 않았습니다.");
-        }
-        return instance;
     }
 
     String hmacUnchecked(String value) {

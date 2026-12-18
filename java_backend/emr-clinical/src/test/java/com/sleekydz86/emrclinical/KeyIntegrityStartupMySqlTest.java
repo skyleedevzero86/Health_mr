@@ -1,9 +1,6 @@
 package com.sleekydz86.emrclinical;
 
-import com.sleekydz86.core.security.encryption.BlindIndexService;
-import com.sleekydz86.core.security.encryption.EncryptedStringConverter;
 import com.sleekydz86.core.security.encryption.EncryptionService;
-import com.sleekydz86.core.security.encryption.PassportEncryptedConverter;
 import com.sleekydz86.core.security.keycheck.KeyIntegrityException;
 import com.sleekydz86.core.security.keycheck.KeyIntegrityGuard;
 import com.sleekydz86.core.security.keycheck.KeyIntegrityState;
@@ -18,14 +15,11 @@ import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.type.AccountStatus;
 import com.sleekydz86.domain.user.type.Gender;
 import com.sleekydz86.domain.user.type.RoleType;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.context.ApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -55,27 +49,11 @@ class KeyIntegrityStartupMySqlTest {
             .withUsername("test")
             .withPassword("test");
 
-    private BlindIndexService savedBlindIndex;
-    private ApplicationContext savedEncryptedConverterContext;
-    private ApplicationContext savedPassportConverterContext;
-
     @BeforeEach
     void resetDatabase() throws SQLException {
-        savedBlindIndex = (BlindIndexService) ReflectionTestUtils.getField(BlindIndexService.class, "instance");
-        savedEncryptedConverterContext = (ApplicationContext) ReflectionTestUtils.getField(
-                EncryptedStringConverter.class, "applicationContext");
-        savedPassportConverterContext = (ApplicationContext) ReflectionTestUtils.getField(
-                PassportEncryptedConverter.class, "applicationContext");
         rootExecute("DROP DATABASE IF EXISTS " + DATABASE);
         rootExecute("CREATE DATABASE " + DATABASE);
         rootExecute("GRANT ALL PRIVILEGES ON " + DATABASE + ".* TO 'test'@'%'");
-    }
-
-    @AfterEach
-    void restoreStaticReferences() {
-        ReflectionTestUtils.setField(BlindIndexService.class, "instance", savedBlindIndex);
-        ReflectionTestUtils.setField(EncryptedStringConverter.class, "applicationContext", savedEncryptedConverterContext);
-        ReflectionTestUtils.setField(PassportEncryptedConverter.class, "applicationContext", savedPassportConverterContext);
     }
 
     private String serverUrl() {
