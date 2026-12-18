@@ -52,6 +52,27 @@ public class RefreshTokenService {
         }
     }
 
+    public Long consumeRefreshToken(String refreshToken) {
+        String userIdStr = redisTemplate.opsForValue().getAndDelete(REFRESH_TOKEN_PREFIX + refreshToken);
+        if (userIdStr == null) {
+            return null;
+        }
+        return Long.parseLong(userIdStr);
+    }
+
+    public void revokeRefreshToken(Long userId, String refreshToken) {
+        String tokenKey = REFRESH_TOKEN_PREFIX + refreshToken;
+        String ownerId = redisTemplate.opsForValue().get(tokenKey);
+        if (ownerId == null || !ownerId.equals(String.valueOf(userId))) {
+            return;
+        }
+        redisTemplate.delete(tokenKey);
+        String userKey = USER_TOKEN_PREFIX + userId;
+        if (refreshToken.equals(redisTemplate.opsForValue().get(userKey))) {
+            redisTemplate.delete(userKey);
+        }
+    }
+
     public Long getUserIdFromToken(String refreshToken) {
         String tokenKey = REFRESH_TOKEN_PREFIX + refreshToken;
         String userIdStr = redisTemplate.opsForValue().get(tokenKey);

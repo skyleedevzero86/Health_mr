@@ -7,6 +7,7 @@ import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sleekydz86.core.security.jwt.TokenPair;
 import com.sleekydz86.core.security.jwt.TokenBlacklistService;
+import com.sleekydz86.core.security.jwt.valueobject.RefreshToken;
 import com.sleekydz86.domain.auth.dto.LoginRequest;
 import com.sleekydz86.domain.auth.dto.RegisterRequest;
 import com.sleekydz86.domain.auth.dto.TokenResponse;
@@ -35,6 +36,8 @@ import java.util.List;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AuthService {
+
+    private static final String INVALID_REFRESH_TOKEN = "유효하지 않은 리프레시 토큰입니다.";
 
     private final UserRepository userRepository;
     private final UserInstitutionRepository userInstitutionRepository;
@@ -169,10 +172,19 @@ public class AuthService {
 
     @Transactional
     public void logout(String token) {
+        logout(token, null);
+    }
+
+    @Transactional
+    public void logout(String token, String refreshToken) {
 
         Long userId = jwtUtil.getUserIdFromToken(token);
 
-        refreshTokenService.deleteRefreshToken(userId);
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            refreshTokenService.revokeRefreshToken(userId, refreshToken);
+        } else {
+            refreshTokenService.deleteRefreshToken(userId);
+        }
 
         tokenBlacklistService.blacklistToken(token);
 
@@ -182,20 +194,35 @@ public class AuthService {
     @Transactional
     public TokenResponse refreshToken(String refreshToken) {
 
-        if (!refreshTokenService.validateRefreshToken(refreshToken)) {
-            throw new UnauthorizedException("유효하지 않은 리프레시 토큰입니다.");
+        RefreshToken parsed;
+        try {
+            parsed = jwtUtil.parseRefreshToken(refreshToken);
+        } catch (RuntimeException e) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        Long userId = refreshTokenService.getUserIdFromToken(refreshToken);
+        Long userId = refreshTokenService.consumeRefreshToken(refreshToken);
+        if (userId == null || !userId.equals(parsed.getUserId())) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
+        }
+
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+                .orElseThrow(() -> new UnauthorizedException(INVALID_REFRESH_TOKEN));
+
+        if (!user.canLogin()) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
+        }
+
+        if (tokenBlacklistService.isUserTokenRevoked(userId, parsed.getIssuedAt())) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
+        }
 
         TokenPair tokenPair = jwtUtil.generateTokens(user);
         TokenResponse tokenResponse = TokenResponse.of(
                 tokenPair.getAccessToken().getValue(),
                 tokenPair.getRefreshToken().getValue());
 
-        refreshTokenService.rotateRefreshToken(userId, refreshToken, tokenResponse.refreshToken());
+        refreshTokenService.saveRefreshToken(userId, tokenResponse.refreshToken());
 
         return tokenResponse;
     }

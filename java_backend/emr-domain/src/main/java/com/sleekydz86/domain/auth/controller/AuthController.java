@@ -34,7 +34,7 @@ public class AuthController {
     public ResponseEntity<Map<String, String>> logout(
             @AuthUser Long userId,
             @Valid @RequestBody LogoutRequest request) {
-        authService.logout(request.getToken());
+        authService.logout(request.getToken(), request.getRefreshToken());
         return ResponseEntity.ok(Map.of("message", "로그아웃 성공"));
     }
 

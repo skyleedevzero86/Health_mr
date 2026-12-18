@@ -1,5 +1,7 @@
 package com.sleekydz86.core.security.jwt;
 
+import com.sleekydz86.core.security.jwt.valueobject.RefreshToken;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -17,7 +19,7 @@ public class TokenBlacklistService {
 
     private static final String BLACKLIST_PREFIX = "blacklist:token:";
     private static final String USER_REVOCATION_PREFIX = "blacklist:user:revoked_at:";
-    private static final long MAX_TOKEN_TTL_MS = 24 * 60 * 60 * 1000L; // 24시간
+    private static final long MAX_TOKEN_TTL_MS = Math.max(24 * 60 * 60 * 1000L, RefreshToken.EXPIRE_TIME_MS);
 
     public void blacklistToken(String token) {
         try {

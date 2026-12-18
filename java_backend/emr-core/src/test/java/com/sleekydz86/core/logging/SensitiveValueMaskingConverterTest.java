@@ -50,4 +50,36 @@ class SensitiveValueMaskingConverterTest {
         // then
         assertThat(masked).isNull();
     }
+
+    @Test
+    @DisplayName("접근 토큰과 갱신 토큰 형식의 JWT 를 가린다")
+    void masksJwt() {
+        // given
+        String jwt = "eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiI3Iiwicm9sZSI6IlNUQUZGIn0.c2lnbmF0dXJlLXBhcnQtZm9yLXRlc3Q";
+        String message = "refresh failed token=" + jwt + " Bearer " + jwt + " end";
+
+        // when
+        String masked = SensitiveValueMaskingConverter.mask(message);
+
+        // then
+        assertThat(masked)
+                .doesNotContain(jwt)
+                .doesNotContain("eyJzdWIiOiI3Iiwicm9sZSI6IlNUQUZGIn0")
+                .contains("[MASKED_JWT]")
+                .contains("refresh failed token=")
+                .contains("end");
+    }
+
+    @Test
+    @DisplayName("점이 없는 일반 문자열과 짧은 eyJ 시작 단어는 JWT 로 보지 않는다")
+    void doesNotMaskNonJwt() {
+        // given
+        String message = "eyJabc plain.text.value user=eyJ version 1.2.3";
+
+        // when
+        String masked = SensitiveValueMaskingConverter.mask(message);
+
+        // then
+        assertThat(masked).isEqualTo(message);
+    }
 }

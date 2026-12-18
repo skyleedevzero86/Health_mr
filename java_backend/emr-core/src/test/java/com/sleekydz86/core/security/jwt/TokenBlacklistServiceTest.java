@@ -1,5 +1,7 @@
 package com.sleekydz86.core.security.jwt;
 
+import com.sleekydz86.core.security.jwt.valueobject.RefreshToken;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,7 +34,7 @@ class TokenBlacklistServiceTest {
     private TokenBlacklistService tokenBlacklistService;
 
     @Test
-    @DisplayName("사용자 단위 토큰 폐기 시 저장소에 폐기 시각이 정상 등록된다")
+    @DisplayName("사용자 단위 토큰 폐기 시각은 갱신 토큰 수명만큼 저장소에 유지된다")
     void revokeUserTokensRecordsTimestampInRedis() {
         // given
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
@@ -41,7 +43,7 @@ class TokenBlacklistServiceTest {
         tokenBlacklistService.revokeUserTokens(100L);
 
         // then
-        verify(valueOperations).set(eq("blacklist:user:revoked_at:100"), anyString(), eq(24 * 60 * 60 * 1000L), eq(TimeUnit.MILLISECONDS));
+        verify(valueOperations).set(eq("blacklist:user:revoked_at:100"), anyString(), eq(RefreshToken.EXPIRE_TIME_MS), eq(TimeUnit.MILLISECONDS));
     }
 
     @Test

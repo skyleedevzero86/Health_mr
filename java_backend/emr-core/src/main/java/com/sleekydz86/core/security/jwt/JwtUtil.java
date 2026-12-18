@@ -19,6 +19,7 @@ import java.security.Key;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
+import java.util.UUID;
 
 
 @Component
@@ -52,6 +53,7 @@ public class JwtUtil {
     private String generateAccessTokenValue(String userId, String role, String inttCd, Date issuedAt) {
         var builder = Jwts.builder()
                 .setSubject(userId)
+                .setId(UUID.randomUUID().toString())
                 .claim("role", role)
                 .setIssuedAt(issuedAt)
                 .setExpiration(new Date(issuedAt.getTime() + AccessToken.EXPIRE_TIME_MS));
@@ -73,6 +75,7 @@ public class JwtUtil {
     private String generateRefreshTokenValue(String userId, Date issuedAt) {
         return Jwts.builder()
                 .setSubject(userId)
+                .setId(UUID.randomUUID().toString())
                 .setIssuedAt(issuedAt)
                 .setExpiration(new Date(issuedAt.getTime() + RefreshToken.EXPIRE_TIME_MS))
                 .signWith(key, SignatureAlgorithm.HS512)
@@ -165,13 +168,13 @@ public class JwtUtil {
                     .parseClaimsJws(token);
             return true;
         } catch (UnsupportedJwtException exception) {
-            log.error("지원하지 않는 JWT 형식입니다: {}", token);
+            log.error("지원하지 않는 JWT 형식입니다.");
             throw new CustomAuthenticationException("지원하지 않는 JWT 형식입니다.");
         } catch (MalformedJwtException exception) {
-            log.error("잘못된 JWT 형식입니다: {}", token);
+            log.error("잘못된 JWT 형식입니다.");
             throw new CustomAuthenticationException("잘못된 JWT 형식입니다.");
         } catch (ExpiredJwtException exception) {
-            log.warn("JWT가 만료되었습니다: {}", token);
+            log.warn("JWT가 만료되었습니다.");
             throw new CustomAuthenticationException("JWT가 만료되었습니다.");
         } catch (IllegalArgumentException exception) {
             log.error("JWT가 null이거나 비어있습니다.");
