@@ -24,4 +24,5 @@ dependencies {
     implementation(project(":emr-clinical"))
     implementation("org.modelmapper:modelmapper:3.1.1")
     testRuntimeOnly("com.h2database:h2")
+    testImplementation(testFixtures(project(":emr-core")))
 }

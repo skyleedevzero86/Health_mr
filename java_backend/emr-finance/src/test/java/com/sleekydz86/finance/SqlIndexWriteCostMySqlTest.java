@@ -1,6 +1,7 @@
 package com.sleekydz86.finance;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -24,6 +25,7 @@ import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@Tag("performance")
 @Testcontainers(disabledWithoutDocker = true)
 class SqlIndexWriteCostMySqlTest {
 

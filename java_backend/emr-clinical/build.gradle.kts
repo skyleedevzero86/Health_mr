@@ -29,4 +29,5 @@ dependencies {
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:mysql")
     testImplementation("org.testcontainers:clickhouse")
+    testImplementation(testFixtures(project(":emr-core")))
 }

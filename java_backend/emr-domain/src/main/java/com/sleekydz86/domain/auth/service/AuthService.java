@@ -217,7 +217,9 @@ public class AuthService {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        TokenPair tokenPair = jwtUtil.generateTokens(user);
+        String institutionCode = user.isAdmin() ? null : resolveRefreshInstitution(userId);
+
+        TokenPair tokenPair = jwtUtil.generateTokens(user, institutionCode);
         TokenResponse tokenResponse = TokenResponse.of(
                 tokenPair.getAccessToken().getValue(),
                 tokenPair.getRefreshToken().getValue());
@@ -225,6 +227,18 @@ public class AuthService {
         refreshTokenService.saveRefreshToken(userId, tokenResponse.refreshToken());
 
         return tokenResponse;
+    }
+
+    private String resolveRefreshInstitution(Long userId) {
+        List<String> memberships = userInstitutionRepository.findInstitutionCodesByUserId(userId);
+        if (memberships == null || memberships.isEmpty()) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
+        }
+        return userInstitutionRepository.findPrimaryByUserId(userId)
+                .map(UserInstitution::getInstitution)
+                .map(institution -> institution.getInstitutionCode())
+                .filter(memberships::contains)
+                .orElse(memberships.get(0));
     }
 
     @Transactional

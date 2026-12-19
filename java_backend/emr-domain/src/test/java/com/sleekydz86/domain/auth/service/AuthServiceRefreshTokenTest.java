@@ -79,7 +79,8 @@ class AuthServiceRefreshTokenTest {
         TokenPair pair = mock(TokenPair.class);
         when(pair.getAccessToken()).thenReturn(AccessToken.of("new-access", USER_ID, "STAFF", null, new Date()));
         when(pair.getRefreshToken()).thenReturn(RefreshToken.of("new-refresh", USER_ID, new Date()));
-        when(jwtUtil.generateTokens(user)).thenReturn(pair);
+        when(userInstitutionRepository.findInstitutionCodesByUserId(USER_ID)).thenReturn(java.util.List.of("T001"));
+        when(jwtUtil.generateTokens(user, "T001")).thenReturn(pair);
 
         // when
         TokenResponse response = authService.refreshToken(OLD);
@@ -103,6 +104,7 @@ class AuthServiceRefreshTokenTest {
                 .isInstanceOf(UnauthorizedException.class);
         verify(refreshTokenService, never()).consumeRefreshToken(anyString());
         verify(jwtUtil, never()).generateTokens(any());
+        verify(jwtUtil, never()).generateTokens(any(), any());
     }
 
     @Test
@@ -133,6 +135,7 @@ class AuthServiceRefreshTokenTest {
         assertThatThrownBy(() -> authService.refreshToken(OLD))
                 .isInstanceOf(UnauthorizedException.class);
         verify(jwtUtil, never()).generateTokens(any());
+        verify(jwtUtil, never()).generateTokens(any(), any());
     }
 
     @Test
@@ -179,6 +182,7 @@ class AuthServiceRefreshTokenTest {
         assertThatThrownBy(() -> authService.refreshToken(OLD))
                 .isInstanceOf(UnauthorizedException.class);
         verify(jwtUtil, never()).generateTokens(any());
+        verify(jwtUtil, never()).generateTokens(any(), any());
     }
 
     @Test

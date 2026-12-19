@@ -8,6 +8,7 @@ import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.core.lock.service.IdempotencyService;
 import com.sleekydz86.finance.payment.listener.TreatmentCompletedEventListener;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -43,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = EmrFinanceApplicationTests.TestApp.class)
 @ActiveProfiles("test")
+@Tag("performance")
 @Testcontainers(disabledWithoutDocker = true)
 class SqlTuningMeasurementMySqlTest {
 
