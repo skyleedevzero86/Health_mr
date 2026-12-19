@@ -228,16 +228,34 @@ class CrossInstitutionAccessMySqlTest {
     }
 
     @Test
-    @DisplayName("다른 기관 코드를 넣은 토큰으로 등록해도 환자는 서버가 확인한 소속 기관으로 저장된다")
-    void forgedClaimDoesNotChooseStoredInstitution() throws Exception {
+    @DisplayName("소속에 없는 기관 코드를 넣은 토큰으로 등록해도 그 위조 기관으로는 환자가 저장되지 않는다")
+    void forgedClaimNeverStoresUnderForgedInstitution() throws Exception {
         // given
         String forged = token(otherStaff, "STAFF", HOME);
+        int homeBefore = patientCount(HOME);
 
         // when
-        Long created = registerWithToken(forged, "합성라", SYNTHETIC_RRN_FORGED, 4);
+        HttpResponse<String> response = post("/api/patient/register", forged, registerBody("합성라", SYNTHETIC_RRN_FORGED, 4));
 
         // then
-        assertThat(storedInstitution(created)).isEqualTo(OTHER);
+        assertThat(response.statusCode()).as("환경 확인 서버 오류 아님").isLessThan(500);
+        assertThat(patientCount(HOME)).as("보안 위조 기관 저장 없음").isEqualTo(homeBefore);
+    }
+
+    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
+    @Test
+    @DisplayName("C2 활성화 소속에 없는 기관 코드를 넣은 토큰의 등록은 다른 소속 기관으로 대체되지 않고 거부된다")
+    void forgedClaimRegistrationIsRejectedWithoutSubstitution() throws Exception {
+        // given
+        String forged = token(otherStaff, "STAFF", HOME);
+        int totalBefore = patientCount(null);
+
+        // when
+        HttpResponse<String> response = post("/api/patient/register", forged, registerBody("합성라", SYNTHETIC_RRN_FORGED, 4));
+
+        // then
+        assertThat(response.statusCode()).as("보안 기관 없음 403").isEqualTo(403);
+        assertThat(patientCount(null)).as("보안 어느 기관에도 저장 없음").isEqualTo(totalBefore);
     }
 
     @Test
@@ -452,12 +470,22 @@ class CrossInstitutionAccessMySqlTest {
     }
 
     private Long registerWithToken(String token, String name, String rrn, int index) throws Exception {
-        String body = "{\"patientName\":\"" + name + "\",\"patientRrn\":\"" + rrn + "\",\"patientGender\":\"F\","
-                + "\"patientBirth\":\"1988-02-02\",\"patientEmail\":\"repro-" + index + "@example.com\","
-                + "\"patientTel\":\"010-0000-000" + index + "\",\"patientForeign\":\"N\"}";
-        HttpResponse<String> response = post("/api/patient/register", token, body);
+        HttpResponse<String> response = post("/api/patient/register", token, registerBody(name, rrn, index));
         assertThat(response.statusCode()).as("환경 확인 합성 환자 등록").isEqualTo(201);
         return json.readTree(response.body()).path("patientNo").asLong();
+    }
+
+    private String registerBody(String name, String rrn, int index) {
+        return "{\"patientName\":\"" + name + "\",\"patientRrn\":\"" + rrn + "\",\"patientGender\":\"F\","
+                + "\"patientBirth\":\"1988-02-02\",\"patientEmail\":\"synthetic-repro-" + index + "@example.com\","
+                + "\"patientTel\":\"010-0000-000" + index + "\",\"patientForeign\":\"N\"}";
+    }
+
+    private int patientCount(String inttCd) {
+        if (inttCd == null) {
+            return jdbc.queryForObject("SELECT COUNT(*) FROM patient", Integer.class);
+        }
+        return jdbc.queryForObject("SELECT COUNT(*) FROM patient WHERE intt_cd = ?", Integer.class, inttCd);
     }
 
     private String storedInstitution(Long patientNo) {

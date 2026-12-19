@@ -68,7 +68,6 @@ class AuthServiceRefreshInstitutionTest {
         user = mock(UserEntity.class);
         lenient().when(user.getId()).thenReturn(USER_ID);
         lenient().when(user.canLogin()).thenReturn(true);
-        lenient().when(jwtUtil.parseRefreshToken(OLD)).thenReturn(RefreshToken.of(OLD, USER_ID, ISSUED));
         lenient().when(refreshTokenService.consumeRefreshToken(OLD)).thenReturn(USER_ID);
         lenient().when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         lenient().when(tokenBlacklistService.isUserTokenRevoked(anyLong(), any())).thenReturn(false);
@@ -77,6 +76,10 @@ class AuthServiceRefreshInstitutionTest {
         lenient().when(pair.getRefreshToken()).thenReturn(RefreshToken.of("synthetic-new-refresh", USER_ID, new Date()));
         lenient().when(jwtUtil.generateTokens(any())).thenReturn(pair);
         lenient().when(jwtUtil.generateTokens(any(), any())).thenReturn(pair);
+    }
+
+    private void givenRefreshTokenInstitution(String inttCd) {
+        lenient().when(jwtUtil.parseRefreshToken(OLD)).thenReturn(RefreshToken.of(OLD, USER_ID, ISSUED, inttCd));
     }
 
     private void givenMemberships(String primary, List<String> codes) {
@@ -95,10 +98,18 @@ class AuthServiceRefreshInstitutionTest {
         lenient().when(userInstitutionRepository.findByUserId(USER_ID)).thenReturn(List.of(membership));
     }
 
+    private void assertReauthenticationRequired(Throwable thrown) {
+        assertThat(thrown).as("보안 재인증 요구").isInstanceOf(UnauthorizedException.class);
+        verify(jwtUtil, never()).generateTokens(any(), any());
+        verify(jwtUtil, never()).generateTokens(any());
+        verify(refreshTokenService, never()).saveRefreshToken(anyLong(), anyString());
+    }
+
     @Test
-    @DisplayName("N2 갱신으로 받은 새 토큰에도 지금 유효한 소속 기관이 실린다")
-    void refreshedTokenCarriesCurrentMembershipInstitution() {
+    @DisplayName("N2 단일 기관 사용자의 갱신 토큰은 현재 기관을 유지한다")
+    void singleInstitutionUserKeepsInstitution() {
         // given
+        givenRefreshTokenInstitution("T001");
         givenMemberships("T001", List.of("T001"));
 
         // when
@@ -110,64 +121,11 @@ class AuthServiceRefreshInstitutionTest {
     }
 
     @Test
-    @DisplayName("D2 갱신 시점에 소속 기관이 하나도 없으면 새 토큰을 주지 않는다")
-    void refreshWithoutAnyMembershipIsRejected() {
+    @DisplayName("복수 기관 사용자가 주 소속이 아닌 기관을 쓰고 있으면 갱신 뒤에도 그 기관을 유지한다")
+    void multiInstitutionUserKeepsNonPrimarySelection() {
         // given
-        givenMemberships(null, List.of());
-
-        // when
-        Throwable thrown = catchThrowable(() -> authService.refreshToken(OLD));
-
-        // then
-        assertThat(thrown).as("보안 소속 없는 갱신 거부").isInstanceOf(UnauthorizedException.class);
-        verify(refreshTokenService, never()).saveRefreshToken(anyLong(), anyString());
-    }
-
-    @Test
-    @DisplayName("주 소속이 소속 목록에 없으면 서버가 확인한 첫 소속 기관을 싣는다")
-    void stalePrimaryFallsBackToVerifiedMembership() {
-        // given
-        givenMemberships("T009", List.of("T002"));
-
-        // when
-        authService.refreshToken(OLD);
-
-        // then
-        verify(jwtUtil).generateTokens(eq(user), eq("T002"));
-    }
-
-    @Test
-    @DisplayName("ADMIN 갱신은 기관 없이 발급하고 소속 표를 보지 않는다")
-    void adminRefreshCarriesNoInstitution() {
-        // given
-        lenient().when(user.isAdmin()).thenReturn(true);
-
-        // when
-        authService.refreshToken(OLD);
-
-        // then
-        verify(jwtUtil).generateTokens(eq(user), isNull());
-        verify(userInstitutionRepository, never()).findInstitutionCodesByUserId(anyLong());
-    }
-
-    @Test
-    @DisplayName("소속 없는 갱신 거부 때 새 토큰을 만들지 않는다")
-    void rejectedRefreshGeneratesNoToken() {
-        // given
-        givenMemberships(null, List.of());
-
-        // when
-        catchThrowable(() -> authService.refreshToken(OLD));
-
-        // then
-        verify(jwtUtil, never()).generateTokens(any(), any());
-        verify(jwtUtil, never()).generateTokens(any());
-    }
-    @Test
-    @DisplayName("주 소속이 목록 두 번째에 있어도 첫 소속이 아니라 주 소속 기관을 싣는다")
-    void primaryMembershipWinsOverFirstMembership() {
-        // given
-        givenMemberships("T003", List.of("T001", "T003"));
+        givenRefreshTokenInstitution("T003");
+        givenMemberships("T001", List.of("T001", "T003"));
 
         // when
         authService.refreshToken(OLD);
@@ -177,16 +135,88 @@ class AuthServiceRefreshInstitutionTest {
     }
 
     @Test
+    @DisplayName("로그인 뒤 주 소속이 바뀌어도 갱신은 새 주 소속으로 전환하지 않고 현재 기관을 유지한다")
+    void primaryChangeDoesNotSwitchCurrentInstitution() {
+        // given
+        givenRefreshTokenInstitution("T001");
+        givenMemberships("T003", List.of("T001", "T003"));
+
+        // when
+        authService.refreshToken(OLD);
+
+        // then
+        verify(jwtUtil).generateTokens(eq(user), eq("T001"));
+        verify(jwtUtil, never()).generateTokens(eq(user), eq("T003"));
+    }
+
+    @Test
+    @DisplayName("현재 기관 소속이 해제되면 남은 소속으로 자동 전환하지 않고 재인증을 요구한다")
+    void removedCurrentMembershipRequiresReauthentication() {
+        // given
+        givenRefreshTokenInstitution("T002");
+        givenMemberships("T001", List.of("T001", "T003"));
+
+        // when
+        Throwable thrown = catchThrowable(() -> authService.refreshToken(OLD));
+
+        // then
+        assertReauthenticationRequired(thrown);
+    }
+
+    @Test
+    @DisplayName("기관 클레임이 없는 기존 갱신 토큰은 소속이 있어도 재인증을 요구한다")
+    void legacyRefreshTokenWithoutInstitutionRequiresReauthentication() {
+        // given
+        givenRefreshTokenInstitution(null);
+        givenMemberships("T001", List.of("T001"));
+
+        // when
+        Throwable thrown = catchThrowable(() -> authService.refreshToken(OLD));
+
+        // then
+        assertReauthenticationRequired(thrown);
+    }
+
+    @Test
+    @DisplayName("D2 갱신 시점에 소속 기관이 하나도 없으면 새 토큰을 주지 않는다")
+    void refreshWithoutAnyMembershipIsRejected() {
+        // given
+        givenRefreshTokenInstitution("T001");
+        givenMemberships(null, List.of());
+
+        // when
+        Throwable thrown = catchThrowable(() -> authService.refreshToken(OLD));
+
+        // then
+        assertReauthenticationRequired(thrown);
+    }
+
+    @Test
     @DisplayName("소속 목록이 비어 있으면 주 소속 행이 남아 있어도 갱신을 거부한다")
     void emptyMembershipListRejectsEvenWithPrimaryRow() {
         // given
+        givenRefreshTokenInstitution("T001");
         givenMemberships("T001", List.of());
 
         // when
         Throwable thrown = catchThrowable(() -> authService.refreshToken(OLD));
 
         // then
-        assertThat(thrown).isInstanceOf(UnauthorizedException.class);
-        verify(jwtUtil, never()).generateTokens(any(), any());
+        assertReauthenticationRequired(thrown);
+    }
+
+    @Test
+    @DisplayName("ADMIN 갱신은 기관 없이 발급하고 소속 표를 보지 않는다")
+    void adminRefreshCarriesNoInstitution() {
+        // given
+        givenRefreshTokenInstitution(null);
+        lenient().when(user.isAdmin()).thenReturn(true);
+
+        // when
+        authService.refreshToken(OLD);
+
+        // then
+        verify(jwtUtil).generateTokens(eq(user), isNull());
+        verify(userInstitutionRepository, never()).findInstitutionCodesByUserId(anyLong());
     }
 }

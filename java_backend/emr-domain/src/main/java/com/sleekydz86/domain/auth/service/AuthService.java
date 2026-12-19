@@ -38,6 +38,7 @@ import java.util.List;
 public class AuthService {
 
     private static final String INVALID_REFRESH_TOKEN = "유효하지 않은 리프레시 토큰입니다.";
+    private static final String REAUTHENTICATION_REQUIRED = "현재 기관 소속을 확인할 수 없습니다. 다시 로그인해 주세요.";
 
     private final UserRepository userRepository;
     private final UserInstitutionRepository userInstitutionRepository;
@@ -217,7 +218,7 @@ public class AuthService {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        String institutionCode = user.isAdmin() ? null : resolveRefreshInstitution(userId);
+        String institutionCode = user.isAdmin() ? null : keepVerifiedInstitution(userId, parsed.getInttCd());
 
         TokenPair tokenPair = jwtUtil.generateTokens(user, institutionCode);
         TokenResponse tokenResponse = TokenResponse.of(
@@ -229,16 +230,15 @@ public class AuthService {
         return tokenResponse;
     }
 
-    private String resolveRefreshInstitution(Long userId) {
+    private String keepVerifiedInstitution(Long userId, String tokenInstitution) {
         List<String> memberships = userInstitutionRepository.findInstitutionCodesByUserId(userId);
         if (memberships == null || memberships.isEmpty()) {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
-        return userInstitutionRepository.findPrimaryByUserId(userId)
-                .map(UserInstitution::getInstitution)
-                .map(institution -> institution.getInstitutionCode())
-                .filter(memberships::contains)
-                .orElse(memberships.get(0));
+        if (tokenInstitution == null || !memberships.contains(tokenInstitution)) {
+            throw new UnauthorizedException(REAUTHENTICATION_REQUIRED);
+        }
+        return tokenInstitution;
     }
 
     @Transactional

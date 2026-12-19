@@ -19,19 +19,25 @@ public class RefreshToken {
     private Long userId;
     private Instant issuedAt;
     private Instant expiresAt;
+    private String inttCd;
 
-    private RefreshToken(String value, Long userId, Instant issuedAt, Instant expiresAt) {
+    private RefreshToken(String value, Long userId, Instant issuedAt, Instant expiresAt, String inttCd) {
         validate(value, userId, issuedAt, expiresAt);
         this.value = value;
         this.userId = userId;
         this.issuedAt = issuedAt;
         this.expiresAt = expiresAt;
+        this.inttCd = inttCd;
+    }
+
+    public static RefreshToken of(String tokenValue, Long userId, Date issuedAt, String inttCd) {
+        Instant issuedAtInstant = issuedAt.toInstant();
+        Instant expiresAtInstant = issuedAtInstant.plusMillis(EXPIRE_TIME_MS);
+        return new RefreshToken(tokenValue, userId, issuedAtInstant, expiresAtInstant, inttCd);
     }
 
     public static RefreshToken of(String tokenValue, Long userId, Date issuedAt) {
-        Instant issuedAtInstant = issuedAt.toInstant();
-        Instant expiresAtInstant = issuedAtInstant.plusMillis(EXPIRE_TIME_MS);
-        return new RefreshToken(tokenValue, userId, issuedAtInstant, expiresAtInstant);
+        return of(tokenValue, userId, issuedAt, null);
     }
 
     public static RefreshToken of(String tokenValue, Long userId) {

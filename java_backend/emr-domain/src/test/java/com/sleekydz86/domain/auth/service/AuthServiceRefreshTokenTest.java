@@ -58,7 +58,7 @@ class AuthServiceRefreshTokenTest {
     private static final Date ISSUED = Date.from(Instant.parse("2026-12-18T07:00:00Z"));
 
     private void givenParsed(Long subject) {
-        when(jwtUtil.parseRefreshToken(OLD)).thenReturn(RefreshToken.of(OLD, subject, ISSUED));
+        when(jwtUtil.parseRefreshToken(OLD)).thenReturn(RefreshToken.of(OLD, subject, ISSUED, "T001"));
     }
 
     private UserEntity givenUser(boolean canLogin) {

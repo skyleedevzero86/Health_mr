@@ -67,24 +67,33 @@ public class JwtUtil {
     }
 
     public RefreshToken generateRefreshToken(Long userId) {
-        Date now = new Date();
-        String tokenValue = generateRefreshTokenValue(userId.toString(), now);
-        return RefreshToken.of(tokenValue, userId, now);
+        return generateRefreshToken(userId, null);
     }
 
-    private String generateRefreshTokenValue(String userId, Date issuedAt) {
-        return Jwts.builder()
+    public RefreshToken generateRefreshToken(Long userId, String inttCd) {
+        Date now = new Date();
+        String tokenValue = generateRefreshTokenValue(userId.toString(), inttCd, now);
+        return RefreshToken.of(tokenValue, userId, now, inttCd);
+    }
+
+    private String generateRefreshTokenValue(String userId, String inttCd, Date issuedAt) {
+        var builder = Jwts.builder()
                 .setSubject(userId)
                 .setId(UUID.randomUUID().toString())
                 .setIssuedAt(issuedAt)
-                .setExpiration(new Date(issuedAt.getTime() + RefreshToken.EXPIRE_TIME_MS))
-                .signWith(key, SignatureAlgorithm.HS512)
+                .setExpiration(new Date(issuedAt.getTime() + RefreshToken.EXPIRE_TIME_MS));
+
+        if (inttCd != null) {
+            builder.claim("inttCd", inttCd);
+        }
+
+        return builder.signWith(key, SignatureAlgorithm.HS512)
                 .compact();
     }
 
     public TokenPair generateTokenPair(Long userId, String role, String inttCd) {
         AccessToken accessToken = generateAccessToken(userId, role, inttCd);
-        RefreshToken refreshToken = generateRefreshToken(userId);
+        RefreshToken refreshToken = generateRefreshToken(userId, inttCd);
         return TokenPair.of(accessToken, refreshToken);
     }
 
@@ -200,7 +209,8 @@ public class JwtUtil {
         Claims claims = extractClaims(tokenValue);
         Long userId = Long.valueOf(claims.getSubject());
         Date issuedAt = claims.getIssuedAt();
-        return RefreshToken.of(tokenValue, userId, issuedAt);
+        String inttCd = claims.get("inttCd", String.class);
+        return RefreshToken.of(tokenValue, userId, issuedAt, inttCd);
     }
 
     public Authentication getAuthentication(AccessToken accessToken) {

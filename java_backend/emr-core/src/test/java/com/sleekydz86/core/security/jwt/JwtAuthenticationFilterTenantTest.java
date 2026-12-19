@@ -38,6 +38,7 @@ class JwtAuthenticationFilterTenantTest {
     private final List<Boolean> observedBelongs = new ArrayList<>();
     private final List<List<String>> observedTenantIdLists = new ArrayList<>();
     private final List<Long> resolverCalls = new ArrayList<>();
+    private final List<Boolean> observedAuthenticated = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -95,8 +96,8 @@ class JwtAuthenticationFilterTenantTest {
     }
 
     @Test
-    @DisplayName("소속에 없는 토큰 기관은 무시하고 서버가 확인한 첫 소속 기관을 쓴다")
-    void claimOutsideMembershipFallsBackToVerifiedMembership() throws Exception {
+    @DisplayName("소속에 없는 토큰 기관은 첫 소속이나 주 소속으로 대체하지 않고 인증만 유지한 채 현재 기관을 비운다")
+    void claimOutsideMembershipIsNotSubstituted() throws Exception {
         // given
         String token = token(HOME_MEMBER, "STAFF", "T002");
 
@@ -104,7 +105,8 @@ class JwtAuthenticationFilterTenantTest {
         run(token);
 
         // then
-        assertThat(observedTenantIds).containsExactly("T001");
+        assertThat(observedTenantIds).containsExactly((String) null);
+        assertThat(observedAuthenticated).as("인증 실패와 기관 없음 구분").containsExactly(true);
     }
 
     @Test
@@ -140,8 +142,8 @@ class JwtAuthenticationFilterTenantTest {
     }
 
     @Test
-    @DisplayName("소속이 있는 사용자의 토큰에 기관이 없으면 첫 소속 기관을 쓴다")
-    void memberWithoutClaimUsesFirstMembership() throws Exception {
+    @DisplayName("소속이 있는 사용자의 토큰에 기관이 없으면 첫 소속을 고르지 않고 현재 기관을 비운다")
+    void memberWithoutClaimGetsNoCurrentInstitution() throws Exception {
         // given
         String token = token(HOME_MEMBER, "STAFF", null);
 
@@ -149,8 +151,9 @@ class JwtAuthenticationFilterTenantTest {
         run(token);
 
         // then
-        assertThat(observedTenantIds).containsExactly("T001");
+        assertThat(observedTenantIds).containsExactly((String) null);
         assertThat(observedTenantIdLists).containsExactly(List.of("T001", "T003"));
+        assertThat(observedAuthenticated).containsExactly(true);
     }
 
     private String token(Long userId, String role, String inttCd) {
@@ -165,6 +168,7 @@ class JwtAuthenticationFilterTenantTest {
             observedAdmin.add(TenantContext.isAdmin());
             observedBelongs.add(TenantContext.belongsToTenant("T001"));
             observedTenantIdLists.add(TenantContext.getTenantIds());
+            observedAuthenticated.add(SecurityContextHolder.getContext().getAuthentication() != null);
         };
         filter.doFilter(request, new MockHttpServletResponse(), chain);
         SecurityContextHolder.clearContext();
