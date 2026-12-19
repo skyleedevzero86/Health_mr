@@ -6,6 +6,7 @@ import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.security.encryption.BlindIndexService;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.domain.common.valueobject.PatientNumber;
 import com.sleekydz86.domain.patient.dto.PatientRegisterRequest;
@@ -43,9 +44,15 @@ public class PatientService implements BaseService<PatientEntity, Long> {
                 .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
     }
 
+    private PatientEntity getPatientInCurrentInstitution(Long patientNo) {
+        String institution = TenantContext.requireTenantId();
+        return patientRepository.findByPatientNoAndInttCd(patientNo, institution)
+                .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
+    }
+
     @Transactional
     public PatientEntity readPatientWithAudit(Long userId, Long patientNo, String reason) {
-        PatientEntity patient = getPatientByNo(patientNo);
+        PatientEntity patient = getPatientInCurrentInstitution(patientNo);
         auditService.logRead(userId, "Patient", String.valueOf(patientNo), reason);
         return patient;
     }
@@ -82,24 +89,27 @@ public class PatientService implements BaseService<PatientEntity, Long> {
         if (name == null || name.isEmpty()) {
             throw new IllegalArgumentException("환자 이름은 필수입니다.");
         }
-        return patientRepository.findByPatientName(name);
+        return patientRepository.findByPatientNameAndInttCd(name, TenantContext.requireTenantId());
     }
 
     public List<PatientEntity> searchPatients(PatientSearchRequest request) {
-        return patientRepository.searchPatients(
+        String institution = TenantContext.requireTenantId();
+        return patientRepository.searchPatientsInInstitution(
                 request.getName(),
                 blindIndexService.hmacPhone(request.getTel()),
-                blindIndexService.hmacEmail(request.getEmail())
+                blindIndexService.hmacEmail(request.getEmail()),
+                institution
         );
     }
 
     public Page<PatientEntity> getAllPatients(Pageable pageable) {
-        return patientRepository.findAll(pageable);
+        return patientRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
     }
 
     public List<PatientEntity> getRecentPatients(int days) {
+        String institution = TenantContext.requireTenantId();
         LocalDate since = LocalDate.now().minusDays(days);
-        return patientRepository.findRecentPatients(since);
+        return patientRepository.findRecentPatientsByInttCd(since, institution);
     }
 
     public String findPatientRrnByPatientNo(Long patientNo) {
@@ -110,6 +120,7 @@ public class PatientService implements BaseService<PatientEntity, Long> {
 
     @Transactional
     public PatientEntity registerPatient(PatientRegisterRequest request) {
+        String institution = TenantContext.requireTenantId();
         Long patientNoValue = patientNumberGenerator.generate();
 
         validateNotDuplicate(patientRepository.existsByRrnHmac(blindIndexService.hmacRrn(request.getPatientRrn())),
@@ -125,6 +136,7 @@ public class PatientService implements BaseService<PatientEntity, Long> {
         PatientNumber patientNo = PatientNumber.of(patientNoValue);
 
         PatientEntity patient = request.toEntity(patientNo);
+        patient.setInttCd(institution);
         patient.updateLastVisit();
 
         PatientEntity savedPatient = persistNewPatient(patient);
@@ -166,7 +178,7 @@ public class PatientService implements BaseService<PatientEntity, Long> {
 
     @Transactional
     public PatientEntity updatePatient(Long patientNo, PatientUpdateRequest request) {
-        PatientEntity patient = getPatientByNo(patientNo);
+        PatientEntity patient = getPatientInCurrentInstitution(patientNo);
 
         patient.updateInfo(
                 request.getPatientName(),

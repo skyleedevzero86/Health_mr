@@ -107,6 +107,7 @@ class JwtAuthenticationFilterTenantTest {
         // then
         assertThat(observedTenantIds).containsExactly((String) null);
         assertThat(observedAuthenticated).as("인증 실패와 기관 없음 구분").containsExactly(true);
+        assertThat(observedTenantIdLists).containsExactly(List.of("T001", "T003"));
     }
 
     @Test

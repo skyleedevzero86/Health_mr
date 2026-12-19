@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 @Testcontainers(disabledWithoutDocker = true)
+@org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class KeyIntegrityStartupMySqlTest {
 
     private static final String DATABASE = "key_startup";

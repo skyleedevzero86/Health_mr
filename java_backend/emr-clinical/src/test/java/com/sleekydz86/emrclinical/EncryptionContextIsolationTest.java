@@ -27,6 +27,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class EncryptionContextIsolationTest {
 
     private static final String RRN = "900101-1999991";

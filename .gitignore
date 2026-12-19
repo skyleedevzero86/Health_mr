@@ -48,3 +48,5 @@ scripts/
 java_backend/emr-clinical/src/test/java/com/sleekydz86/emrclinical/PatientEncryptedLookupIntegrationTest.java
 java_backend/emr-clinical/src/test/java/com/sleekydz86/emrclinical/PatientNumberMigrationMySqlTest.java
 java_backend/emr-clinical/src/test/java/com/sleekydz86/emrclinical/PatientRrnConcurrencyMySqlTest.java
+# 앱 환경 변수 예시는 커밋하지 않음
+java_backend/emr-app/emr-app.env.example

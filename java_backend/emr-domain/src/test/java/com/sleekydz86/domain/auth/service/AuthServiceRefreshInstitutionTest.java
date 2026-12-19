@@ -99,7 +99,19 @@ class AuthServiceRefreshInstitutionTest {
     }
 
     private void assertReauthenticationRequired(Throwable thrown) {
-        assertThat(thrown).as("보안 재인증 요구").isInstanceOf(UnauthorizedException.class);
+        assertThat(thrown).as("보안 재인증 요구").isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("다시 로그인");
+        assertRejectedWithoutNewToken(thrown);
+    }
+
+    private void assertMembershipMissing(Throwable thrown) {
+        assertThat(thrown).as("보안 소속 없음 거부").isInstanceOf(UnauthorizedException.class)
+                .hasMessageContaining("유효하지 않은 리프레시 토큰");
+        assertRejectedWithoutNewToken(thrown);
+    }
+
+    private void assertRejectedWithoutNewToken(Throwable thrown) {
+        assertThat(thrown).isNotNull();
         verify(jwtUtil, never()).generateTokens(any(), any());
         verify(jwtUtil, never()).generateTokens(any());
         verify(refreshTokenService, never()).saveRefreshToken(anyLong(), anyString());
@@ -188,7 +200,7 @@ class AuthServiceRefreshInstitutionTest {
         Throwable thrown = catchThrowable(() -> authService.refreshToken(OLD));
 
         // then
-        assertReauthenticationRequired(thrown);
+        assertMembershipMissing(thrown);
     }
 
     @Test
@@ -202,7 +214,7 @@ class AuthServiceRefreshInstitutionTest {
         Throwable thrown = catchThrowable(() -> authService.refreshToken(OLD));
 
         // then
-        assertReauthenticationRequired(thrown);
+        assertMembershipMissing(thrown);
     }
 
     @Test

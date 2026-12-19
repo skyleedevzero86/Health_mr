@@ -18,6 +18,16 @@ public interface PatientRepository extends JpaRepository<PatientEntity, Long>, P
 
     List<PatientEntity> findByPatientName(String patientName);
 
+    @Query("SELECT p FROM Patient p WHERE p.patientNo.value = :patientNo AND p.inttCd = :inttCd")
+    Optional<PatientEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
+
+    List<PatientEntity> findByPatientNameAndInttCd(String patientName, String inttCd);
+
+    Page<PatientEntity> findByInttCd(String inttCd, Pageable pageable);
+
+    @Query("SELECT p FROM Patient p WHERE p.patientLastVisit >= :since AND p.inttCd = :inttCd")
+    List<PatientEntity> findRecentPatientsByInttCd(@Param("since") LocalDate since, @Param("inttCd") String inttCd);
+
     List<PatientEntity> findByPatientNameContaining(String name);
 
     Page<PatientEntity> findByPatientNameContaining(String name, Pageable pageable);

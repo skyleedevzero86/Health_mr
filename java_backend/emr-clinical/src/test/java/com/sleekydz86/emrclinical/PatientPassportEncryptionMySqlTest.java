@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers(disabledWithoutDocker = true)
+@org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class PatientPassportEncryptionMySqlTest {
 
     private static final String PASSPORT = "M12345678";

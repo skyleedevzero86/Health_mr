@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @SpringBootTest(classes = EmrClinicalApplicationTests.TestApp.class)
 @ActiveProfiles("test")
 @Transactional
+@org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class PatientEncryptedLookupIntegrationTest {
 
     private static final AtomicLong SEQ = new AtomicLong(9100001);

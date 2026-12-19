@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.common.listener;
 
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import jakarta.persistence.PrePersist;
@@ -33,6 +34,10 @@ public class TenantEntityListener {
 
             String currentTenantId = TenantContext.getTenantId();
             String entityTenantId = baseEntity.getInttCd();
+
+            if (entityTenantId != null && TenantContext.hasMembershipWithoutCurrentTenant()) {
+                throw new ForbiddenException(TenantContext.MISSING_TENANT_MESSAGE);
+            }
 
             if (currentTenantId != null && entityTenantId != null && !currentTenantId.equals(entityTenantId)) {
                 throw new IllegalStateException("다른 기관의 데이터는 수정할 수 없습니다.");

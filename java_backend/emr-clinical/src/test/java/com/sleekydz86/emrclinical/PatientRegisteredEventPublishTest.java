@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 @Transactional
 @RecordApplicationEvents
+@org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class PatientRegisteredEventPublishTest {
 
     private static final String RRN = "910202-2345678";

@@ -54,6 +54,27 @@ public class PatientRepositoryImpl implements PatientRepositoryCustom {
     }
 
     @Override
+    public List<PatientEntity> searchPatientsInInstitution(String name, String telHmac, String emailHmac, String inttCd) {
+        BooleanBuilder builder = new BooleanBuilder();
+        builder.and(patient.inttCd.eq(inttCd));
+
+        if (StringUtils.hasText(name)) {
+            builder.and(patient.patientName.containsIgnoreCase(name));
+        }
+        if (StringUtils.hasText(telHmac)) {
+            builder.and(patient.telHmac.eq(telHmac));
+        }
+        if (StringUtils.hasText(emailHmac)) {
+            builder.and(patient.emailHmac.eq(emailHmac));
+        }
+
+        return queryFactory
+                .selectFrom(patient)
+                .where(builder)
+                .fetch();
+    }
+
+    @Override
     public Page<PatientEntity> searchPatientsWithPaging(String name, String telHmac, String emailHmac, Pageable pageable) {
         BooleanBuilder builder = new BooleanBuilder();
 

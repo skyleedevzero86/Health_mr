@@ -1,5 +1,7 @@
 package com.sleekydz86.core.tenant;
 
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
+
 import java.util.List;
 
 public class TenantContext {
@@ -7,6 +9,7 @@ public class TenantContext {
     private static final ThreadLocal<String> TENANT_ID = new ThreadLocal<>();
     private static final ThreadLocal<List<String>> TENANT_IDS = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> IS_ADMIN = new ThreadLocal<>();
+    public static final String MISSING_TENANT_MESSAGE = "현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.";
 
     public static void setTenantId(String tenantId) {
         TENANT_ID.set(tenantId);
@@ -14,6 +17,20 @@ public class TenantContext {
 
     public static String getTenantId() {
         return TENANT_ID.get();
+    }
+
+    public static String requireTenantId() {
+        String tenantId = TENANT_ID.get();
+        if (tenantId == null || tenantId.isBlank()) {
+            throw new ForbiddenException(MISSING_TENANT_MESSAGE);
+        }
+        return tenantId;
+    }
+
+    public static boolean hasMembershipWithoutCurrentTenant() {
+        String tenantId = TENANT_ID.get();
+        List<String> tenantIds = TENANT_IDS.get();
+        return !isAdmin() && (tenantId == null || tenantId.isBlank()) && tenantIds != null && !tenantIds.isEmpty();
     }
 
     public static void setTenantIds(List<String> tenantIds) {

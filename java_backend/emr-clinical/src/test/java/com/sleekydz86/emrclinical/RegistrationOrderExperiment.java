@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 abstract class RegistrationOrderExperiment {
 
     private static final String RRN = "900101-1234567";
@@ -134,7 +135,7 @@ abstract class RegistrationOrderExperiment {
         long maxPatients = 0;
         for (int round = 0; round < ROUNDS; round++) {
             resetRound();
-            ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+            ExecutorService pool = VerifiedTenant.pool(THREADS);
             CountDownLatch start = new CountDownLatch(1);
             List<Future<Boolean>> results = new ArrayList<>();
             for (int i = 0; i < THREADS; i++) {
@@ -169,7 +170,7 @@ abstract class RegistrationOrderExperiment {
         List<Long> latencies = Collections.synchronizedList(new ArrayList<>());
         for (int repeat = 0; repeat < LOAD_REPEATS; repeat++) {
             resetRound();
-            ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+            ExecutorService pool = VerifiedTenant.pool(THREADS);
             CountDownLatch start = new CountDownLatch(1);
             AtomicInteger next = new AtomicInteger();
             List<Future<?>> workers = new ArrayList<>();

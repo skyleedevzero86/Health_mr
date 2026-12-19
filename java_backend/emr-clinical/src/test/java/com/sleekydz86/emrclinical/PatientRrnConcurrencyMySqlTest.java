@@ -51,6 +51,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers(disabledWithoutDocker = true)
+@org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class PatientRrnConcurrencyMySqlTest {
 
     private static final String RRN = "900101-1234567";
@@ -316,7 +317,7 @@ class PatientRrnConcurrencyMySqlTest {
         root.addAppender(logs);
         String hash = blindIndexService.hmacRrn(RRN);
         int threads = 8;
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        ExecutorService pool = VerifiedTenant.pool(threads);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<Boolean>> results = new ArrayList<>();
         int raceEvents;
@@ -363,7 +364,7 @@ class PatientRrnConcurrencyMySqlTest {
     void concurrentRegistrationWithSameRrnCreatesOnePatient() throws Exception {
         // given
         int threads = 8;
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        ExecutorService pool = VerifiedTenant.pool(threads);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<Boolean>> results = new ArrayList<>();
 
@@ -402,7 +403,7 @@ class PatientRrnConcurrencyMySqlTest {
     void concurrentRegistrationOfDifferentPatientsGetsDistinctContiguousNumbers() throws Exception {
         // given
         int threads = 8;
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        ExecutorService pool = VerifiedTenant.pool(threads);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<Long>> results = new ArrayList<>();
 
@@ -498,7 +499,7 @@ class PatientRrnConcurrencyMySqlTest {
         // given
         CountDownLatch inserted = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        ExecutorService pool = Executors.newFixedThreadPool(2);
+        ExecutorService pool = VerifiedTenant.pool(2);
         Future<?> holder = pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             patientRepository.saveAndFlush(entity(8800001L, 1));
             inserted.countDown();

@@ -68,6 +68,7 @@ class CrossInstitutionAccessMySqlTest {
     private static final String SYNTHETIC_HOME_RRN_B = "001300-9000002";
     private static final String SYNTHETIC_OTHER_RRN = "001300-9000003";
     private static final String SYNTHETIC_RRN_FORGED = "001300-9000004";
+    private static final String SYNTHETIC_RRN_EXTRA = "001300-9000005";
     private static final String HOME_NAME_A = "합성가";
     private static final String HOME_NAME_B = "합성나";
     private static final String OTHER_NAME = "합성다";
@@ -129,6 +130,9 @@ class CrossInstitutionAccessMySqlTest {
 
     private JdbcTemplate jdbc;
     private Long homeStaff;
+    private Long homeDoctor;
+    private Long otherDoctor;
+    private Long admin;
     private Long otherStaff;
     private Long memberlessStaff;
     private Long homePatientA;
@@ -150,8 +154,13 @@ class CrossInstitutionAccessMySqlTest {
         homeStaff = user("repro-home-staff", "STAFF", HOME);
         otherStaff = user("repro-other-staff", "STAFF", OTHER);
         memberlessStaff = user("repro-memberless", "STAFF", null);
+        homeDoctor = user("repro-home-doctor", "DOCTOR", HOME);
+        otherDoctor = user("repro-other-doctor", "DOCTOR", OTHER);
+        admin = user("repro-admin", "ADMIN", null);
         membership(homeStaff, homeInstitution);
         membership(otherStaff, otherInstitution);
+        membership(homeDoctor, homeInstitution);
+        membership(otherDoctor, otherInstitution);
         homePatientA = register(homeStaff, HOME, HOME_NAME_A, SYNTHETIC_HOME_RRN_A, 1);
         homePatientB = register(homeStaff, HOME, HOME_NAME_B, SYNTHETIC_HOME_RRN_B, 2);
         otherPatient = register(otherStaff, OTHER, OTHER_NAME, SYNTHETIC_OTHER_RRN, 3);
@@ -233,6 +242,7 @@ class CrossInstitutionAccessMySqlTest {
         // given
         String forged = token(otherStaff, "STAFF", HOME);
         int homeBefore = patientCount(HOME);
+        int otherBefore = patientCount(OTHER);
 
         // when
         HttpResponse<String> response = post("/api/patient/register", forged, registerBody("합성라", SYNTHETIC_RRN_FORGED, 4));
@@ -240,11 +250,11 @@ class CrossInstitutionAccessMySqlTest {
         // then
         assertThat(response.statusCode()).as("환경 확인 서버 오류 아님").isLessThan(500);
         assertThat(patientCount(HOME)).as("보안 위조 기관 저장 없음").isEqualTo(homeBefore);
+        assertThat(patientCount(OTHER)).as("보안 다른 소속 기관으로 대체 저장 없음").isEqualTo(otherBefore);
     }
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("C2 활성화 소속에 없는 기관 코드를 넣은 토큰의 등록은 다른 소속 기관으로 대체되지 않고 거부된다")
+    @DisplayName("C2 소속에 없는 기관 코드를 넣은 토큰의 등록은 다른 소속 기관으로 대체되지 않고 거부된다")
     void forgedClaimRegistrationIsRejectedWithoutSubstitution() throws Exception {
         // given
         String forged = token(otherStaff, "STAFF", HOME);
@@ -256,6 +266,103 @@ class CrossInstitutionAccessMySqlTest {
         // then
         assertThat(response.statusCode()).as("보안 기관 없음 403").isEqualTo(403);
         assertThat(patientCount(null)).as("보안 어느 기관에도 저장 없음").isEqualTo(totalBefore);
+        assertThat(nullInstitutionCount()).as("보안 기관 빈 고아 환자 없음").isZero();
+    }
+
+    @Test
+    @DisplayName("자기 기관 원무 직원이 등록한 환자는 서버가 확인한 자기 기관으로 저장된다")
+    void ownInstitutionRegistrationStoresVerifiedInstitution() throws Exception {
+        // given
+        int homeBefore = patientCount(HOME);
+
+        // when
+        Long created = register(homeStaff, HOME, "합성마", SYNTHETIC_RRN_EXTRA, 5);
+
+        // then
+        assertThat(storedInstitution(created)).isEqualTo(HOME);
+        assertThat(patientCount(HOME)).isEqualTo(homeBefore + 1);
+    }
+
+    @Test
+    @DisplayName("자기 기관 의사는 자기 기관 환자 정보를 수정한다")
+    void ownInstitutionDoctorUpdatesPatient() throws Exception {
+        // given
+        String token = token(homeDoctor, "DOCTOR", HOME);
+        String before = storedAddressCipher(homePatientA);
+
+        // when
+        HttpResponse<String> response = put("/api/patient/" + homePatientA, token, "{\"patientAddress\":\"합성시 수정구\"}");
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(storedAddressCipher(homePatientA)).isNotEqualTo(before);
+        assertThat(storedInstitution(homePatientA)).isEqualTo(HOME);
+    }
+
+    @Test
+    @DisplayName("C2 다른 기관 의사가 환자 정보를 수정하면 404 이고 값이 바뀌지 않는다")
+    void otherInstitutionDoctorCannotUpdatePatient() throws Exception {
+        // given
+        String token = token(otherDoctor, "DOCTOR", OTHER);
+        String before = storedAddressCipher(homePatientA);
+
+        // when
+        HttpResponse<String> response = put("/api/patient/" + homePatientA, token, "{\"patientAddress\":\"합성시 침범구\"}");
+
+        // then
+        assertThat(response.statusCode()).as("보안 다른 기관 수정 404").isEqualTo(404);
+        assertThat(storedAddressCipher(homePatientA)).as("보안 값 불변").isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("N11 소속 없는 사용자의 환자 등록은 403 이고 새 행이 생기지 않는다")
+    void memberlessRegistrationCreatesNoRow() throws Exception {
+        // given
+        String token = token(memberlessStaff, "STAFF", HOME);
+        int totalBefore = patientCount(null);
+
+        // when
+        HttpResponse<String> response = post("/api/patient/register", token, registerBody("합성바", SYNTHETIC_RRN_EXTRA, 6));
+
+        // then
+        assertThat(response.statusCode()).as("보안 기관 없음 403").isEqualTo(403);
+        assertThat(patientCount(null)).as("보안 새 행 없음").isEqualTo(totalBefore);
+        assertThat(nullInstitutionCount()).as("보안 기관 빈 행 없음").isZero();
+    }
+
+    @Test
+    @DisplayName("C2 기관 없는 ADMIN 은 역할만으로 환자 상세와 목록을 받지 못한다")
+    void adminWithoutInstitutionCannotReadPatients() throws Exception {
+        // given
+        String token = token(admin, "ADMIN", null);
+
+        // when
+        HttpResponse<String> detail = get("/api/patient/" + homePatientA, token);
+        HttpResponse<String> list = get("/api/patient?page=0&size=50", token);
+
+        // then
+        assertThat(detail.statusCode()).as("보안 ADMIN 상세 403").isEqualTo(403);
+        assertThat(detail.body()).doesNotContain(SYNTHETIC_HOME_RRN_A);
+        assertThat(list.statusCode()).as("보안 ADMIN 목록 403").isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("C2 조건 검색과 최근 환자에는 다른 기관 환자가 나오지 않는다")
+    void advancedSearchAndRecentExcludeOtherInstitution() throws Exception {
+        // given
+        String token = token(otherStaff, "STAFF", OTHER);
+
+        // when
+        HttpResponse<String> advanced = post("/api/patient/search/advanced", token, "{\"name\":\"합성\"}");
+        HttpResponse<String> recent = get("/api/patient/recent?days=7", token);
+
+        // then
+        assertThat(advanced.statusCode()).as("환경 확인 조건 검색").isEqualTo(200);
+        assertThat(recent.statusCode()).as("환경 확인 최근 환자").isEqualTo(200);
+        assertThat(advanced.body()).as("보안 조건 검색 분리").doesNotContain("\"patientNo\":" + homePatientA)
+                .doesNotContain("\"patientNo\":" + homePatientB).contains("\"patientNo\":" + otherPatient);
+        assertThat(recent.body()).as("보안 최근 환자 분리").doesNotContain("\"patientNo\":" + homePatientA)
+                .doesNotContain("\"patientNo\":" + homePatientB).contains("\"patientNo\":" + otherPatient);
     }
 
     @Test
@@ -273,9 +380,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(response.body()).doesNotContain(SYNTHETIC_HOME_RRN_A);
     }
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R6 재현 소속이 없는 사용자는 토큰에 기관 코드를 넣어도 그 기관 환자를 볼 수 없다")
+    @DisplayName("R6 소속이 없는 사용자는 토큰에 기관 코드를 넣어도 그 기관 환자를 볼 수 없다")
     void memberlessUserWithClaimIsDenied() throws Exception {
         // given
         assertThat(storedInstitution(homePatientA)).as("환경 확인 환자 기관").isEqualTo(HOME);
@@ -289,9 +395,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(response.body()).as("보안 주민번호 비노출").doesNotContain(SYNTHETIC_HOME_RRN_A);
     }
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R6 재현 소속도 토큰 기관도 없는 사용자는 기관 소유 환자 목록을 받지 못한다")
+    @DisplayName("R6 소속도 토큰 기관도 없는 사용자는 기관 소유 환자 목록을 받지 못한다")
     void userWithoutAnyInstitutionGetsNoPatients() throws Exception {
         // given
         String token = token(memberlessStaff, "STAFF", null);
@@ -306,9 +411,8 @@ class CrossInstitutionAccessMySqlTest {
     }
 
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R3 재현 다른 기관 원무 직원이 환자 번호로 상세를 부르면 404 이고 주민번호가 나가지 않는다")
+    @DisplayName("R3 다른 기관 원무 직원이 환자 번호로 상세를 부르면 404 이고 주민번호가 나가지 않는다")
     void otherInstitutionDetailByPathIsHidden() throws Exception {
         // given
         assertThat(storedInstitution(homePatientA)).as("환경 확인 환자 기관").isEqualTo(HOME);
@@ -322,9 +426,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(response.body()).as("보안 주민번호 비노출").doesNotContain(SYNTHETIC_HOME_RRN_A);
     }
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R3 재현 다른 기관 원무 직원이 상세 POST 로 불러도 404 이다")
+    @DisplayName("R3 다른 기관 원무 직원이 상세 POST 로 불러도 404 이다")
     void otherInstitutionDetailByPostIsHidden() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
@@ -337,9 +440,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(response.body()).as("보안 주민번호 비노출").doesNotContain(SYNTHETIC_HOME_RRN_A);
     }
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R3 재현 환자 목록에는 자기 기관 환자만 나온다")
+    @DisplayName("R3 환자 목록에는 자기 기관 환자만 나온다")
     void listContainsOnlyOwnInstitution() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
@@ -353,9 +455,8 @@ class CrossInstitutionAccessMySqlTest {
                 .contains(otherPatient).doesNotContain(homePatientA, homePatientB);
     }
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R3 재현 이름 검색에는 다른 기관 환자가 나오지 않는다")
+    @DisplayName("R3 이름 검색에는 다른 기관 환자가 나오지 않는다")
     void nameSearchExcludesOtherInstitution() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
@@ -488,6 +589,14 @@ class CrossInstitutionAccessMySqlTest {
         return jdbc.queryForObject("SELECT COUNT(*) FROM patient WHERE intt_cd = ?", Integer.class, inttCd);
     }
 
+    private int nullInstitutionCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM patient WHERE intt_cd IS NULL", Integer.class);
+    }
+
+    private String storedAddressCipher(Long patientNo) {
+        return jdbc.queryForObject("SELECT patient_address FROM patient WHERE patient_no = ?", String.class, patientNo);
+    }
+
     private String storedInstitution(Long patientNo) {
         return jdbc.queryForObject("SELECT intt_cd FROM patient WHERE patient_no = ?", String.class, patientNo);
     }
@@ -516,6 +625,13 @@ class CrossInstitutionAccessMySqlTest {
     private HttpResponse<String> get(String path, String token) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path))
                 .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> put(String path, String token, String body) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path))
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> post(String path, String token, String body) throws Exception {

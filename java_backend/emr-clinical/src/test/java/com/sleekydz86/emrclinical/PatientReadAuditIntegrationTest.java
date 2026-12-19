@@ -48,6 +48,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @SpringBootTest(classes = EmrClinicalApplicationTests.TestApp.class)
 @ActiveProfiles("test")
 @Transactional
+@org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class PatientReadAuditIntegrationTest {
 
     private static final AtomicLong SEQ = new AtomicLong(9300001);

@@ -7,6 +7,8 @@ import java.util.List;
 
 public interface PatientRepositoryCustom {
     List<PatientEntity> searchPatients(String name, String telHmac, String emailHmac);
+
+    List<PatientEntity> searchPatientsInInstitution(String name, String telHmac, String emailHmac, String inttCd);
     Page<PatientEntity> searchPatientsWithPaging(String name, String telHmac, String emailHmac, Pageable pageable);
     PatientEntity persistNew(PatientEntity patient);
 }
