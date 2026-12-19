@@ -18,4 +18,8 @@ jobs:
           java-version: "21"
           cache: gradle
       - run: chmod +x gradlew
-      - run: ./gradlew test --no-daemon
+      - name: Regular regression tests
+        run: ./gradlew test --no-daemon
+      - name: Performance tests
+        if: ${{ !cancelled() }}
+        run: ./gradlew performanceTest --no-daemon
