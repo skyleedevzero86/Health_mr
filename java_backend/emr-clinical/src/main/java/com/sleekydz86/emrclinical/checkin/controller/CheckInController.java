@@ -29,7 +29,7 @@ public class CheckInController {
     private final CheckInService checkInService;
 
     @PostMapping("/register")
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
+    @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     @AuditLog(action = AuditLog.ActionType.CREATE)
     public ResponseEntity<CheckInResponse> registerCheckIn(
             @Valid @RequestBody CheckInCreateRequest request,
@@ -41,29 +41,35 @@ public class CheckInController {
     }
 
     @GetMapping("/{checkInId}")
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
-    public ResponseEntity<CheckInResponse> getCheckIn(@PathVariable Long checkInId) {
-        return ResponseEntity.ok(CheckInResponse.from(checkInService.getCheckInById(checkInId)));
+    @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
+    public ResponseEntity<CheckInResponse> getCheckIn(
+            @AuthUser Long userId,
+            @PathVariable Long checkInId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return ResponseEntity.ok(CheckInResponse.from(checkInService.readCheckInById(userId, checkInId, reason)));
     }
 
     @GetMapping
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
-    public ResponseEntity<List<CheckInResponse>> getCheckIns(@RequestParam(required = false) Long patientNo) {
+    @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
+    public ResponseEntity<List<CheckInResponse>> getCheckIns(
+            @AuthUser Long userId,
+            @RequestParam(required = false) Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
         List<CheckInEntity> checkIns = patientNo != null
-                ? checkInService.getCheckInsByPatientNo(patientNo)
+                ? checkInService.readCheckInsByPatientNo(userId, patientNo, reason)
                 : List.of();
         return ResponseEntity.ok(checkIns.stream().map(CheckInResponse::from).toList());
     }
 
     @PostMapping("/{checkInId}/complete")
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
+    @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public ResponseEntity<CheckInResponse> completeCheckIn(@PathVariable Long checkInId) {
         return ResponseEntity.ok(CheckInResponse.from(checkInService.completeCheckIn(checkInId)));
     }
 
     @PostMapping("/{checkInId}/cancel")
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
+    @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     @AuditLog(action = AuditLog.ActionType.DELETE)
     public ResponseEntity<CheckInResponse> cancelCheckIn(@PathVariable Long checkInId) {
         return ResponseEntity.ok(CheckInResponse.from(checkInService.cancelCheckIn(checkInId)));

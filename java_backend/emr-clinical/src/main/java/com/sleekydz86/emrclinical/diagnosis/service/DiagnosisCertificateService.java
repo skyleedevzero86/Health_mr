@@ -9,6 +9,7 @@ import com.sleekydz86.emrclinical.diagnosis.dto.DiagnosisCertificateCreateReques
 import com.sleekydz86.emrclinical.diagnosis.entity.DiagnosisCertificateEntity;
 import com.sleekydz86.emrclinical.diagnosis.entity.KcdCodeEntity;
 import com.sleekydz86.emrclinical.diagnosis.repository.DiagnosisCertificateRepository;
+import com.sleekydz86.core.audit.service.AuditService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +29,7 @@ public class DiagnosisCertificateService {
     private final KcdCodeService kcdCodeService;
     private final PatientRepository patientRepository;
     private final UserRepository userRepository;
+    private final AuditService auditService;
 
     private static final AtomicLong SEQUENCE = new AtomicLong(1);
 
@@ -54,6 +56,34 @@ public class DiagnosisCertificateService {
                 .build();
 
         return certificateRepository.save(certificate);
+    }
+
+    @Transactional
+    public DiagnosisCertificateEntity readById(Long userId, Long id, String reason) {
+        DiagnosisCertificateEntity certificate = findById(id);
+        auditService.logRead(userId, "DiagnosisCertificate", String.valueOf(id), reason);
+        return certificate;
+    }
+
+    @Transactional
+    public DiagnosisCertificateEntity readByCertificateNumber(Long userId, String number, String reason) {
+        DiagnosisCertificateEntity certificate = findByCertificateNumber(number);
+        auditService.logRead(userId, "DiagnosisCertificate", String.valueOf(certificate.getCertificateId()), reason);
+        return certificate;
+    }
+
+    @Transactional
+    public Page<DiagnosisCertificateEntity> readByPatient(Long userId, Long patientId, Pageable pageable, String reason) {
+        Page<DiagnosisCertificateEntity> certificates = findByPatient(patientId, pageable);
+        auditService.logRead(userId, "DiagnosisCertificate", "patient:" + patientId, reason);
+        return certificates;
+    }
+
+    @Transactional
+    public Page<DiagnosisCertificateEntity> readByDoctor(Long userId, Long doctorId, Pageable pageable, String reason) {
+        Page<DiagnosisCertificateEntity> certificates = findByDoctor(doctorId, pageable);
+        auditService.logRead(userId, "DiagnosisCertificate", "doctor:" + doctorId, reason);
+        return certificates;
     }
 
     public DiagnosisCertificateEntity findById(Long id) {

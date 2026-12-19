@@ -15,7 +15,6 @@ from common.db_mysql import create_mysql_engine, fetch_rows
 from common.logger import get_logger
 
 
-# Update table and column names according to the real MySQL schema in this repo.
 EXTRACT_SQL = """
 SELECT
     DATE(COALESCE(p.payment_date, p.createdDate)) AS metric_date,

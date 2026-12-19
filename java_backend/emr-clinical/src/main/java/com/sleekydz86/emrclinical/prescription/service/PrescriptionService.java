@@ -25,10 +25,14 @@ import com.sleekydz86.emrclinical.types.PrescriptionType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import com.sleekydz86.core.audit.service.AuditService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -48,12 +52,99 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     private final UserService userService;
     private final DrugInfoService drugInfoService;
     private final DrugAdministrativeActionService adminActionService;
+    private final AuditService auditService;
+    private final PlatformTransactionManager transactionManager;
     
     @Value("${drug-info.api.validation.enabled:true}")
     private boolean drugValidationEnabled;
     
     @Value("${drug-administrative-action.validation.check-on-prescription:true}")
     private boolean checkAdministrativeActionOnPrescription;
+
+    @Transactional
+    public PrescriptionEntity readPrescriptionById(Long userId, Long prescriptionId, String reason) {
+        PrescriptionEntity prescription = getPrescriptionById(prescriptionId);
+        auditService.logRead(userId, "Prescription", String.valueOf(prescriptionId), reason);
+        return prescription;
+    }
+
+    @Transactional
+    public PrescriptionEntity readPrescriptionByTreatmentId(Long userId, Long treatmentId, String reason) {
+        PrescriptionEntity prescription = getPrescriptionByTreatmentId(treatmentId);
+        auditService.logRead(userId, "Prescription", String.valueOf(prescription.getPrescriptionId()), reason);
+        return prescription;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readPrescriptionsByPatientNo(Long userId, Long patientNo, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getPrescriptionsByPatientNo(patientNo, pageable);
+        auditService.logRead(userId, "Prescription", "patient:" + patientNo, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readPrescriptionsByDoctor(Long userId, Long doctorId, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getPrescriptionsByDoctor(doctorId, pageable);
+        auditService.logRead(userId, "Prescription", "doctor:" + doctorId, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readPrescriptionsByStatus(Long userId, PrescriptionStatus status, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getPrescriptionsByStatus(status, pageable);
+        auditService.logRead(userId, "Prescription", "status:" + status, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readPrescriptionsByType(Long userId, PrescriptionType type, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getPrescriptionsByType(type, pageable);
+        auditService.logRead(userId, "Prescription", "type:" + type, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public Page<PrescriptionEntity> readAllPrescriptions(Long userId, Pageable pageable, String reason) {
+        Page<PrescriptionEntity> prescriptions = getAllPrescriptions(pageable);
+        auditService.logRead(userId, "Prescription", "all", reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public List<PrescriptionEntity> readPrescriptionsByDateRange(Long userId, LocalDate start, LocalDate end, String reason) {
+        List<PrescriptionEntity> prescriptions = getPrescriptionsByDateRange(start, end);
+        auditService.logRead(userId, "Prescription", "date-range:" + start + "~" + end, reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public List<PrescriptionEntity> readTodayPrescriptions(Long userId, String reason) {
+        List<PrescriptionEntity> prescriptions = getTodayPrescriptions();
+        auditService.logRead(userId, "Prescription", "today", reason);
+        return prescriptions;
+    }
+
+    @Transactional
+    public List<PrescriptionEntity> readPrescriptionsForExport(
+            Long userId, Long patientNo, Long doctorId, LocalDate startDate, LocalDate endDate, String reason) {
+        List<PrescriptionEntity> prescriptions;
+        String target;
+        if (patientNo != null) {
+            prescriptions = getPrescriptionsByPatientNo(patientNo, Pageable.unpaged()).getContent();
+            target = "export:patient:" + patientNo;
+        } else if (doctorId != null) {
+            prescriptions = getPrescriptionsByDoctor(doctorId, Pageable.unpaged()).getContent();
+            target = "export:doctor:" + doctorId;
+        } else if (startDate != null && endDate != null) {
+            prescriptions = getPrescriptionsByDateRange(startDate, endDate);
+            target = "export:date-range:" + startDate + "~" + endDate;
+        } else {
+            prescriptions = getAllPrescriptions(Pageable.unpaged()).getContent();
+            target = "export:all";
+        }
+        auditService.logRead(userId, "Prescription", target, reason);
+        return prescriptions;
+    }
 
     public PrescriptionEntity getPrescriptionById(Long prescriptionId) {
         return validateExists(prescriptionRepository, prescriptionId, "처방을 찾을 수 없습니다. ID: " + prescriptionId);
@@ -96,8 +187,63 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
         return prescriptionRepository.findTodayPrescriptions(LocalDate.now());
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public PrescriptionEntity registerPrescription(PrescriptionCreateRequest request) {
+        validateTreatmentAndPatient(request);
+        List<ItemLookup> lookups = lookUpItems(request);
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        return transaction.execute(status -> savePrescription(request, lookups));
+    }
+
+    private void validateTreatmentAndPatient(PrescriptionCreateRequest request) {
+        TreatmentEntity treatment = treatmentService.getTreatmentById(request.getTreatmentId());
+        Long treatmentPatientNo = treatmentService.findStoredPatientNo(treatment.getTreatmentId());
+        if (treatmentPatientNo == null) {
+            throw new BusinessException("진료에 환자 정보가 없습니다.");
+        }
+        PatientEntity patient = patientService.getPatientByNo(request.getPatientNo());
+        if (!treatmentPatientNo.equals(patient.getPatientNoValue())) {
+            throw new BusinessException("처방 환자는 진료 환자와 같아야 합니다.");
+        }
+    }
+
+    private List<ItemLookup> lookUpItems(PrescriptionCreateRequest request) {
+        List<ItemLookup> lookups = new ArrayList<>();
+        if (request.getPrescriptionItems() == null) {
+            return lookups;
+        }
+        for (PrescriptionItemCreateRequest itemRequest : request.getPrescriptionItems()) {
+            String specialNote = lookUpDrugNote(itemRequest);
+            lookups.add(new ItemLookup(specialNote, lookUpAdministrativeWarning(itemRequest.getDrugCode())));
+        }
+        return lookups;
+    }
+
+    private String lookUpAdministrativeWarning(String drugCode) {
+        if (!checkAdministrativeActionOnPrescription || drugCode == null) {
+            return null;
+        }
+        try {
+            AdministrativeActionResponse actions = adminActionService.checkAdministrativeAction(drugCode);
+            if (actions == null || actions.getItems() == null || actions.getItems().isEmpty()) {
+                return null;
+            }
+            if (!adminActionService.hasActiveAction(actions)) {
+                return null;
+            }
+            AdministrativeActionItemResponse latestAction = actions.getItems().get(0);
+            return adminActionService.buildWarningMessage(latestAction);
+        } catch (RuntimeException e) {
+            log.warn("행정처분 확인을 하지 못해 경고 없이 처방을 등록합니다. drugCode={} reason={}",
+                    drugCode, e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private record ItemLookup(String specialNote, String warning) {
+    }
+
+    private PrescriptionEntity savePrescription(PrescriptionCreateRequest request, List<ItemLookup> lookups) {
         TreatmentEntity treatment = treatmentService.getTreatmentById(request.getTreatmentId());
         Long treatmentPatientNo = treatmentService.findStoredPatientNo(treatment.getTreatmentId());
         if (treatmentPatientNo == null) {
@@ -120,46 +266,24 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
                 .build();
 
         if (request.getPrescriptionItems() != null && !request.getPrescriptionItems().isEmpty()) {
-            if (drugValidationEnabled && request.getPrescriptionItems().size() > 1) {
-                List<String> drugCodes = request.getPrescriptionItems().stream()
-                        .map(PrescriptionItemCreateRequest::getDrugCode)
-                        .filter(code -> code != null && !code.isBlank())
-                        .collect(Collectors.toList());
-                
-                if (drugCodes.size() > 1) {
-                    List<String> interactionWarnings = drugInfoService.checkDrugInteractions(drugCodes);
-                    if (!interactionWarnings.isEmpty()) {
-                        log.warn("약물 상호작용 경고: prescriptionId={}, warnings={}", 
-                                prescription.getPrescriptionId(), interactionWarnings.size());
+            List<String> warnings = new ArrayList<>();
+            List<PrescriptionItemEntity> items = new ArrayList<>();
+            List<PrescriptionItemCreateRequest> itemRequests = request.getPrescriptionItems();
+            for (int i = 0; i < itemRequests.size(); i++) {
+                ItemLookup lookup = lookups.get(i);
+                PrescriptionItemEntity item = buildPrescriptionItem(itemRequests.get(i), lookup.specialNote(), prescription);
+                String warning = lookup.warning();
+                if (warning != null) {
+                    warnings.add(warning);
+                    String currentNote = item.getSpecialNote();
+                    if (currentNote == null || currentNote.isBlank()) {
+                        item.setSpecialNote(warning);
+                    } else {
+                        item.setSpecialNote(currentNote + "\n\n" + warning);
                     }
                 }
+                items.add(item);
             }
-            
-            List<String> warnings = new ArrayList<>();
-            List<PrescriptionItemEntity> items = request.getPrescriptionItems().stream()
-                    .map(itemRequest -> {
-                        PrescriptionItemEntity item = createPrescriptionItemWithValidation(itemRequest, prescription);
-                        if (checkAdministrativeActionOnPrescription && itemRequest.getDrugCode() != null) {
-                            AdministrativeActionResponse actions = adminActionService.checkAdministrativeAction(itemRequest.getDrugCode());
-                            if (actions != null && !actions.getItems().isEmpty()) {
-                                boolean hasActive = adminActionService.hasActiveAction(itemRequest.getDrugCode());
-                                if (hasActive && !actions.getItems().isEmpty()) {
-                                    AdministrativeActionItemResponse latestAction = actions.getItems().get(0);
-                                    String warning = adminActionService.buildWarningMessage(latestAction);
-                                    warnings.add(warning);
-                                    
-                                    String currentNote = item.getSpecialNote();
-                                    if (currentNote == null || currentNote.isBlank()) {
-                                        item.setSpecialNote(warning);
-                                    } else {
-                                        item.setSpecialNote(currentNote + "\n\n" + warning);
-                                    }
-                                }
-                            }
-                        }
-                        return item;
-                    })
-                    .collect(Collectors.toList());
             items.forEach(prescription::addItem);
             
             if (!warnings.isEmpty()) {
@@ -190,7 +314,28 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     
     private PrescriptionItemEntity createPrescriptionItemWithValidation(
             PrescriptionItemCreateRequest request, PrescriptionEntity prescription) {
-        
+        return buildPrescriptionItem(request, lookUpDrugNote(request), prescription);
+    }
+
+    private PrescriptionItemEntity buildPrescriptionItem(
+            PrescriptionItemCreateRequest request, String specialNote, PrescriptionEntity prescription) {
+        PrescriptionItemEntity item = PrescriptionItemEntity.builder()
+                .prescriptionEntity(prescription)
+                .drugCode(request.getDrugCode())
+                .drugName(request.getDrugName())
+                .dosage(request.getDosage())
+                .dose(request.getDose())
+                .frequency(request.getFrequency())
+                .days(request.getDays())
+                .totalQuantity(request.getTotalQuantity())
+                .unit(request.getUnit())
+                .specialNote(specialNote)
+                .build();
+        item.calculateTotalQuantity();
+        return item;
+    }
+
+    private String lookUpDrugNote(PrescriptionItemCreateRequest request) {
         String specialNote = request.getSpecialNote();
         
         if (drugValidationEnabled && request.getDrugCode() != null && !request.getDrugCode().isBlank()) {
@@ -219,25 +364,11 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
                     log.warn("약물 정보를 찾을 수 없습니다: drugCode={}", request.getDrugCode());
                 }
             } catch (Exception e) {
-                log.error("약물 정보 검증 중 오류 발생: drugCode={}, error={}", 
+                log.error("약물 정보 검증 중 오류 발생: drugCode={}, error={}",
                         request.getDrugCode(), e.getMessage(), e);
             }
         }
-        
-        PrescriptionItemEntity item = PrescriptionItemEntity.builder()
-                .prescriptionEntity(prescription)
-                .drugCode(request.getDrugCode())
-                .drugName(request.getDrugName())
-                .dosage(request.getDosage())
-                .dose(request.getDose())
-                .frequency(request.getFrequency())
-                .days(request.getDays())
-                .totalQuantity(request.getTotalQuantity())
-                .unit(request.getUnit())
-                .specialNote(specialNote)
-                .build();
-        item.calculateTotalQuantity();
-        return item;
+        return specialNote;
     }
 
     @Transactional
@@ -253,21 +384,6 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
         }
 
         if (request.getPrescriptionItems() != null && !request.getPrescriptionItems().isEmpty()) {
-            if (drugValidationEnabled && request.getPrescriptionItems().size() > 1) {
-                List<String> drugCodes = request.getPrescriptionItems().stream()
-                        .map(PrescriptionItemCreateRequest::getDrugCode)
-                        .filter(code -> code != null && !code.isBlank())
-                        .collect(Collectors.toList());
-                
-                if (drugCodes.size() > 1) {
-                    List<String> interactionWarnings = drugInfoService.checkDrugInteractions(drugCodes);
-                    if (!interactionWarnings.isEmpty()) {
-                        log.warn("약물 상호작용 경고: prescriptionId={}, warnings={}", 
-                                prescription.getPrescriptionId(), interactionWarnings.size());
-                    }
-                }
-            }
-            
             prescription.getPrescriptionItems().clear();
             List<PrescriptionItemEntity> items = request.getPrescriptionItems().stream()
                     .map(itemRequest -> createPrescriptionItemWithValidation(itemRequest, prescription))

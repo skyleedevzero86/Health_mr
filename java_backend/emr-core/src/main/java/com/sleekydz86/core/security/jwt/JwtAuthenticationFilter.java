@@ -74,11 +74,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                             if (primaryInttCd != null && institutionCodes.contains(primaryInttCd)) {
                                 TenantContext.setTenantId(primaryInttCd);
-                            } else if (!institutionCodes.isEmpty()) {
-                                TenantContext.setTenantId(institutionCodes.get(0));
                             }
-                        } else if (primaryInttCd != null) {
-                            TenantContext.setTenantId(primaryInttCd);
                         }
                     }
 

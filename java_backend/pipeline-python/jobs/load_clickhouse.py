@@ -20,6 +20,7 @@ from common.metrics import JobMetrics
 DATASET_TABLE_MAP = {
     "treatment_daily": "analytics_treatment_daily",
     "payment_daily": "analytics_payment_daily",
+    "read_audit_daily": "analytics_read_audit_daily",
 }
 
 
@@ -42,6 +43,9 @@ def load_json_rows(input_file: Path) -> list[dict]:
         "payment_count",
         "total_amount",
         "unpaid_amount",
+        "user_id",
+        "read_count",
+        "unique_target_count",
     )
     coerced = []
     for row in rows:

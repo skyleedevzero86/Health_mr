@@ -27,6 +27,8 @@ import java.util.Map;
                 "com.sleekydz86.emrclinical",
                 "com.sleekydz86.finance",
                 "com.sleekydz86.support",
+                "com.sleekydz86.care",
+                "com.sleekydz86.fhir",
                 "com.sleekydz86.core"
 }, entityManagerFactoryRef = "mysqlEntityManagerFactory", transactionManagerRef = "mysqlTransactionManager")
 public class MySQLDataSourceConfig {
@@ -67,6 +69,8 @@ public class MySQLDataSourceConfig {
                                                 "com.sleekydz86.emrclinical",
                                                 "com.sleekydz86.finance",
                                                 "com.sleekydz86.support",
+                                                "com.sleekydz86.care",
+                                                "com.sleekydz86.fhir",
                                                 "com.sleekydz86.core")
                                 .persistenceUnit("mysql")
                                 .properties(properties)

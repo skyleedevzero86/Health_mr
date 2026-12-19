@@ -2,6 +2,8 @@ package com.sleekydz86.emrclinical.prescription.repository;
 
 import com.sleekydz86.domain.common.repository.BaseRepository;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionItemEntity;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -11,5 +13,6 @@ public interface PrescriptionItemRepository extends BaseRepository<PrescriptionI
 
     List<PrescriptionItemEntity> findByPrescriptionEntity_PrescriptionId(Long prescriptionId);
 
-    List<PrescriptionItemEntity> findByPrescriptionEntity_PatientEntity_PatientNo(Long patientNo);
+    @Query("SELECT i FROM Prescription_Item i WHERE i.prescriptionEntity.patientEntity.patientNo.value = :patientNo")
+    List<PrescriptionItemEntity> findByPrescriptionEntity_PatientEntity_PatientNo(@Param("patientNo") Long patientNo);
 }

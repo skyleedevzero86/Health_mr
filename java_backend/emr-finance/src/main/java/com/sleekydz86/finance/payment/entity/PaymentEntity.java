@@ -175,6 +175,9 @@ public class PaymentEntity extends BaseEntity {
         if (amount == null || amount.isZero()) {
             throw new IllegalArgumentException("결제 금액은 0보다 커야 합니다.");
         }
+        if (this.paymentStatus == PaymentStatus.CANCELLED || this.paymentStatus == PaymentStatus.REFUNDED) {
+            throw new IllegalStateException("취소되거나 환불된 결제는 부분 결제할 수 없습니다.");
+        }
         if (this.paymentRemainMoney == null || amount.isGreaterThanOrEqual(this.paymentRemainMoney)) {
             throw new IllegalArgumentException("결제 금액이 남은 금액보다 크거나 같습니다.");
         }

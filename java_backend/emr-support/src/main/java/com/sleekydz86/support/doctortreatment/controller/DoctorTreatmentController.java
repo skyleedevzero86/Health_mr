@@ -1,5 +1,6 @@
 package com.sleekydz86.support.doctortreatment.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentRegisterRequest;
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentResponse;
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentStatisticsResponse;
@@ -23,6 +24,7 @@ public class DoctorTreatmentController {
 
 
     @PostMapping("/register")
+    @AuthRole(roles = {"DOCTOR", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerDoctorTreatment(
             @RequestBody DoctorTreatmentRegisterRequest request) {
         DoctorTreatmentResponse response = doctorTreatmentService.registerDoctorTreatment(request);
@@ -33,6 +35,7 @@ public class DoctorTreatmentController {
     }
 
     @GetMapping("/{doctorTreatmentId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatment(
             @PathVariable Long doctorTreatmentId) {
         DoctorTreatmentResponse response = doctorTreatmentService.getDoctorTreatment(doctorTreatmentId);
@@ -43,6 +46,7 @@ public class DoctorTreatmentController {
     }
 
     @GetMapping("/doctor/{userId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentsByDoctor(
             @PathVariable Long userId) {
         List<DoctorTreatmentResponse> responses = doctorTreatmentService.getDoctorTreatmentsByDoctor(userId);
@@ -53,6 +57,7 @@ public class DoctorTreatmentController {
     }
 
     @GetMapping("/patient/{patientNo}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentsByPatient(
             @PathVariable Long patientNo) {
         List<DoctorTreatmentResponse> responses = doctorTreatmentService.getDoctorTreatmentsByPatient(patientNo);
@@ -63,6 +68,7 @@ public class DoctorTreatmentController {
     }
 
     @GetMapping("/doctor/{userId}/period")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentsByPeriod(
             @PathVariable Long userId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm") LocalDateTime start,
@@ -76,6 +82,7 @@ public class DoctorTreatmentController {
     }
 
     @PutMapping("/{doctorTreatmentId}")
+    @AuthRole(roles = {"DOCTOR", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateDoctorTreatment(
             @PathVariable Long doctorTreatmentId,
             @RequestBody DoctorTreatmentUpdateRequest request) {
@@ -88,6 +95,7 @@ public class DoctorTreatmentController {
     }
 
     @DeleteMapping("/{doctorTreatmentId}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> deleteDoctorTreatment(
             @PathVariable Long doctorTreatmentId) {
         doctorTreatmentService.deleteDoctorTreatment(doctorTreatmentId);
@@ -97,6 +105,7 @@ public class DoctorTreatmentController {
     }
 
     @GetMapping("/doctor/{userId}/statistics")
+    @AuthRole(roles = {"DOCTOR", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentStatistics(
             @PathVariable Long userId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm") LocalDateTime start,

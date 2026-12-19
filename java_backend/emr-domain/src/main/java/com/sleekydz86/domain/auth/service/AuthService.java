@@ -7,6 +7,7 @@ import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sleekydz86.core.security.jwt.TokenPair;
 import com.sleekydz86.core.security.jwt.TokenBlacklistService;
+import com.sleekydz86.core.security.jwt.valueobject.RefreshToken;
 import com.sleekydz86.domain.auth.dto.LoginRequest;
 import com.sleekydz86.domain.auth.dto.RegisterRequest;
 import com.sleekydz86.domain.auth.dto.TokenResponse;
@@ -35,6 +36,9 @@ import java.util.List;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AuthService {
+
+    private static final String INVALID_REFRESH_TOKEN = "유효하지 않은 리프레시 토큰입니다.";
+    private static final String REAUTHENTICATION_REQUIRED = "현재 기관 소속을 확인할 수 없습니다. 다시 로그인해 주세요.";
 
     private final UserRepository userRepository;
     private final UserInstitutionRepository userInstitutionRepository;
@@ -169,10 +173,19 @@ public class AuthService {
 
     @Transactional
     public void logout(String token) {
+        logout(token, null);
+    }
+
+    @Transactional
+    public void logout(String token, String refreshToken) {
 
         Long userId = jwtUtil.getUserIdFromToken(token);
 
-        refreshTokenService.deleteRefreshToken(userId);
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            refreshTokenService.revokeRefreshToken(userId, refreshToken);
+        } else {
+            refreshTokenService.deleteRefreshToken(userId);
+        }
 
         tokenBlacklistService.blacklistToken(token);
 
@@ -182,22 +195,50 @@ public class AuthService {
     @Transactional
     public TokenResponse refreshToken(String refreshToken) {
 
-        if (!refreshTokenService.validateRefreshToken(refreshToken)) {
-            throw new UnauthorizedException("유효하지 않은 리프레시 토큰입니다.");
+        RefreshToken parsed;
+        try {
+            parsed = jwtUtil.parseRefreshToken(refreshToken);
+        } catch (RuntimeException e) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        Long userId = refreshTokenService.getUserIdFromToken(refreshToken);
-        UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        Long userId = refreshTokenService.consumeRefreshToken(refreshToken);
+        if (userId == null || !userId.equals(parsed.getUserId())) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
+        }
 
-        TokenPair tokenPair = jwtUtil.generateTokens(user);
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new UnauthorizedException(INVALID_REFRESH_TOKEN));
+
+        if (!user.canLogin()) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
+        }
+
+        if (tokenBlacklistService.isUserTokenRevoked(userId, parsed.getIssuedAt())) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
+        }
+
+        String institutionCode = user.isAdmin() ? null : keepVerifiedInstitution(userId, parsed.getInttCd());
+
+        TokenPair tokenPair = jwtUtil.generateTokens(user, institutionCode);
         TokenResponse tokenResponse = TokenResponse.of(
                 tokenPair.getAccessToken().getValue(),
                 tokenPair.getRefreshToken().getValue());
 
-        refreshTokenService.rotateRefreshToken(userId, refreshToken, tokenResponse.refreshToken());
+        refreshTokenService.saveRefreshToken(userId, tokenResponse.refreshToken());
 
         return tokenResponse;
+    }
+
+    private String keepVerifiedInstitution(Long userId, String tokenInstitution) {
+        List<String> memberships = userInstitutionRepository.findInstitutionCodesByUserId(userId);
+        if (memberships == null || memberships.isEmpty()) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
+        }
+        if (tokenInstitution == null || !memberships.contains(tokenInstitution)) {
+            throw new UnauthorizedException(REAUTHENTICATION_REQUIRED);
+        }
+        return tokenInstitution;
     }
 
     @Transactional

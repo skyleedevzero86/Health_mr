@@ -1,5 +1,7 @@
 package com.sleekydz86.core.security.encryption;
 
+import com.sleekydz86.core.security.keycheck.KeyIntegrityGuard;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -13,23 +15,26 @@ import java.util.Locale;
 public class BlindIndexService {
 
     private static final String HMAC_ALGORITHM = "HmacSHA256";
-    private static BlindIndexService instance;
 
     private final byte[] hmacKey;
+
+    @Autowired(required = false)
+    private KeyIntegrityGuard keyIntegrityGuard;
 
     public BlindIndexService(@Value("${encryption.hmac-key:}") String hmacKeyValue) {
         if (hmacKeyValue == null || hmacKeyValue.isBlank()) {
             throw new IllegalStateException("블라인드 인덱스 키가 설정되지 않았습니다.");
         }
         this.hmacKey = hmacKeyValue.getBytes(StandardCharsets.UTF_8);
-        instance = this;
     }
 
-    public static BlindIndexService current() {
-        if (instance == null) {
-            throw new IllegalStateException("블라인드 인덱스 서비스가 초기화되지 않았습니다.");
-        }
-        return instance;
+    String hmacUnchecked(String value) {
+        return compute(value);
+    }
+
+    String hmacRrnUnchecked(String rrn) {
+        String digits = digitsOnly(rrn);
+        return digits == null ? null : compute(digits);
     }
 
     public String hmacRrn(String rrn) {
@@ -74,6 +79,13 @@ public class BlindIndexService {
         if (normalized == null || normalized.isEmpty()) {
             return null;
         }
+        if (keyIntegrityGuard != null) {
+            keyIntegrityGuard.requireHmac();
+        }
+        return compute(normalized);
+    }
+
+    private String compute(String normalized) {
         try {
             Mac mac = Mac.getInstance(HMAC_ALGORITHM);
             mac.init(new SecretKeySpec(hmacKey, HMAC_ALGORITHM));

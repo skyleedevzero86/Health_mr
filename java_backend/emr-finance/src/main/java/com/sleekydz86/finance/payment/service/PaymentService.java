@@ -1,6 +1,7 @@
 package com.sleekydz86.finance.payment.service;
 
 import com.sleekydz86.core.audit.annotation.AuditLog;
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -29,6 +30,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.concurrent.TimeUnit;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -49,6 +52,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     private final EventPublisher eventPublisher;
     private final PaymentNotificationService paymentNotificationService;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final AuditService auditService;
 
     private static final String CACHE_PREFIX_PAYMENT = "payment:";
     private static final String CACHE_PREFIX_PAYMENT_PATIENT = "payment:patient:";
@@ -128,6 +132,93 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         PaymentResponse response = PaymentResponse.from(payment);
         writeCachedPayment(cacheKey, response);
         return response;
+    }
+
+    @Transactional
+    public PaymentDetailResponse readPaymentDetail(Long userId, Long paymentId, String reason) {
+        PaymentDetailResponse response = getPaymentDetailById(paymentId);
+        auditService.logRead(userId, "Payment", String.valueOf(paymentId), reason);
+        return response;
+    }
+
+    @Transactional
+    public PaymentResponse readPaymentByTreatmentId(Long userId, Long treatmentId, String reason) {
+        PaymentResponse response = getPaymentByTreatmentId(treatmentId);
+        auditService.logRead(userId, "Payment", "treatment:" + treatmentId, reason);
+        return response;
+    }
+
+    @Transactional
+    public Page<PaymentResponse> readPaymentsByPatientNo(Long userId, Long patientNo, Pageable pageable, String reason) {
+        Page<PaymentResponse> payments = getPaymentsByPatientNo(patientNo, pageable);
+        auditService.logRead(userId, "Payment", "patient:" + patientNo, reason);
+        return payments;
+    }
+
+    @Transactional
+    public Page<PaymentResponse> readPaymentsByStatus(Long userId, PaymentStatus status, Pageable pageable, String reason) {
+        Page<PaymentResponse> payments = getPaymentsByStatus(status, pageable);
+        auditService.logRead(userId, "Payment", "status:" + status, reason);
+        return payments;
+    }
+
+    @Transactional
+    public Page<PaymentResponse> readAllPayments(Long userId, Pageable pageable, String reason) {
+        Page<PaymentResponse> payments = getAllPayments(pageable);
+        auditService.logRead(userId, "Payment", "all", reason);
+        return payments;
+    }
+
+    @Transactional
+    public List<PaymentResponse> readPaymentsByDateRange(Long userId, LocalDate start, LocalDate end, String reason) {
+        List<PaymentResponse> payments = getPaymentsByDateRange(start, end);
+        auditService.logRead(userId, "Payment", "date-range:" + start + "~" + end, reason);
+        return payments;
+    }
+
+    @Transactional
+    public List<PaymentResponse> readTodayPayments(Long userId, String reason) {
+        List<PaymentResponse> payments = getTodayPayments();
+        auditService.logRead(userId, "Payment", "today", reason);
+        return payments;
+    }
+
+    @Transactional
+    public List<PaymentResponse> readUnpaidPaymentsByPatientNo(Long userId, Long patientNo, String reason) {
+        List<PaymentResponse> payments = getUnpaidPaymentsByPatientNo(patientNo);
+        auditService.logRead(userId, "Payment", "patient:" + patientNo + ":unpaid", reason);
+        return payments;
+    }
+
+    @Transactional
+    public PaymentCalculationResult readPaymentCalculation(Long userId, Long treatmentId, Long patientNo, String reason) {
+        PaymentCalculationResult result = calculatePaymentAmount(treatmentId, patientNo);
+        auditService.logRead(userId, "Payment", "calculate:treatment:" + treatmentId, reason);
+        return result;
+    }
+
+    @Transactional
+    public List<PaymentEntity> readPaymentsForExport(Long userId, LocalDate startDate, LocalDate endDate,
+                                                     PaymentStatus status, String reason) {
+        List<PaymentEntity> payments;
+        String target;
+        if (startDate != null && endDate != null) {
+            payments = paymentRepository.findByPaymentDateBetween(startDate.atStartOfDay(), endDate.atTime(java.time.LocalTime.MAX));
+            if (status != null) {
+                payments = payments.stream()
+                        .filter(payment -> payment.getPaymentStatus() == status)
+                        .toList();
+            }
+            target = "export:date-range:" + startDate + "~" + endDate + (status != null ? ":status:" + status : "");
+        } else if (status != null) {
+            payments = paymentRepository.findByPaymentStatus(status);
+            target = "export:status:" + status;
+        } else {
+            payments = paymentRepository.findAll();
+            target = "export:all";
+        }
+        auditService.logRead(userId, "Payment", target, reason);
+        return payments;
     }
 
     public PaymentDetailResponse getPaymentDetailById(Long paymentId) {
@@ -211,8 +302,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             leaseTime = 10L
     )
     public PaymentResponse updatePayment(Long paymentId, PaymentUpdateRequest request) {
-        PaymentEntity payment = validateExists(paymentRepository, paymentId,
-                "결제를 찾을 수 없습니다. ID: " + paymentId);
+        PaymentEntity payment = getPaymentForStatusChange(paymentId);
 
         paymentValidationService.validateNotPaid(payment);
 
@@ -225,16 +315,19 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         }
 
         PaymentEntity saved = paymentRepository.save(payment);
-        invalidatePaymentCache(saved);
-        if (saved.getPaymentStatus() == PaymentStatus.PAID) {
-            eventPublisher.publish(new PaymentCompletedEvent(
-                    saved.getPaymentId(),
-                    saved.getTreatmentEntity().getTreatmentId(),
-                    saved.getPatientEntity() != null ? saved.getPatientEntity().getPatientNoValue() : null));
-            paymentNotificationService.sendPaymentCompletedNotification(saved);
-        }
+        PaymentResponse response = PaymentResponse.from(saved);
+        runAfterCommit(() -> {
+            invalidatePaymentCache(saved);
+            if (saved.getPaymentStatus() == PaymentStatus.PAID) {
+                eventPublisher.publish(new PaymentCompletedEvent(
+                        saved.getPaymentId(),
+                        saved.getTreatmentEntity().getTreatmentId(),
+                        saved.getPatientEntity() != null ? saved.getPatientEntity().getPatientNoValue() : null));
+                paymentNotificationService.sendPaymentCompletedNotification(saved);
+            }
+        });
 
-        return PaymentResponse.from(saved);
+        return response;
     }
 
     @Transactional
@@ -290,9 +383,21 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             throw new BusinessException("미수납 건만 취소할 수 있습니다.");
         }
 
-        payment.cancel(request.getCancelReason());
+        if (request.getCancelReason() == null || request.getCancelReason().isBlank()) {
+            throw new IllegalArgumentException("취소 사유는 필수입니다.");
+        }
 
-        PaymentEntity saved = paymentRepository.save(payment);
+        int updated = paymentRepository.markCancelledIfUnpaid(
+                paymentId,
+                PaymentStatus.CANCELLED,
+                request.getCancelReason(),
+                PaymentStatus.UNPAID);
+        if (updated == 0) {
+            throw new BusinessException("미수납 건만 취소할 수 있습니다.");
+        }
+
+        PaymentEntity saved = paymentRepository.findDetailById(paymentId)
+                .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
 
         eventPublisher.publish(new PaymentCancelledEvent(
                 saved.getPaymentId(),
@@ -305,8 +410,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     @Transactional
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public PaymentResponse refundPayment(Long paymentId, PaymentRefundRequest request) {
-        PaymentEntity payment = validateExists(paymentRepository, paymentId,
-                "결제를 찾을 수 없습니다. ID: " + paymentId);
+        PaymentEntity payment = getPaymentForStatusChange(paymentId);
 
         paymentValidationService.validateCanRefund(payment);
 
@@ -323,6 +427,28 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 request.getRefundAmount()));
 
         return PaymentResponse.from(saved);
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    action.run();
+                } catch (RuntimeException exception) {
+                    log.warn("커밋 뒤 후속 처리에 실패했습니다", exception);
+                }
+            }
+        });
+    }
+
+    private PaymentEntity getPaymentForStatusChange(Long paymentId) {
+        return paymentRepository.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
     }
 
     public Page<PaymentResponse> getAllPayments(Pageable pageable) {

@@ -29,7 +29,7 @@ public class HealthCheckupInstitutionController {
     private final HealthCheckupInstitutionImportService importService;
 
     @GetMapping("/search")
-    @AuthRole({"STAFF", "ADMIN", "DOCTOR", "PATIENT"})
+    @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> searchInstitutions(
             @RequestParam(required = false) String regionCode,
             @RequestParam(required = false) String institutionType,
@@ -58,7 +58,7 @@ public class HealthCheckupInstitutionController {
     }
 
     @GetMapping("/recommend/{patientNo}")
-    @AuthRole({"STAFF", "ADMIN", "DOCTOR", "PATIENT"})
+    @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> recommendInstitutions(
             @PathVariable Long patientNo) {
 
@@ -72,7 +72,7 @@ public class HealthCheckupInstitutionController {
     }
 
     @GetMapping("/{institutionId}")
-    @AuthRole({"STAFF", "ADMIN", "DOCTOR", "PATIENT"})
+    @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getInstitution(
             @PathVariable Long institutionId) {
 
@@ -86,7 +86,7 @@ public class HealthCheckupInstitutionController {
     }
 
     @GetMapping("/region/{regionCode}")
-    @AuthRole({"STAFF", "ADMIN", "DOCTOR", "PATIENT"})
+    @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getInstitutionsByRegion(
             @PathVariable String regionCode) {
 
@@ -100,7 +100,7 @@ public class HealthCheckupInstitutionController {
     }
 
     @GetMapping("/type/{institutionType}")
-    @AuthRole({"STAFF", "ADMIN", "DOCTOR", "PATIENT"})
+    @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getInstitutionsByType(
             @PathVariable String institutionType) {
 

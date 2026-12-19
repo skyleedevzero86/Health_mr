@@ -29,6 +29,56 @@ subprojects {
         useJUnitPlatform()
     }
 
+    val migrationSqlReaders = setOf("emr-app", "emr-care", "emr-clinical", "emr-core", "emr-fhir", "emr-finance")
+    val clickHouseSqlReaders = setOf("emr-clinical")
+    val moduleBoundaryReaders = setOf("emr-app")
+
+    tasks.withType<Test>().configureEach {
+        listOf("DUR_REAL_DIR", "COMPAT_GENERATE", "SQLTUNE_ANOMALY").forEach { name ->
+            inputs.property("env.$name", providers.environmentVariable(name).orElse(""))
+        }
+        if (project.name in migrationSqlReaders) {
+            inputs.dir(rootProject.layout.projectDirectory.dir("db/mysql/migration"))
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+                .withPropertyName("mysqlMigrationSql")
+        }
+        if (project.name in clickHouseSqlReaders) {
+            inputs.dir(rootProject.layout.projectDirectory.dir("pipeline-python/sql/clickhouse"))
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+                .withPropertyName("clickHouseSql")
+        }
+        if (project.name in moduleBoundaryReaders) {
+            inputs.files(rootProject.subprojects.flatMap { listOf(it.file("build.gradle.kts"), it.file("src/main/java")) })
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+                .withPropertyName("moduleBoundarySources")
+        }
+    }
+
+    tasks.named<Test>("test") {
+        useJUnitPlatform {
+            excludeTags("performance")
+        }
+    }
+
+    val performanceTest = tasks.register<Test>("performanceTest") {
+        description = "Runs tests tagged performance separately from regular regression."
+        group = LifecycleBasePlugin.VERIFICATION_GROUP
+        val testSourceSet = project.the<SourceSetContainer>()["test"]
+        testClassesDirs = testSourceSet.output.classesDirs
+        classpath = testSourceSet.runtimeClasspath
+        useJUnitPlatform {
+            includeTags("performance")
+        }
+        failOnNoDiscoveredTests.set(false)
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf("performance tests must measure on every run") { true }
+        shouldRunAfter(tasks.named("test"))
+    }
+
+    tasks.named("check") {
+        dependsOn(performanceTest)
+    }
+
     dependencies {
         implementation("org.springframework.boot:spring-boot-starter-web")
         implementation("org.springframework.boot:spring-boot-starter-webflux")

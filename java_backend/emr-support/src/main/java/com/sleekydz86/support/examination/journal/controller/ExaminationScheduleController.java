@@ -1,9 +1,12 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleRegisterRequest;
 import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleResponse;
 import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleUpdateRequest;
 import com.sleekydz86.support.examination.journal.service.ExaminationScheduleService;
+import com.sleekydz86.core.common.annotation.AuthUser;
+import com.sleekydz86.core.common.exception.custom.BaseException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,6 +23,7 @@ public class ExaminationScheduleController {
     private final ExaminationScheduleService scheduleService;
 
     @PostMapping("/register")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerSchedule(@RequestBody ExaminationScheduleRegisterRequest request) {
         try {
             ExaminationScheduleResponse response = scheduleService.registerSchedule(request);
@@ -41,9 +45,13 @@ public class ExaminationScheduleController {
     }
 
     @GetMapping("/{scheduleId}")
-    public ResponseEntity<Map<String, Object>> getSchedule(@PathVariable Long scheduleId) {
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
+    public ResponseEntity<Map<String, Object>> getSchedule(
+            @AuthUser Long userId,
+            @PathVariable Long scheduleId,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            ExaminationScheduleResponse response = scheduleService.getSchedule(scheduleId);
+            ExaminationScheduleResponse response = scheduleService.readSchedule(userId, scheduleId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "검사 일정 조회 성공",
                     "data", response
@@ -57,13 +65,19 @@ public class ExaminationScheduleController {
     }
 
     @GetMapping("/patient/{patientNo}")
-    public ResponseEntity<Map<String, Object>> getSchedulesByPatient(@PathVariable Long patientNo) {
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
+    public ResponseEntity<Map<String, Object>> getSchedulesByPatient(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<ExaminationScheduleResponse> responses = scheduleService.getSchedulesByPatient(patientNo);
+            List<ExaminationScheduleResponse> responses = scheduleService.readSchedulesByPatient(userId, patientNo, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "환자별 검사 일정 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "환자별 검사 일정 조회 중 오류가 발생했습니다.",
@@ -73,13 +87,19 @@ public class ExaminationScheduleController {
     }
 
     @GetMapping("/examination/{examinationId}")
-    public ResponseEntity<Map<String, Object>> getSchedulesByExamination(@PathVariable Long examinationId) {
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
+    public ResponseEntity<Map<String, Object>> getSchedulesByExamination(
+            @AuthUser Long userId,
+            @PathVariable Long examinationId,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<ExaminationScheduleResponse> responses = scheduleService.getSchedulesByExamination(examinationId);
+            List<ExaminationScheduleResponse> responses = scheduleService.readSchedulesByExamination(userId, examinationId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "검사별 검사 일정 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "검사별 검사 일정 조회 중 오류가 발생했습니다.",
@@ -89,13 +109,19 @@ public class ExaminationScheduleController {
     }
 
     @GetMapping("/date/{date}")
-    public ResponseEntity<Map<String, Object>> getSchedulesByDate(@PathVariable LocalDate date) {
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
+    public ResponseEntity<Map<String, Object>> getSchedulesByDate(
+            @AuthUser Long userId,
+            @PathVariable LocalDate date,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<ExaminationScheduleResponse> responses = scheduleService.getSchedulesByDate(date);
+            List<ExaminationScheduleResponse> responses = scheduleService.readSchedulesByDate(userId, date, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "날짜별 검사 일정 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "날짜별 검사 일정 조회 중 오류가 발생했습니다.",
@@ -105,6 +131,7 @@ public class ExaminationScheduleController {
     }
 
     @PutMapping("/{scheduleId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateSchedule(
             @PathVariable Long scheduleId,
             @RequestBody ExaminationScheduleUpdateRequest request) {
@@ -123,6 +150,7 @@ public class ExaminationScheduleController {
     }
 
     @DeleteMapping("/{scheduleId}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> deleteSchedule(@PathVariable Long scheduleId) {
         try {
             ExaminationScheduleResponse response = scheduleService.deleteSchedule(scheduleId);

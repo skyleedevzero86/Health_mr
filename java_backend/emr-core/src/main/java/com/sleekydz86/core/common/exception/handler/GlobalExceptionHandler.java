@@ -1,5 +1,6 @@
 package com.sleekydz86.core.common.exception.handler;
 
+import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
 import com.sleekydz86.core.common.exception.ErrorCode;
 import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.core.security.jwt.CustomAuthenticationException;
@@ -71,7 +72,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<CustomErrorResponse> handleMethodArgumentNotValidException(
             MethodArgumentNotValidException e, HttpServletRequest request) {
-        log.error("MethodArgumentNotValidException 발생: {}", e.getMessage(), e);
+        log.error("MethodArgumentNotValidException 발생: fields={}", e.getBindingResult().getFieldErrors().stream()
+                .map(fieldError -> fieldError.getField() + ":" + fieldError.getCode())
+                .toList());
 
         Map<String, Object> details = e.getBindingResult().getFieldErrors().stream()
                 .collect(Collectors.toMap(
@@ -93,7 +96,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<CustomErrorResponse> handleDataIntegrityViolationException(
             DataIntegrityViolationException e, HttpServletRequest request) {
-        log.error("DataIntegrityViolationException 발생: {}", e.getMessage(), e);
+        log.error("DataIntegrityViolationException 발생: {}", ConstraintViolationDiagnostics.from(e).describe());
         CustomErrorResponse response = CustomErrorResponse.of(
                 ErrorCode.DUPLICATE_ERROR.getStatus(),
                 ErrorCode.DUPLICATE_ERROR.getMessage(),

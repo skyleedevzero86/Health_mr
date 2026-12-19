@@ -14,7 +14,9 @@ import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInRepository;
 import com.sleekydz86.emrclinical.reservation.entity.ReservationEntity;
 import com.sleekydz86.emrclinical.types.CheckInStatus;
+import com.sleekydz86.core.audit.service.AuditService;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.Hibernate;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,21 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
     private final PatientService patientService;
     private final UserService userService;
     private final DepartmentService departmentService;
+    private final AuditService auditService;
+
+    @Transactional
+    public CheckInEntity readCheckInById(Long userId, Long checkInId, String reason) {
+        CheckInEntity checkIn = getCheckInById(checkInId);
+        auditService.logRead(userId, "CheckIn", String.valueOf(checkInId), reason);
+        return checkIn;
+    }
+
+    @Transactional
+    public List<CheckInEntity> readCheckInsByPatientNo(Long userId, Long patientNo, String reason) {
+        List<CheckInEntity> checkIns = getCheckInsByPatientNo(patientNo);
+        auditService.logRead(userId, "CheckIn", "patient:" + patientNo, reason);
+        return checkIns;
+    }
 
     public CheckInEntity getById(Long id) {
         return validateExists(checkInRepository, id, "접수를 찾을 수 없습니다. ID: " + id);
@@ -99,7 +116,7 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
 
     @Transactional
     public CheckInEntity completeCheckIn(Long checkInId) {
-        CheckInEntity checkIn = getCheckInById(checkInId);
+        CheckInEntity checkIn = getCheckInForStatusChange(checkInId);
         if (checkIn.getCheckInStatus() == CheckInStatus.COMPLETED) {
             throw new BusinessException("이미 완료된 접수입니다.");
         }
@@ -112,7 +129,7 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
 
     @Transactional
     public CheckInEntity cancelCheckIn(Long checkInId) {
-        CheckInEntity checkIn = getCheckInById(checkInId);
+        CheckInEntity checkIn = getCheckInForStatusChange(checkInId);
         if (checkIn.getCheckInStatus() == CheckInStatus.CANCELLED) {
             throw new BusinessException("이미 취소된 접수입니다.");
         }
@@ -121,6 +138,15 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
         }
         checkIn.cancel();
         return checkInRepository.save(checkIn);
+    }
+
+    private CheckInEntity getCheckInForStatusChange(Long checkInId) {
+        CheckInEntity checkIn = checkInRepository.findByCheckInIdForUpdate(checkInId)
+                .orElseThrow(() -> new NotFoundException("접수를 찾을 수 없습니다. ID: " + checkInId));
+        Hibernate.initialize(checkIn.getPatientEntity());
+        Hibernate.initialize(checkIn.getUserEntity());
+        Hibernate.initialize(checkIn.getDepartmentEntity());
+        return checkIn;
     }
 
     private CheckInEntity saveCheckIn(CheckInEntity checkIn) {

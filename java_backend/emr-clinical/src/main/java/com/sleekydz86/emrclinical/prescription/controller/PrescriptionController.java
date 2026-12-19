@@ -2,10 +2,12 @@ package com.sleekydz86.emrclinical.prescription.controller;
 
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
 import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.emrclinical.prescription.dto.*;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
+import com.sleekydz86.emrclinical.prescription.service.PrescriptionSafetyService;
 import com.sleekydz86.emrclinical.prescription.service.PrescriptionService;
 import com.sleekydz86.emrclinical.prescription.statistics.PrescriptionStatisticsResponse;
 import com.sleekydz86.emrclinical.prescription.statistics.PrescriptionStatisticsService;
@@ -36,6 +38,7 @@ public class PrescriptionController {
     private final PrescriptionService prescriptionService;
     private final PrescriptionStatisticsService prescriptionStatisticsService;
     private final ExcelExportService excelExportService;
+    private final PrescriptionSafetyService prescriptionSafetyService;
 
     @PostMapping("/register")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
@@ -43,40 +46,47 @@ public class PrescriptionController {
     public ResponseEntity<PrescriptionResponse> registerPrescription(
             @Valid @RequestBody PrescriptionCreateRequest request) {
         PrescriptionEntity prescription = prescriptionService.registerPrescription(request);
+        SafetyCheckResult safetyCheck = prescriptionSafetyService.checkItems(request.getPrescriptionItems());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(PrescriptionResponse.from(prescription));
+                .body(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
     }
 
     @GetMapping("/{prescriptionId}")
-    @AuthRole({"DOCTOR", "ADMIN"})
-    public ResponseEntity<PrescriptionDetailResponse> getPrescriptionDetail(@PathVariable Long prescriptionId) {
-        PrescriptionEntity prescription = prescriptionService.getPrescriptionById(prescriptionId);
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
+    public ResponseEntity<PrescriptionDetailResponse> getPrescriptionDetail(
+            @AuthUser Long userId,
+            @PathVariable Long prescriptionId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        PrescriptionEntity prescription = prescriptionService.readPrescriptionById(userId, prescriptionId, reason);
         return ResponseEntity.ok(PrescriptionDetailResponse.from(prescription));
     }
 
     @GetMapping
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getAllPrescriptions(
+            @AuthUser Long userId,
+            
             @PageableDefault(size = 20, sort = "prescriptionDate", direction = Sort.Direction.DESC) Pageable pageable,
             @RequestParam(required = false) Long patientNo,
             @RequestParam(required = false) Long doctorId,
             @RequestParam(required = false) PrescriptionStatus status,
             @RequestParam(required = false) PrescriptionType type,
             @RequestParam(required = false) LocalDate startDate,
-            @RequestParam(required = false) LocalDate endDate) {
+            @RequestParam(required = false) LocalDate endDate,
+            @RequestParam(value = "reason", required = false) String reason) {
 
         Page<PrescriptionEntity> prescriptions;
 
         if (patientNo != null) {
-            prescriptions = prescriptionService.getPrescriptionsByPatientNo(patientNo, pageable);
+            prescriptions = prescriptionService.readPrescriptionsByPatientNo(userId, patientNo, pageable, reason);
         } else if (doctorId != null) {
-            prescriptions = prescriptionService.getPrescriptionsByDoctor(doctorId, pageable);
+            prescriptions = prescriptionService.readPrescriptionsByDoctor(userId, doctorId, pageable, reason);
         } else if (status != null) {
-            prescriptions = prescriptionService.getPrescriptionsByStatus(status, pageable);
+            prescriptions = prescriptionService.readPrescriptionsByStatus(userId, status, pageable, reason);
         } else if (type != null) {
-            prescriptions = prescriptionService.getPrescriptionsByType(type, pageable);
+            prescriptions = prescriptionService.readPrescriptionsByType(userId, type, pageable, reason);
         } else {
-            prescriptions = prescriptionService.getAllPrescriptions(pageable);
+            prescriptions = prescriptionService.readAllPrescriptions(userId, pageable, reason);
         }
 
         Page<PrescriptionResponse> response = prescriptions.map(PrescriptionResponse::from);
@@ -85,58 +95,76 @@ public class PrescriptionController {
 
 
     @GetMapping("/treatment/{treatmentId}")
-    @AuthRole({"DOCTOR", "ADMIN"})
-    public ResponseEntity<PrescriptionResponse> getPrescriptionByTreatment(@PathVariable Long treatmentId) {
-        PrescriptionEntity prescription = prescriptionService.getPrescriptionByTreatmentId(treatmentId);
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
+    public ResponseEntity<PrescriptionResponse> getPrescriptionByTreatment(
+            @AuthUser Long userId,
+            @PathVariable Long treatmentId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        PrescriptionEntity prescription = prescriptionService.readPrescriptionByTreatmentId(userId, treatmentId, reason);
         return ResponseEntity.ok(PrescriptionResponse.from(prescription));
     }
 
     @GetMapping("/patient/{patientNo}")
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getPrescriptionsByPatient(
+            @AuthUser Long userId,
+            
             @PathVariable Long patientNo,
-            @PageableDefault(size = 20, sort = "prescriptionDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<PrescriptionEntity> prescriptions = prescriptionService.getPrescriptionsByPatientNo(patientNo, pageable);
+            @PageableDefault(size = 20, sort = "prescriptionDate", direction = Sort.Direction.DESC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<PrescriptionEntity> prescriptions = prescriptionService.readPrescriptionsByPatientNo(userId, patientNo, pageable, reason);
         Page<PrescriptionResponse> response = prescriptions.map(PrescriptionResponse::from);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/doctor/{doctorId}")
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getPrescriptionsByDoctor(
+            @AuthUser Long userId,
+            
             @PathVariable Long doctorId,
-            @PageableDefault(size = 20, sort = "prescriptionDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<PrescriptionEntity> prescriptions = prescriptionService.getPrescriptionsByDoctor(doctorId, pageable);
+            @PageableDefault(size = 20, sort = "prescriptionDate", direction = Sort.Direction.DESC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<PrescriptionEntity> prescriptions = prescriptionService.readPrescriptionsByDoctor(userId, doctorId, pageable, reason);
         Page<PrescriptionResponse> response = prescriptions.map(PrescriptionResponse::from);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/status/{status}")
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getPrescriptionsByStatus(
+            @AuthUser Long userId,
+            
             @PathVariable PrescriptionStatus status,
-            @PageableDefault(size = 20, sort = "prescriptionDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<PrescriptionEntity> prescriptions = prescriptionService.getPrescriptionsByStatus(status, pageable);
+            @PageableDefault(size = 20, sort = "prescriptionDate", direction = Sort.Direction.DESC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<PrescriptionEntity> prescriptions = prescriptionService.readPrescriptionsByStatus(userId, status, pageable, reason);
         Page<PrescriptionResponse> response = prescriptions.map(PrescriptionResponse::from);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/type/{type}")
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getPrescriptionsByType(
+            @AuthUser Long userId,
+            
             @PathVariable PrescriptionType type,
-            @PageableDefault(size = 20, sort = "prescriptionDate", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<PrescriptionEntity> prescriptions = prescriptionService.getPrescriptionsByType(type, pageable);
+            @PageableDefault(size = 20, sort = "prescriptionDate", direction = Sort.Direction.DESC) Pageable pageable,
+            @RequestParam(value = "reason", required = false) String reason) {
+        Page<PrescriptionEntity> prescriptions = prescriptionService.readPrescriptionsByType(userId, type, pageable, reason);
         Page<PrescriptionResponse> response = prescriptions.map(PrescriptionResponse::from);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/date-range")
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<List<PrescriptionResponse>> getPrescriptionsByDateRange(
+            @AuthUser Long userId,
+            
             @RequestParam LocalDate start,
-            @RequestParam LocalDate end) {
-        List<PrescriptionEntity> prescriptions = prescriptionService.getPrescriptionsByDateRange(start, end);
+            @RequestParam LocalDate end,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<PrescriptionEntity> prescriptions = prescriptionService.readPrescriptionsByDateRange(userId, start, end, reason);
         List<PrescriptionResponse> response = prescriptions.stream()
                 .map(PrescriptionResponse::from)
                 .collect(Collectors.toList());
@@ -144,9 +172,11 @@ public class PrescriptionController {
     }
 
     @GetMapping("/today")
-    @AuthRole({"DOCTOR", "ADMIN"})
-    public ResponseEntity<List<PrescriptionResponse>> getTodayPrescriptions() {
-        List<PrescriptionEntity> prescriptions = prescriptionService.getTodayPrescriptions();
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
+    public ResponseEntity<List<PrescriptionResponse>> getTodayPrescriptions(
+            @AuthUser Long userId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        List<PrescriptionEntity> prescriptions = prescriptionService.readTodayPrescriptions(userId, reason);
         List<PrescriptionResponse> response = prescriptions.stream()
                 .map(PrescriptionResponse::from)
                 .collect(Collectors.toList());
@@ -160,11 +190,12 @@ public class PrescriptionController {
             @PathVariable Long prescriptionId,
             @Valid @RequestBody PrescriptionUpdateRequest request) {
         PrescriptionEntity prescription = prescriptionService.updatePrescription(prescriptionId, request);
-        return ResponseEntity.ok(PrescriptionResponse.from(prescription));
+        SafetyCheckResult safetyCheck = prescriptionSafetyService.checkItems(request.getPrescriptionItems());
+        return ResponseEntity.ok(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
     }
 
     @PostMapping("/{prescriptionId}/dispense")
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"PHARMACIST", "ADMIN"})
     public ResponseEntity<Void> dispensePrescription(@PathVariable Long prescriptionId) {
         prescriptionService.dispensePrescription(prescriptionId);
         return ResponseEntity.ok().build();
@@ -181,7 +212,7 @@ public class PrescriptionController {
     }
 
     @GetMapping("/statistics/daily")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
+    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionStatisticsResponse> getDailyStatistics(
             @RequestParam LocalDate date) {
         PrescriptionStatisticsResponse statistics = prescriptionStatisticsService.getDailyStatistics(date);
@@ -189,7 +220,7 @@ public class PrescriptionController {
     }
 
     @GetMapping("/statistics/period")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
+    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionStatisticsResponse> getPeriodStatistics(
             @RequestParam LocalDate startDate,
             @RequestParam LocalDate endDate) {
@@ -198,7 +229,7 @@ public class PrescriptionController {
     }
 
     @GetMapping("/statistics/doctor/{doctorId}")
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionStatisticsResponse> getDoctorStatistics(
             @PathVariable Long doctorId,
             @RequestParam LocalDate startDate,
@@ -208,24 +239,18 @@ public class PrescriptionController {
     }
 
     @GetMapping("/export")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
+    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public void exportPrescriptionsToExcel(
+            @AuthUser Long userId,
+            @RequestParam(value = "reason", required = false) String reason,
             @RequestParam(required = false) Long patientNo,
             @RequestParam(required = false) Long doctorId,
             @RequestParam(required = false) LocalDate startDate,
             @RequestParam(required = false) LocalDate endDate,
             HttpServletResponse response) throws IOException {
 
-        List<PrescriptionEntity> prescriptions;
-        if (patientNo != null) {
-            prescriptions = prescriptionService.getPrescriptionsByPatientNo(patientNo, org.springframework.data.domain.Pageable.unpaged()).getContent();
-        } else if (doctorId != null) {
-            prescriptions = prescriptionService.getPrescriptionsByDoctor(doctorId, org.springframework.data.domain.Pageable.unpaged()).getContent();
-        } else if (startDate != null && endDate != null) {
-            prescriptions = prescriptionService.getPrescriptionsByDateRange(startDate, endDate);
-        } else {
-            prescriptions = prescriptionService.getAllPrescriptions(org.springframework.data.domain.Pageable.unpaged()).getContent();
-        }
+        List<PrescriptionEntity> prescriptions = prescriptionService.readPrescriptionsForExport(
+                userId, patientNo, doctorId, startDate, endDate, reason);
 
         List<String> headers = List.of("처방 ID", "환자 번호", "환자 이름", "처방 의사", "처방 일시", "처방 상태", "처방 유형", "메모");
         List<Map<String, Object>> data = prescriptions.stream().map(p -> {

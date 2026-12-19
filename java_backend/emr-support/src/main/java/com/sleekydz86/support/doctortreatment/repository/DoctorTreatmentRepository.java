@@ -2,6 +2,8 @@ package com.sleekydz86.support.doctortreatment.repository;
 
 import com.sleekydz86.domain.common.repository.BaseRepository;
 import com.sleekydz86.support.doctortreatment.entity.DoctorTreatmentEntity;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -14,7 +16,8 @@ public interface DoctorTreatmentRepository extends BaseRepository<DoctorTreatmen
 
     List<DoctorTreatmentEntity> findByUserEntity_Id(Long userId);
 
-    List<DoctorTreatmentEntity> findByPatientEntity_PatientNo(Long patientNo);
+    @Query("SELECT t FROM DoctorTreatment t WHERE t.patientEntity.patientNo.value = :patientNo")
+    List<DoctorTreatmentEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
 
     List<DoctorTreatmentEntity> findByUserEntity_IdAndDoctorTreatmentStartBetween(
             Long userId, LocalDateTime start, LocalDateTime end);

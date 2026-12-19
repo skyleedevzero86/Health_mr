@@ -7,5 +7,7 @@ import lombok.Getter;
 public class LogoutRequest {
     @NotBlank(message = "토큰은 필수항목입니다.")
     private String token;
+
+    private String refreshToken;
 }
 

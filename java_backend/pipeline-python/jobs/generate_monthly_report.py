@@ -1,8 +1,3 @@
-"""월간 진료 통계 리포트 자동 생성 스크립트.
-
-ClickHouse에서 월간 집계 데이터를 조회하여 Markdown 리포트를 생성합니다.
-생성된 리포트는 data/reports/ 디렉토리에 저장됩니다.
-"""
 from __future__ import annotations
 
 import argparse
@@ -55,7 +50,6 @@ ORDER BY treatment_count DESC
 
 
 def resolve_month(year_month: str | None) -> tuple[str, str, str]:
-    """year_month(YYYY-MM) -> (start_date, end_date, display_label)"""
     if year_month:
         year, month = map(int, year_month.split("-"))
     else:
@@ -130,7 +124,6 @@ def main() -> None:
     ch_client = create_clickhouse_client(settings)
     params = {"start_date": start_date, "end_date": end_date}
 
-    # 월간 합계
     totals_result = ch_client.query(MONTHLY_TOTALS_SQL, parameters=params)
     row = totals_result.first_row if totals_result.row_count > 0 else (0, 0, 0, 0)
     totals = {
@@ -140,14 +133,12 @@ def main() -> None:
         "working_days": row[3],
     }
 
-    # 진료과별 순위
     dept_result = ch_client.query(DEPARTMENT_RANKING_SQL, parameters=params)
     departments = [
         {"department_name": r[0], "patient_count": r[1], "treatment_count": r[2], "total_fee": r[3]}
         for r in dept_result.result_rows
     ]
 
-    # 일별 상세
     daily_result = ch_client.query(MONTHLY_SUMMARY_SQL, parameters=params)
     daily = [
         {

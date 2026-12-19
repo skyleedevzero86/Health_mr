@@ -1,6 +1,7 @@
 package com.sleekydz86.finance.qualification.controller;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.finance.qualification.service.QualificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -17,8 +18,11 @@ public class QualificationController {
 
     @GetMapping("/patient/{patientNo}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
-    public Mono<ResponseEntity<Map<String, Object>>> getAllQualifications(@PathVariable Long patientNo) {
-        return qualificationService.getAllQualifications(patientNo)
+    public Mono<ResponseEntity<Map<String, Object>>> getAllQualifications(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return qualificationService.readAllQualifications(userId, patientNo, reason)
                 .map(response -> ResponseEntity.ok(Map.of(
                         "message", "자격 정보 조회 성공",
                         "patientNo", patientNo,
@@ -31,8 +35,11 @@ public class QualificationController {
 
     @GetMapping("/patient/{patientNo}/health-insurance")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
-    public Mono<ResponseEntity<Map<String, Object>>> getHealthInsurance(@PathVariable Long patientNo) {
-        return qualificationService.getHealthInsuranceInfo(patientNo)
+    public Mono<ResponseEntity<Map<String, Object>>> getHealthInsurance(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return qualificationService.readHealthInsurance(userId, patientNo, reason)
                 .map(response -> ResponseEntity.ok(Map.of(
                         "message", "건강보험 자격 조회 성공",
                         "patientNo", patientNo,
@@ -45,8 +52,11 @@ public class QualificationController {
 
     @GetMapping("/patient/{patientNo}/medical-assistance")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
-    public Mono<ResponseEntity<Map<String, Object>>> getMedicalAssistance(@PathVariable Long patientNo) {
-        return qualificationService.getMedicalAssistanceInfo(patientNo)
+    public Mono<ResponseEntity<Map<String, Object>>> getMedicalAssistance(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return qualificationService.readMedicalAssistance(userId, patientNo, reason)
                 .map(response -> ResponseEntity.ok(Map.of(
                         "message", "의료급여 자격 조회 성공",
                         "patientNo", patientNo,
@@ -59,8 +69,11 @@ public class QualificationController {
 
     @GetMapping("/patient/{patientNo}/basic-livelihood")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
-    public Mono<ResponseEntity<Map<String, Object>>> getBasicLivelihood(@PathVariable Long patientNo) {
-        return qualificationService.getBasicLivelihoodInfo(patientNo)
+    public Mono<ResponseEntity<Map<String, Object>>> getBasicLivelihood(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return qualificationService.readBasicLivelihood(userId, patientNo, reason)
                 .map(response -> ResponseEntity.ok(Map.of(
                         "message", "기초생활수급자 자격 조회 성공",
                         "patientNo", patientNo,

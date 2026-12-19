@@ -3,7 +3,6 @@ package com.sleekydz86.domain.auth.controller;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.domain.auth.dto.*;
 import com.sleekydz86.domain.auth.service.AuthService;
-import com.sleekydz86.domain.user.entity.UserEntity;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -33,9 +32,9 @@ public class AuthController {
 
     @PostMapping("/logout")
     public ResponseEntity<Map<String, String>> logout(
-            @AuthUser UserEntity user,
+            @AuthUser Long userId,
             @Valid @RequestBody LogoutRequest request) {
-        authService.logout(request.getToken());
+        authService.logout(request.getToken(), request.getRefreshToken());
         return ResponseEntity.ok(Map.of("message", "로그아웃 성공"));
     }
 

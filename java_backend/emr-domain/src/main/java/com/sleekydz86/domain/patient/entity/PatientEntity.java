@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.patient.entity;
 
+import com.sleekydz86.core.security.encryption.PassportEncryptedConverter;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.domain.common.valueobject.Email;
 import com.sleekydz86.domain.common.valueobject.PatientNumber;
@@ -16,13 +17,18 @@ import java.time.LocalDate;
 
 @Entity(name = "Patient")
 @EntityListeners(PatientBlindIndexListener.class)
-@Table(indexes = {
+@Table(uniqueConstraints = {
+        @UniqueConstraint(name = PatientEntity.RRN_HMAC_UNIQUE, columnNames = "rrn_hmac")
+}, indexes = {
         @Index(name = "idx_patient_tel_hmac", columnList = "tel_hmac"),
         @Index(name = "idx_patient_email_hmac", columnList = "email_hmac")
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class PatientEntity extends BaseEntity {
+
+    public static final String RRN_HMAC_UNIQUE = "uk_patient_rrn_hmac";
+    public static final byte PASSPORT_ENC_VERSION = 1;
 
     @Id
     @Embedded
@@ -61,9 +67,13 @@ public class PatientEntity extends BaseEntity {
     @Column(name = "patient_foreign", nullable = false, length = 1)
     private Boolean isForeign;
 
-    @Column(name = "patient_passport", length = 50)
+    @Convert(converter = PassportEncryptedConverter.class)
+    @Column(name = "patient_passport", columnDefinition = "VARCHAR(500)")
     @Size(max = 50)
     private String patientPassport;
+
+    @Column(name = "passport_enc_version")
+    private Byte passportEncVersion;
 
     @Column(name = "rrn_hmac", length = 64)
     private String rrnHmac;
@@ -119,6 +129,11 @@ public class PatientEntity extends BaseEntity {
 
     public void updateLastVisit() {
         this.patientLastVisit = LocalDate.now();
+    }
+
+    public void applyPassportEncryptionVersion() {
+        boolean hasPassport = patientPassport != null && !patientPassport.isEmpty();
+        this.passportEncVersion = hasPassport ? Byte.valueOf(PASSPORT_ENC_VERSION) : null;
     }
 
     public void applyBlindIndexes(String rrnHmac, String telHmac, String emailHmac, String passportHmac) {

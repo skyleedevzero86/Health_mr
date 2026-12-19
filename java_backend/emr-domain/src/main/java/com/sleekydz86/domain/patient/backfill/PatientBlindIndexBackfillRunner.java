@@ -2,6 +2,8 @@ package com.sleekydz86.domain.patient.backfill;
 
 import com.sleekydz86.core.security.encryption.BlindIndexService;
 import com.sleekydz86.core.security.encryption.EncryptionService;
+import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
+import com.sleekydz86.core.security.keycheck.KeyIntegrityException;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -67,7 +69,7 @@ public class PatientBlindIndexBackfillRunner implements ApplicationRunner {
                 createUniqueIndex(tableName, "uk_patient_passport_hmac", "passport_hmac");
             }
         } catch (RuntimeException exception) {
-            log.warn("블라인드 인덱스 백필에 실패했습니다", exception);
+            log.warn("블라인드 인덱스 백필에 실패했습니다 {}", ConstraintViolationDiagnostics.from(exception).describe());
         }
     }
 
@@ -139,7 +141,8 @@ public class PatientBlindIndexBackfillRunner implements ApplicationRunner {
                         "alter table `" + tableName + "` drop index `" + indexName + "`")
                         .executeUpdate();
             } catch (RuntimeException exception) {
-                log.warn("기존 unique 인덱스 제거에 실패했습니다. index={}", indexName, exception);
+                log.warn("기존 unique 인덱스 제거에 실패했습니다. index={} {}", indexName,
+                        ConstraintViolationDiagnostics.from(exception).describe());
             }
         }
     }
@@ -155,7 +158,8 @@ public class PatientBlindIndexBackfillRunner implements ApplicationRunner {
                     .executeUpdate());
             return true;
         } catch (RuntimeException exception) {
-            log.warn("블라인드 인덱스 unique 적용에 실패했습니다. index={}", indexName, exception);
+            log.warn("블라인드 인덱스 unique 적용에 실패했습니다. index={} {}", indexName,
+                    ConstraintViolationDiagnostics.from(exception).describe());
             return false;
         }
     }
@@ -198,6 +202,8 @@ public class PatientBlindIndexBackfillRunner implements ApplicationRunner {
         }
         try {
             return encryptionService.decrypt(raw);
+        } catch (KeyIntegrityException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
             return raw;
         }

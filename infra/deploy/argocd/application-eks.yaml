@@ -1,0 +1,38 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: health-mr-prod
+  namespace: argocd
+spec:
+  project: health-mr
+  source:
+    repoURL: https://github.com/skyleedevzero86/Health_mr.git
+    targetRevision: main
+    path: infra/deploy/k8s/overlays/eks
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: health-mr
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+  ignoreDifferences:
+    - group: ""
+      kind: Secret
+      name: emr-clinical-config
+      jsonPointers:
+        - /data
+    - group: ""
+      kind: Secret
+      name: emr-finance-config
+      jsonPointers:
+        - /data
+    - group: ""
+      kind: Secret
+      name: emr-support-config
+      jsonPointers:
+        - /data
+    - group: ""
+      kind: Secret
+      name: emr-fhir-config
+      jsonPointers:
+        - /data

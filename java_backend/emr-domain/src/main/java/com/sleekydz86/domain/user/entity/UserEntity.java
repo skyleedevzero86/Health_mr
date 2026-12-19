@@ -35,7 +35,7 @@ public class UserEntity extends BaseEntity {
     @Column(name = "id")
     private Long id;
 
-    @Column(length = 10, nullable = false)
+    @Column(length = 20, nullable = false)
     @Enumerated(EnumType.STRING)
     @NotNull
     private RoleType role;

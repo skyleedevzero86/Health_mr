@@ -42,35 +42,46 @@ public class DrugAdministrativeActionService {
         String cacheKey = cachePrefix + itemSeq;
         
         if (cacheEnabled) {
-            AdministrativeActionResponse cached = (AdministrativeActionResponse) redisTemplate.opsForValue().get(cacheKey);
-            if (cached != null) {
-                log.debug("행정처분 정보 캐시 히트: itemSeq={}", itemSeq);
-                return cached;
+            try {
+                AdministrativeActionResponse cached = (AdministrativeActionResponse) redisTemplate.opsForValue().get(cacheKey);
+                if (cached != null) {
+                    log.debug("행정처분 정보 캐시 히트: itemSeq={}", itemSeq);
+                    return cached;
+                }
+            } catch (RuntimeException e) {
+                log.warn("행정처분 캐시 조회 실패로 원본 API를 조회합니다. itemSeq={} reason={}",
+                        itemSeq, e.getClass().getSimpleName());
             }
         }
-        
+
+        AdministrativeActionResponse response = null;
         try {
             AdministrativeActionApiResponse apiResponse = apiClient.getActionsByItemSeq(itemSeq).block();
-            
+
             if (apiResponse != null && apiResponse.getResponse() != null && apiResponse.getResponse().isSuccess()) {
-                AdministrativeActionResponse response = apiResponse.getResponse();
-                
-                if (cacheEnabled && response != null) {
-                    redisTemplate.opsForValue().set(cacheKey, response, cacheTtl, TimeUnit.SECONDS);
-                }
-                
-                return response;
+                response = apiResponse.getResponse();
             }
         } catch (Exception e) {
             log.error("행정처분 정보 조회 실패: itemSeq={}, error={}", itemSeq, e.getMessage(), e);
         }
-        
-        return null;
+
+        if (cacheEnabled && response != null) {
+            try {
+                redisTemplate.opsForValue().set(cacheKey, response, cacheTtl, TimeUnit.SECONDS);
+            } catch (RuntimeException e) {
+                log.warn("행정처분 캐시 저장 실패. itemSeq={} reason={}", itemSeq, e.getClass().getSimpleName());
+            }
+        }
+
+        return response;
     }
-    
+
     public boolean hasActiveAction(String itemSeq) {
-        AdministrativeActionResponse response = checkAdministrativeAction(itemSeq);
-        if (response == null || response.getItems().isEmpty()) {
+        return hasActiveAction(checkAdministrativeAction(itemSeq));
+    }
+
+    public boolean hasActiveAction(AdministrativeActionResponse response) {
+        if (response == null || response.getItems() == null || response.getItems().isEmpty()) {
             return false;
         }
         

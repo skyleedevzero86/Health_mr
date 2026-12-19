@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -48,8 +49,9 @@ public class AIAgentController {
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<PatientHistoryAnalysisResponse> analyzePatientHistory(
             @AuthUser Long userId,
-            @PathVariable Long patientNo) {
-        return ResponseEntity.ok(aiAnalysisService.analyzePatientHistory(userId, patientNo));
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return ResponseEntity.ok(aiAnalysisService.readPatientHistoryAnalysis(userId, patientNo, reason));
     }
 
     @GetMapping("/analysis/anomalies")

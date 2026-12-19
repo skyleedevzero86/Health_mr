@@ -14,6 +14,7 @@ import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleUpdateR
 import com.sleekydz86.support.examination.journal.repository.ExaminationScheduleRepository;
 import com.sleekydz86.support.examination.repository.ExaminationRepository;
 import org.springframework.transaction.annotation.Transactional;
+import com.sleekydz86.core.audit.service.AuditService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.time.LocalDate;
@@ -29,6 +30,7 @@ public class ExaminationScheduleService {
     private final PatientRepository patientRepository;
     private final TreatmentRepository treatmentRepository;
     private final UserRepository userRepository;
+    private final AuditService auditService;
 
     @Transactional
     public ExaminationScheduleResponse registerSchedule(ExaminationScheduleRegisterRequest request) {
@@ -55,6 +57,34 @@ public class ExaminationScheduleService {
 
         ExaminationScheduleEntity saved = scheduleRepository.save(schedule);
         return toResponse(saved);
+    }
+
+    @Transactional
+    public ExaminationScheduleResponse readSchedule(Long userId, Long scheduleId, String reason) {
+        ExaminationScheduleResponse response = getSchedule(scheduleId);
+        auditService.logRead(userId, "ExaminationSchedule", String.valueOf(scheduleId), reason);
+        return response;
+    }
+
+    @Transactional
+    public List<ExaminationScheduleResponse> readSchedulesByPatient(Long userId, Long patientNo, String reason) {
+        List<ExaminationScheduleResponse> responses = getSchedulesByPatient(patientNo);
+        auditService.logRead(userId, "ExaminationSchedule", "patient:" + patientNo, reason);
+        return responses;
+    }
+
+    @Transactional
+    public List<ExaminationScheduleResponse> readSchedulesByExamination(Long userId, Long examinationId, String reason) {
+        List<ExaminationScheduleResponse> responses = getSchedulesByExamination(examinationId);
+        auditService.logRead(userId, "ExaminationSchedule", "examination:" + examinationId, reason);
+        return responses;
+    }
+
+    @Transactional
+    public List<ExaminationScheduleResponse> readSchedulesByDate(Long userId, LocalDate date, String reason) {
+        List<ExaminationScheduleResponse> responses = getSchedulesByDate(date);
+        auditService.logRead(userId, "ExaminationSchedule", "date:" + date, reason);
+        return responses;
     }
 
     @Transactional(readOnly = true)

@@ -2,26 +2,17 @@ package com.sleekydz86.core.security.encryption;
 
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationContext;
-import org.springframework.stereotype.Component;
+import com.sleekydz86.core.security.keycheck.KeyIntegrityException;
+
+import java.util.Objects;
 
 @Converter
-@Component
 public class EncryptedStringConverter implements AttributeConverter<String, String> {
 
-    private static ApplicationContext applicationContext;
+    private final EncryptionService encryptionService;
 
-    @Autowired
-    public void setApplicationContext(ApplicationContext applicationContext) {
-        EncryptedStringConverter.applicationContext = applicationContext;
-    }
-
-    private EncryptionService getEncryptionService() {
-        if (applicationContext == null) {
-            throw new IllegalStateException("ApplicationContext가 초기화되지 않았습니다.");
-        }
-        return applicationContext.getBean(EncryptionService.class);
+    public EncryptedStringConverter(EncryptionService encryptionService) {
+        this.encryptionService = Objects.requireNonNull(encryptionService, "encryptionService");
     }
 
     @Override
@@ -30,7 +21,7 @@ public class EncryptedStringConverter implements AttributeConverter<String, Stri
             return attribute;
         }
         try {
-            return getEncryptionService().encrypt(attribute);
+            return encryptionService.encrypt(attribute);
         } catch (Exception e) {
             throw new RuntimeException("암호화 실패", e);
         }
@@ -42,10 +33,11 @@ public class EncryptedStringConverter implements AttributeConverter<String, Stri
             return dbData;
         }
         try {
-            return getEncryptionService().decrypt(dbData);
+            return encryptionService.decrypt(dbData);
+        } catch (KeyIntegrityException e) {
+            throw e;
         } catch (Exception e) {
             return dbData;
         }
     }
 }
-

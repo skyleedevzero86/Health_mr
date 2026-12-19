@@ -1,0 +1,72 @@
+package com.sleekydz86.care.document.controller;
+
+import com.sleekydz86.care.document.service.DocumentContent;
+import com.sleekydz86.care.document.service.DocumentService;
+import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Locale;
+
+@RestController
+@RequestMapping("/api/documents")
+@RequiredArgsConstructor
+public class DocumentController {
+
+    private final DocumentService documentService;
+
+    @PostMapping
+    @AuthRole({"MEDICAL_RECORDS", "STAFF"})
+    public ResponseEntity<DocumentUploadResponse> upload(
+            @AuthUser Long userId,
+            @RequestParam("patientNo") Long patientNo,
+            @RequestParam(value = "encounterId", required = false) Long encounterId,
+            @RequestParam("documentType") String documentType,
+            @RequestHeader(HttpHeaders.CONTENT_TYPE) String contentType,
+            @RequestBody byte[] content) {
+        var version = documentService.upload(patientNo, encounterId, documentType, baseType(contentType), content, userId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(DocumentUploadResponse.from(version));
+    }
+
+    @PostMapping("/{documentId}/versions")
+    @AuthRole({"MEDICAL_RECORDS", "STAFF"})
+    public ResponseEntity<DocumentUploadResponse> uploadNewVersion(
+            @AuthUser Long userId,
+            @PathVariable("documentId") Long documentId,
+            @RequestHeader(HttpHeaders.CONTENT_TYPE) String contentType,
+            @RequestBody byte[] content) {
+        var version = documentService.uploadNewVersion(documentId, baseType(contentType), content, userId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(DocumentUploadResponse.from(version));
+    }
+
+    @GetMapping("/{documentId}")
+    @AuthRole({"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
+    public ResponseEntity<byte[]> read(
+            @AuthUser Long userId,
+            @PathVariable("documentId") Long documentId,
+            @RequestParam(value = "version", required = false) Integer version,
+            @RequestParam(value = "reason", required = false) String reason) {
+        DocumentContent document = documentService.read(userId, documentId, version, reason);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(document.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"document-" + documentId + "-v" + document.versionNo() + "\"")
+                .header("X-Content-Type-Options", "nosniff")
+                .body(document.content());
+    }
+
+    private static String baseType(String contentType) {
+        return contentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
+    }
+}

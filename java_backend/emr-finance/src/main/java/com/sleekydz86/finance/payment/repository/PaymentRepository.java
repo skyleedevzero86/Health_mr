@@ -6,6 +6,7 @@ import com.sleekydz86.finance.type.PaymentMethod;
 import com.sleekydz86.finance.type.PaymentStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -24,6 +25,10 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
     @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity WHERE p.paymentId = :paymentId")
     Optional<PaymentEntity> findDetailById(@Param("paymentId") Long paymentId);
 
+    @Query("SELECT p FROM Payment p WHERE p.paymentId = :paymentId")
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    Optional<PaymentEntity> findByIdForUpdate(@Param("paymentId") Long paymentId);
+
     @Query("SELECT p FROM Payment p WHERE p.patientEntity.patientNo.value = :patientNo")
     List<PaymentEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
 
@@ -33,8 +38,12 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
 
     List<PaymentEntity> findByPaymentDateBetween(LocalDateTime start, LocalDateTime end);
 
-    @Query("SELECT p FROM Payment p WHERE CAST(p.paymentDate AS localdate) = :date")
-    List<PaymentEntity> findByPaymentDate(@Param("date") LocalDate date);
+    @Query("SELECT p FROM Payment p WHERE p.paymentDate >= :start AND p.paymentDate < :end")
+    List<PaymentEntity> findByPaymentDateRange(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    default List<PaymentEntity> findByPaymentDate(LocalDate date) {
+        return findByPaymentDateRange(date.atStartOfDay(), date.plusDays(1).atStartOfDay());
+    }
 
     Optional<PaymentEntity> findByTreatmentEntity_TreatmentIdAndPaymentStatus(Long treatmentId, PaymentStatus status);
 
@@ -49,8 +58,9 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
 
     List<PaymentEntity> findAllByOrderByPaymentDateDesc();
 
-    @Query("SELECT p FROM Payment p WHERE CAST(p.paymentDate AS localdate) = CURRENT_DATE")
-    List<PaymentEntity> findTodayPayments();
+    default List<PaymentEntity> findTodayPayments() {
+        return findByPaymentDate(LocalDate.now());
+    }
 
     @Query("SELECT COUNT(p), SUM(p.paymentTotalAmount.value), SUM(p.paymentCurrentMoney.value) " +
             "FROM Payment p WHERE p.paymentDate BETWEEN :start AND :end")
@@ -82,5 +92,14 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
             @Param("cardCompany") String cardCompany,
             @Param("paidAt") LocalDateTime paidAt,
             @Param("openStatuses") List<PaymentStatus> openStatuses);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Payment p set p.paymentStatus = :cancelledStatus, p.cancelReason = :reason "
+            + "where p.paymentId = :paymentId and p.paymentStatus = :unpaidStatus")
+    int markCancelledIfUnpaid(
+            @Param("paymentId") Long paymentId,
+            @Param("cancelledStatus") PaymentStatus cancelledStatus,
+            @Param("reason") String reason,
+            @Param("unpaidStatus") PaymentStatus unpaidStatus);
 }
 

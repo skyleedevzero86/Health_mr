@@ -11,6 +11,8 @@ public @interface Sensitive {
 
     MaskingType type() default MaskingType.DEFAULT;
 
+    String[] plainRoles() default {};
+
     enum MaskingType {
         RRN,
         PHONE,

@@ -1,5 +1,6 @@
 package com.sleekydz86.support.equipment.journal.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalRegisterRequest;
 import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalResponse;
 import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalUpdateRequest;
@@ -20,6 +21,7 @@ public class EquipmentJournalController {
     private final EquipmentJournalService journalService;
 
     @PostMapping("/register")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerJournal(@RequestBody EquipmentJournalRegisterRequest request) {
         try {
             EquipmentJournalResponse response = journalService.registerJournal(request);
@@ -41,6 +43,7 @@ public class EquipmentJournalController {
     }
 
     @GetMapping("/{journalId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournal(@PathVariable Long journalId) {
         try {
             EquipmentJournalResponse response = journalService.getJournal(journalId);
@@ -57,6 +60,7 @@ public class EquipmentJournalController {
     }
 
     @GetMapping("/equipment/{equipmentId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournalsByEquipment(@PathVariable Long equipmentId) {
         try {
             List<EquipmentJournalResponse> responses = journalService.getJournalsByEquipment(equipmentId);
@@ -73,6 +77,7 @@ public class EquipmentJournalController {
     }
 
     @GetMapping("/user/{userId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournalsByUser(@PathVariable Long userId) {
         try {
             List<EquipmentJournalResponse> responses = journalService.getJournalsByUser(userId);
@@ -89,6 +94,7 @@ public class EquipmentJournalController {
     }
 
     @GetMapping("/date/{date}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournalsByDate(@PathVariable LocalDate date) {
         try {
             List<EquipmentJournalResponse> responses = journalService.getJournalsByDate(date);
@@ -105,6 +111,7 @@ public class EquipmentJournalController {
     }
 
     @GetMapping("/equipment/{equipmentId}/period")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournalsByEquipmentAndPeriod(
             @PathVariable Long equipmentId,
             @RequestParam LocalDate start,
@@ -124,6 +131,7 @@ public class EquipmentJournalController {
     }
 
     @PutMapping("/{journalId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateJournal(
             @PathVariable Long journalId,
             @RequestBody EquipmentJournalUpdateRequest request) {
@@ -142,6 +150,7 @@ public class EquipmentJournalController {
     }
 
     @DeleteMapping("/{journalId}")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> deleteJournal(@PathVariable Long journalId) {
         try {
             EquipmentJournalResponse response = journalService.deleteJournal(journalId);

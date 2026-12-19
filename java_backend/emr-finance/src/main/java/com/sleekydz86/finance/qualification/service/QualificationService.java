@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.qualification.service;
 
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.domain.patient.service.PatientService;
 import com.sleekydz86.finance.qualification.dto.AllQualificationsResponse;
@@ -14,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import java.util.concurrent.TimeUnit;
 import java.util.Map;
 
@@ -24,6 +26,7 @@ public class QualificationService {
     private final WebClient.Builder webClientBuilder;
     private final PatientService patientService;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final AuditService auditService;
     private static final String CACHE_PREFIX_QUALIFICATION = "qualification:patient:";
     private static final long CACHE_TTL_DAYS = 1;
     private WebClient webClient;
@@ -32,11 +35,37 @@ public class QualificationService {
             WebClient.Builder webClientBuilder,
             PatientService patientService,
             RedisTemplate<String, Object> redisTemplate,
+            AuditService auditService,
             @Value("${qualification.mock-api-url}") String mockApiUrl) {
         this.webClientBuilder = webClientBuilder;
         this.patientService = patientService;
         this.redisTemplate = redisTemplate;
+        this.auditService = auditService;
         this.webClient = webClientBuilder.baseUrl(mockApiUrl).build();
+    }
+
+    public Mono<AllQualificationsResponse> readAllQualifications(Long userId, Long patientNo, String reason) {
+        return getAllQualifications(patientNo)
+                .publishOn(Schedulers.boundedElastic())
+                .doOnNext(response -> auditService.logRead(userId, "Qualification", "patient:" + patientNo, reason));
+    }
+
+    public Mono<HealthInsuranceResponse> readHealthInsurance(Long userId, Long patientNo, String reason) {
+        return getHealthInsuranceInfo(patientNo)
+                .publishOn(Schedulers.boundedElastic())
+                .doOnNext(response -> auditService.logRead(userId, "Qualification", "patient:" + patientNo + ":health-insurance", reason));
+    }
+
+    public Mono<MedicalAssistanceResponse> readMedicalAssistance(Long userId, Long patientNo, String reason) {
+        return getMedicalAssistanceInfo(patientNo)
+                .publishOn(Schedulers.boundedElastic())
+                .doOnNext(response -> auditService.logRead(userId, "Qualification", "patient:" + patientNo + ":medical-assistance", reason));
+    }
+
+    public Mono<BasicLivelihoodResponse> readBasicLivelihood(Long userId, Long patientNo, String reason) {
+        return getBasicLivelihoodInfo(patientNo)
+                .publishOn(Schedulers.boundedElastic())
+                .doOnNext(response -> auditService.logRead(userId, "Qualification", "patient:" + patientNo + ":basic-livelihood", reason));
     }
 
     public Mono<HealthInsuranceResponse> getHealthInsuranceInfo(Long patientNo) {

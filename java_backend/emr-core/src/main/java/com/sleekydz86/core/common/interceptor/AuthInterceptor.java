@@ -15,6 +15,9 @@ import java.util.Arrays;
 @Slf4j
 public class AuthInterceptor implements HandlerInterceptor {
 
+    // 관리자는 @AuthRole 목록과 관계없이 모든 API를 쓸 수 있다.
+    private static final String ADMIN_ROLE = "ADMIN";
+
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws Exception {
@@ -46,7 +49,7 @@ public class AuthInterceptor implements HandlerInterceptor {
 
         boolean hasAccess = authentication.getAuthorities().stream()
                 .map(authority -> authority.getAuthority().replace("ROLE_", ""))
-                .anyMatch(role -> Arrays.asList(allowedRoles).contains(role));
+                .anyMatch(role -> ADMIN_ROLE.equals(role) || Arrays.asList(allowedRoles).contains(role));
 
         if (!hasAccess) {
             log.warn("접근 거부: {} (요청 URI: {})", authentication.getAuthorities(), request.getRequestURI());

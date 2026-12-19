@@ -1,6 +1,8 @@
 package com.sleekydz86.domain.user.controller;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.domain.user.dto.*;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.service.UserService;
@@ -12,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -33,6 +36,7 @@ public class UserController {
     }
 
     @GetMapping("/{userId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<UserDetailResponse> getUserById(@PathVariable Long userId) {
         UserEntity user = userService.getUserById(userId);
         return ResponseEntity.ok(UserDetailResponse.from(user));
@@ -47,8 +51,11 @@ public class UserController {
 
     @PutMapping("/{userId}")
     public ResponseEntity<UserResponse> updateUser(
+            @AuthUser Long actorId,
+            Authentication authentication,
             @PathVariable Long userId,
             @Valid @RequestBody UserUpdateRequest request) {
+        requireSelfOrAdmin(actorId, userId, authentication);
         UserEntity user = userService.updateUser(userId, request);
         return ResponseEntity.ok(UserResponse.from(user));
     }
@@ -62,8 +69,12 @@ public class UserController {
 
     @PostMapping("/{userId}/password")
     public ResponseEntity<Void> changePassword(
+            @AuthUser Long actorId,
             @PathVariable Long userId,
             @Valid @RequestBody PasswordChangeRequest request) {
+        if (!userId.equals(actorId)) {
+            throw new ForbiddenException("본인 비밀번호만 바꿀 수 있습니다.");
+        }
         userService.changePassword(userId, request.getOldPassword(), request.getNewPassword());
         return ResponseEntity.ok().build();
     }
@@ -114,6 +125,7 @@ public class UserController {
     }
 
     @GetMapping("/department/{departmentId}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<List<UserResponse>> getUsersByDepartment(@PathVariable Long departmentId) {
         List<UserEntity> users = userService.getUsersByDepartment(departmentId);
         List<UserResponse> response = users.stream()
@@ -123,6 +135,7 @@ public class UserController {
     }
 
     @GetMapping("/role/{role}")
+    @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<List<UserResponse>> getUsersByRole(@PathVariable RoleType role) {
         List<UserEntity> users = userService.getUsersByRole(role);
         List<UserResponse> response = users.stream()
@@ -147,5 +160,12 @@ public class UserController {
         userService.approveUserWithInstitutions(request);
         return ResponseEntity.ok().build();
     }
-}
 
+    private void requireSelfOrAdmin(Long actorId, Long userId, Authentication authentication) {
+        boolean admin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ADMIN".equals(authority.getAuthority().replace("ROLE_", "")));
+        if (!admin && !userId.equals(actorId)) {
+            throw new ForbiddenException("본인 정보만 수정할 수 있습니다.");
+        }
+    }
+}

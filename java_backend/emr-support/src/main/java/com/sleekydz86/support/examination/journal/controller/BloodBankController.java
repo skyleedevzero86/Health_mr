@@ -1,5 +1,8 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
+import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.support.examination.journal.dto.BloodBankRegisterRequest;
 import com.sleekydz86.support.examination.journal.dto.BloodBankResponse;
 import com.sleekydz86.support.examination.journal.dto.BloodBankUpdateRequest;
@@ -19,6 +22,7 @@ public class BloodBankController {
     private final BloodBankService bloodBankService;
 
     @PostMapping("/register")
+    @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> registerBloodBank(@RequestBody BloodBankRegisterRequest request) {
         try {
             BloodBankResponse response = bloodBankService.registerBloodBank(request);
@@ -40,9 +44,13 @@ public class BloodBankController {
     }
 
     @GetMapping("/{bloodBankId}")
-    public ResponseEntity<Map<String, Object>> getBloodBank(@PathVariable Long bloodBankId) {
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
+    public ResponseEntity<Map<String, Object>> getBloodBank(
+            @AuthUser Long userId,
+            @PathVariable Long bloodBankId,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            BloodBankResponse response = bloodBankService.getBloodBank(bloodBankId);
+            BloodBankResponse response = bloodBankService.readBloodBank(userId, bloodBankId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "혈액은행 정보 조회 성공",
                     "data", response
@@ -56,13 +64,19 @@ public class BloodBankController {
     }
 
     @GetMapping("/patient/{patientNo}")
-    public ResponseEntity<Map<String, Object>> getBloodBanksByPatient(@PathVariable Long patientNo) {
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
+    public ResponseEntity<Map<String, Object>> getBloodBanksByPatient(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<BloodBankResponse> responses = bloodBankService.getBloodBanksByPatient(patientNo);
+            List<BloodBankResponse> responses = bloodBankService.readBloodBanksByPatient(userId, patientNo, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "환자별 혈액은행 정보 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "환자별 혈액은행 정보 조회 중 오류가 발생했습니다.",
@@ -72,13 +86,19 @@ public class BloodBankController {
     }
 
     @GetMapping("/blood-type/{bloodType}")
-    public ResponseEntity<Map<String, Object>> getBloodBanksByBloodType(@PathVariable String bloodType) {
+    @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
+    public ResponseEntity<Map<String, Object>> getBloodBanksByBloodType(
+            @AuthUser Long userId,
+            @PathVariable String bloodType,
+            @RequestParam(value = "reason", required = false) String reason) {
         try {
-            List<BloodBankResponse> responses = bloodBankService.getBloodBanksByBloodType(bloodType);
+            List<BloodBankResponse> responses = bloodBankService.readBloodBanksByBloodType(userId, bloodType, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "혈액형별 혈액은행 정보 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "혈액형별 혈액은행 정보 조회 중 오류가 발생했습니다.",
@@ -88,6 +108,7 @@ public class BloodBankController {
     }
 
     @PutMapping("/{bloodBankId}")
+    @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updateBloodBank(
             @PathVariable Long bloodBankId,
             @RequestBody BloodBankUpdateRequest request) {
@@ -106,6 +127,7 @@ public class BloodBankController {
     }
 
     @DeleteMapping("/{bloodBankId}")
+    @AuthRole({ "ADMIN" })
     public ResponseEntity<Map<String, Object>> deleteBloodBank(@PathVariable Long bloodBankId) {
         try {
             BloodBankResponse response = bloodBankService.deleteBloodBank(bloodBankId);
