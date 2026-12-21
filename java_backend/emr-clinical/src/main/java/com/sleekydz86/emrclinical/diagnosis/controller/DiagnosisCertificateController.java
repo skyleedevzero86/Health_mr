@@ -25,11 +25,12 @@ public class DiagnosisCertificateController {
     private final DiagnosisCertificateService certificateService;
 
     @PostMapping
-    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuthRole({"DOCTOR"})
     @AuditLog(action = AuditLog.ActionType.CREATE)
     public ResponseEntity<DiagnosisCertificateResponse> issueCertificate(
+            @AuthUser Long userId,
             @Valid @RequestBody DiagnosisCertificateCreateRequest request) {
-        DiagnosisCertificateEntity certificate = certificateService.issue(request);
+        DiagnosisCertificateEntity certificate = certificateService.issue(userId, request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(DiagnosisCertificateResponse.from(certificate));
     }

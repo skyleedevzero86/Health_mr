@@ -19,6 +19,30 @@ public interface PrescriptionRepository extends BaseRepository<PrescriptionEntit
 
     Optional<PrescriptionEntity> findByTreatmentEntity_TreatmentId(Long treatmentId);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Prescription p WHERE p.prescriptionId = :prescriptionId AND p.inttCd = :inttCd")
+    Optional<PrescriptionEntity> findByIdAndInttCdForUpdate(@Param("prescriptionId") Long prescriptionId,
+            @Param("inttCd") String inttCd);
+
+    @Query("SELECT p FROM Prescription p WHERE p.patientEntity.patientNo.value = :patientNo AND p.inttCd = :inttCd")
+    Page<PrescriptionEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd, Pageable pageable);
+
+    @Query("SELECT p FROM Prescription p WHERE p.prescriptionDoc.id = :doctorId AND p.inttCd = :inttCd")
+    Page<PrescriptionEntity> findByDoctorIdAndInttCd(@Param("doctorId") Long doctorId, @Param("inttCd") String inttCd, Pageable pageable);
+
+    Page<PrescriptionEntity> findByPrescriptionStatusAndInttCd(PrescriptionStatus status, String inttCd, Pageable pageable);
+
+    Page<PrescriptionEntity> findByPrescriptionTypeAndInttCd(PrescriptionType type, String inttCd, Pageable pageable);
+
+    Page<PrescriptionEntity> findByInttCd(String inttCd, Pageable pageable);
+
+    @Query("SELECT p FROM Prescription p WHERE p.prescriptionDate >= :start AND p.prescriptionDate <= :end AND p.inttCd = :inttCd")
+    List<PrescriptionEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
+            @Param("inttCd") String inttCd);
+
+    @Query("SELECT p FROM Prescription p WHERE p.treatmentEntity.treatmentId = :treatmentId AND p.inttCd = :inttCd")
+    Optional<PrescriptionEntity> findByTreatmentIdAndInttCd(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);
+
     @Query("SELECT p FROM Prescription p WHERE p.patientEntity.patientNo.value = :patientNo")
     List<PrescriptionEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
 

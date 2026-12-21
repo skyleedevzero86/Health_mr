@@ -49,6 +49,16 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
     @Query("SELECT u FROM User u WHERE u.name LIKE %:name%")
     List<UserEntity> findByNameContaining(@Param("name") String name);
 
+    @Query("SELECT u FROM User u JOIN FETCH u.department d WHERE u.accountStatus = com.sleekydz86.domain.user.type.AccountStatus.ACTIVE "
+            + "AND EXISTS (SELECT 1 FROM UserInstitution ui WHERE ui.user = u AND ui.institution.institutionCode = :institutionCode) "
+            + "ORDER BY d.name, u.name")
+    List<UserEntity> findActiveWithDepartmentByInstitution(@Param("institutionCode") String institutionCode);
+
+    @Query("SELECT u FROM User u LEFT JOIN FETCH u.department WHERE u.accountStatus = com.sleekydz86.domain.user.type.AccountStatus.ACTIVE "
+            + "AND EXISTS (SELECT 1 FROM UserInstitution ui WHERE ui.user = u AND ui.institution.institutionCode = :institutionCode) "
+            + "ORDER BY u.name")
+    List<UserEntity> findActiveByInstitution(@Param("institutionCode") String institutionCode);
+
     @Query("SELECT COUNT(u) FROM User u WHERE u.department.id = :departmentId")
     Long countByDepartmentId(@Param("departmentId") Long departmentId);
 }

@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.statistics;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import com.sleekydz86.emrclinical.types.TreatmentType;
@@ -20,27 +21,35 @@ public class TreatmentStatisticsService {
     private final com.sleekydz86.emrclinical.treatment.inpatient.statistics.service.InpatientStatisticsService inpatientStatisticsService;
     private final com.sleekydz86.emrclinical.treatment.statistics.department.service.TreatmentDepartmentStatisticsService departmentStatisticsService;
 
+    private java.util.List<com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity> scopedPeriod(LocalDateTime start, LocalDateTime end) {
+        return treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
+    }
+
+    private java.util.List<com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity> scopedDoctor(Long doctorId) {
+        return treatmentRepository.findListByDoctorIdAndInttCd(doctorId, TenantContext.requireTenantId());
+    }
+
     public TreatmentStatisticsResponse getDailyStatistics(LocalDate date) {
         LocalDateTime start = date.atStartOfDay();
         LocalDateTime end = date.atTime(23, 59, 59);
 
-        Long totalCount = treatmentRepository.countByDateRange(start, end);
-        Long completedCount = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+        Long totalCount = (long) scopedPeriod(start, end).size();
+        Long completedCount = scopedPeriod(start, end).stream()
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.COMPLETED)
                 .count();
-        Long pendingCount = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+        Long pendingCount = scopedPeriod(start, end).stream()
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.PENDING)
                 .count();
-        Long inProgressCount = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+        Long inProgressCount = scopedPeriod(start, end).stream()
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.IN_PROGRESS)
                 .count();
-        Long cancelledCount = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+        Long cancelledCount = scopedPeriod(start, end).stream()
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.CANCELLED)
                 .count();
 
         Map<TreatmentType, Long> typeCount = new HashMap<>();
         for (TreatmentType type : TreatmentType.values()) {
-            long count = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+            long count = scopedPeriod(start, end).stream()
                     .filter(t -> t.getTreatmentType() == type)
                     .count();
             typeCount.put(type, count);
@@ -61,23 +70,23 @@ public class TreatmentStatisticsService {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(23, 59, 59);
 
-        Long totalCount = treatmentRepository.countByDateRange(start, end);
-        Long completedCount = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+        Long totalCount = (long) scopedPeriod(start, end).size();
+        Long completedCount = scopedPeriod(start, end).stream()
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.COMPLETED)
                 .count();
-        Long pendingCount = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+        Long pendingCount = scopedPeriod(start, end).stream()
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.PENDING)
                 .count();
-        Long inProgressCount = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+        Long inProgressCount = scopedPeriod(start, end).stream()
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.IN_PROGRESS)
                 .count();
-        Long cancelledCount = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+        Long cancelledCount = scopedPeriod(start, end).stream()
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.CANCELLED)
                 .count();
 
         Map<TreatmentType, Long> typeCount = new HashMap<>();
         for (TreatmentType type : TreatmentType.values()) {
-            long count = treatmentRepository.findByTreatmentDateBetween(start, end).stream()
+            long count = scopedPeriod(start, end).stream()
                     .filter(t -> t.getTreatmentType() == type)
                     .count();
             typeCount.put(type, count);
@@ -99,27 +108,27 @@ public class TreatmentStatisticsService {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(23, 59, 59);
 
-        Long totalCount = treatmentRepository.countByDoctorAndDateRange(doctorId, start, end);
-        Long completedCount = treatmentRepository.findByTreatmentDoc_Id(doctorId).stream()
+        Long totalCount = (long) scopedDoctor(doctorId).stream().filter(t -> !t.getTreatmentDate().isBefore(start) && !t.getTreatmentDate().isAfter(end)).count();
+        Long completedCount = scopedDoctor(doctorId).stream()
                 .filter(t -> t.getTreatmentDate().isAfter(start) && t.getTreatmentDate().isBefore(end))
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.COMPLETED)
                 .count();
-        Long pendingCount = treatmentRepository.findByTreatmentDoc_Id(doctorId).stream()
+        Long pendingCount = scopedDoctor(doctorId).stream()
                 .filter(t -> t.getTreatmentDate().isAfter(start) && t.getTreatmentDate().isBefore(end))
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.PENDING)
                 .count();
-        Long inProgressCount = treatmentRepository.findByTreatmentDoc_Id(doctorId).stream()
+        Long inProgressCount = scopedDoctor(doctorId).stream()
                 .filter(t -> t.getTreatmentDate().isAfter(start) && t.getTreatmentDate().isBefore(end))
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.IN_PROGRESS)
                 .count();
-        Long cancelledCount = treatmentRepository.findByTreatmentDoc_Id(doctorId).stream()
+        Long cancelledCount = scopedDoctor(doctorId).stream()
                 .filter(t -> t.getTreatmentDate().isAfter(start) && t.getTreatmentDate().isBefore(end))
                 .filter(t -> t.getTreatmentStatus() == TreatmentStatus.CANCELLED)
                 .count();
 
         Map<TreatmentType, Long> typeCount = new HashMap<>();
         for (TreatmentType type : TreatmentType.values()) {
-            long count = treatmentRepository.findByTreatmentDoc_Id(doctorId).stream()
+            long count = scopedDoctor(doctorId).stream()
                     .filter(t -> t.getTreatmentDate().isAfter(start) && t.getTreatmentDate().isBefore(end))
                     .filter(t -> t.getTreatmentType() == type)
                     .count();

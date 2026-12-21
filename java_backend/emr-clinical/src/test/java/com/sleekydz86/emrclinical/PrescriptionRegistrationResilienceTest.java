@@ -103,7 +103,8 @@ class PrescriptionRegistrationResilienceTest {
         when(patientService.getPatientByNo(10L)).thenReturn(patient);
         UserEntity doctor = mock(UserEntity.class);
         when(doctor.getRole()).thenReturn(RoleType.DOCTOR);
-        when(userService.getUserById(5L)).thenReturn(doctor);
+        when(doctor.getAccountStatus()).thenReturn(com.sleekydz86.domain.user.type.AccountStatus.ACTIVE);
+        when(userService.getUserInInstitution(5L)).thenReturn(doctor);
         when(adminActionService.checkAdministrativeAction("200000001"))
                 .thenThrow(new DataAccessResourceFailureException("redis down"));
         when(prescriptionRepository.save(any(PrescriptionEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));

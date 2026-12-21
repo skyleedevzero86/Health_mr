@@ -137,6 +137,9 @@ public class PrescriptionEntity extends BaseEntity {
         if (this.prescriptionStatus == PrescriptionStatus.DISPENSED) {
             throw new IllegalStateException("이미 조제된 처방은 취소할 수 없습니다.");
         }
+        if (this.prescriptionStatus == PrescriptionStatus.CANCELLED) {
+            throw new IllegalStateException("이미 취소된 처방입니다.");
+        }
         this.prescriptionStatus = PrescriptionStatus.CANCELLED;
         if (reason != null && !reason.isBlank()) {
             this.prescriptionMemo = reason;

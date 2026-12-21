@@ -57,11 +57,14 @@ class PaymentUpdateAfterCommitTest {
                 mock(PaymentNotificationService.class),
                 redisTemplate,
                 mock(AuditService.class));
+        com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T001"));
+        com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
         TransactionSynchronizationManager.initSynchronization();
     }
 
     @AfterEach
     void tearDown() {
+        com.sleekydz86.core.tenant.TenantContext.clear();
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
         }
@@ -72,7 +75,7 @@ class PaymentUpdateAfterCommitTest {
     void cacheIsInvalidatedOnlyAfterCommit() {
         // given
         PaymentEntity payment = openPayment();
-        when(paymentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdAndInttCdForUpdate(1L, "T001")).thenReturn(Optional.of(payment));
         when(paymentRepository.save(payment)).thenReturn(payment);
 
         // when
@@ -90,7 +93,7 @@ class PaymentUpdateAfterCommitTest {
     void afterCommitFailureDoesNotBreakResponse() {
         // given
         PaymentEntity payment = openPayment();
-        when(paymentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdAndInttCdForUpdate(1L, "T001")).thenReturn(Optional.of(payment));
         when(paymentRepository.save(payment)).thenReturn(payment);
         when(redisTemplate.delete(anyString())).thenThrow(new DataAccessResourceFailureException("redis down"));
 
@@ -109,7 +112,7 @@ class PaymentUpdateAfterCommitTest {
         // given
         TransactionSynchronizationManager.clearSynchronization();
         PaymentEntity payment = openPayment();
-        when(paymentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findByIdAndInttCdForUpdate(1L, "T001")).thenReturn(Optional.of(payment));
         when(paymentRepository.save(payment)).thenReturn(payment);
 
         // when

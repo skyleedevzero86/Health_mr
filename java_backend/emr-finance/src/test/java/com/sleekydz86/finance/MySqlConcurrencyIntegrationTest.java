@@ -285,6 +285,7 @@ class MySqlConcurrencyIntegrationTest {
                 .isInstanceOf(BusinessException.class);
 
         // given
+        treatmentService.startTreatment(completedFixture.treatment().getTreatmentId());
         treatmentService.completeTreatment(completedFixture.treatment().getTreatmentId(), new TreatmentCompleteRequest());
 
         // when

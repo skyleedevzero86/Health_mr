@@ -32,42 +32,54 @@ public class BoardStatisticsService {
     private final BoardLikeRepository boardLikeRepository;
     private final BoardCommentRepository boardCommentRepository;
     private final UserRepository userRepository;
+    private final com.sleekydz86.support.board.service.BoardAccessPolicy boardAccessPolicy;
+    private final BoardCountResolver boardCountResolver;
 
-    public BoardStatisticsResponse getDailyStatistics(LocalDate date) {
+    private List<BoardEntity> visibleBoards(Long viewerId) {
+        UserEntity viewer = userRepository.findById(viewerId)
+                .orElseThrow(() -> new com.sleekydz86.core.common.exception.custom.NotFoundException("사용자를 찾을 수 없습니다."));
+        return boardRepository.findVisibleBoards(
+                boardAccessPolicy.currentInstitution(),
+                null,
+                boardAccessPolicy.departmentOf(viewer),
+                boardAccessPolicy.seesAllDepartments(viewer),
+                null,
+                null,
+                BoardType.NOTICE,
+                BoardType.DEPARTMENT,
+                org.springframework.data.domain.Pageable.unpaged()
+        ).getContent();
+    }
+
+    public BoardStatisticsResponse getDailyStatistics(LocalDate date, Long viewerId) {
         LocalDateTime start = date.atStartOfDay();
         LocalDateTime end = date.atTime(23, 59, 59);
 
-        List<BoardEntity> boards = boardRepository.findByDeletedFalse(
-                org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)
-        ).getContent().stream()
+        List<BoardEntity> boards = visibleBoards(viewerId).stream()
                 .filter(board -> !board.getCreatedAt().isBefore(start) && !board.getCreatedAt().isAfter(end))
                 .collect(Collectors.toList());
 
         return buildStatisticsResponse(boards, date, null, null, null);
     }
 
-    public BoardStatisticsResponse getWeeklyStatistics(LocalDate startDate, LocalDate endDate) {
+    public BoardStatisticsResponse getWeeklyStatistics(LocalDate startDate, LocalDate endDate, Long viewerId) {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(23, 59, 59);
 
-        List<BoardEntity> boards = boardRepository.findByDeletedFalse(
-                org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)
-        ).getContent().stream()
+        List<BoardEntity> boards = visibleBoards(viewerId).stream()
                 .filter(board -> !board.getCreatedAt().isBefore(start) && !board.getCreatedAt().isAfter(end))
                 .collect(Collectors.toList());
 
         return buildStatisticsResponse(boards, null, startDate, endDate, null);
     }
 
-    public BoardStatisticsResponse getMonthlyStatistics(int year, int month) {
+    public BoardStatisticsResponse getMonthlyStatistics(int year, int month, Long viewerId) {
         LocalDate startDate = LocalDate.of(year, month, 1);
         LocalDate endDate = startDate.withDayOfMonth(startDate.lengthOfMonth());
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(23, 59, 59);
 
-        List<BoardEntity> boards = boardRepository.findByDeletedFalse(
-                org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)
-        ).getContent().stream()
+        List<BoardEntity> boards = visibleBoards(viewerId).stream()
                 .filter(board -> !board.getCreatedAt().isBefore(start) && !board.getCreatedAt().isAfter(end))
                 .collect(Collectors.toList());
 
@@ -81,7 +93,8 @@ public class BoardStatisticsService {
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
         LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
 
-        List<BoardEntity> boards = boardRepository.findByAuthor_IdAndDeletedFalse(userId).stream()
+        List<BoardEntity> boards = visibleBoards(userId).stream()
+                .filter(board -> board.isWrittenBy(userId))
                 .filter(board -> !board.getCreatedAt().isBefore(start) && !board.getCreatedAt().isAfter(end))
                 .collect(Collectors.toList());
 
@@ -91,7 +104,7 @@ public class BoardStatisticsService {
                 userId);
     }
 
-    public BoardStatisticsResponse getAdminStatistics(LocalDate startDate, LocalDate endDate) {
+    public BoardStatisticsResponse getAdminStatistics(LocalDate startDate, LocalDate endDate, Long viewerId) {
         if (!TenantContext.isAdmin()) {
             throw new IllegalArgumentException("관리자만 전체 통계를 조회할 수 있습니다.");
         }
@@ -99,9 +112,7 @@ public class BoardStatisticsService {
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
         LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
 
-        List<BoardEntity> boards = boardRepository.findByDeletedFalse(
-                org.springframework.data.domain.PageRequest.of(0, Integer.MAX_VALUE)
-        ).getContent().stream()
+        List<BoardEntity> boards = visibleBoards(viewerId).stream()
                 .filter(board -> !board.getCreatedAt().isBefore(start) && !board.getCreatedAt().isAfter(end))
                 .collect(Collectors.toList());
 
@@ -115,9 +126,13 @@ public class BoardStatisticsService {
             List<BoardEntity> boards, LocalDate date, LocalDate startDate, LocalDate endDate, Long userId) {
 
         long totalBoards = boards.size();
-        long totalViews = boards.stream().mapToLong(BoardEntity::getViewCount).sum();
-        long totalLikes = boards.stream().mapToLong(BoardEntity::getLikeCount).sum();
-        long totalComments = boards.stream().mapToLong(BoardEntity::getCommentCount).sum();
+        Map<Long, BoardCountResolver.Counts> counts = new HashMap<>();
+        for (BoardEntity board : boards) {
+            counts.put(board.getBoardId(), boardCountResolver.of(board));
+        }
+        long totalViews = counts.values().stream().mapToLong(BoardCountResolver.Counts::views).sum();
+        long totalLikes = counts.values().stream().mapToLong(BoardCountResolver.Counts::likes).sum();
+        long totalComments = counts.values().stream().mapToLong(BoardCountResolver.Counts::comments).sum();
 
         Map<BoardType, Long> boardTypeStats = boards.stream()
                 .filter(board -> board.getBoardType() != null)
@@ -132,11 +147,11 @@ public class BoardStatisticsService {
         long avgComments = totalBoards > 0 ? totalComments / totalBoards : 0;
 
         BoardEntity mostViewed = boards.stream()
-                .max((a, b) -> Long.compare(a.getViewCount(), b.getViewCount()))
+                .max((a, b) -> Long.compare(counts.get(a.getBoardId()).views(), counts.get(b.getBoardId()).views()))
                 .orElse(null);
 
         BoardEntity mostLiked = boards.stream()
-                .max((a, b) -> Long.compare(a.getLikeCount(), b.getLikeCount()))
+                .max((a, b) -> Long.compare(counts.get(a.getBoardId()).likes(), counts.get(b.getBoardId()).likes()))
                 .orElse(null);
 
         String userName = null;

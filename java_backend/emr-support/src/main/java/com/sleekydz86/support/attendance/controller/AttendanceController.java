@@ -1,5 +1,7 @@
 package com.sleekydz86.support.attendance.controller;
 
+import com.sleekydz86.support.attendance.service.StaffStatusService;
+import com.sleekydz86.support.attendance.dto.StaffStatusResponse;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.support.attendance.dto.AttendanceRegisterRequest;
@@ -23,6 +25,7 @@ import java.util.Map;
 public class AttendanceController {
 
     private final AttendanceService attendanceService;
+    private final StaffStatusService staffStatusService;
 
     @PostMapping
     @AuthRole
@@ -46,6 +49,18 @@ public class AttendanceController {
                 "message", "근태 조회 성공",
                 "data", response
         ));
+    }
+
+    @GetMapping("/status/today")
+    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
+    public ResponseEntity<List<StaffStatusResponse>> getTodayStaffStatuses(@AuthUser Long userId) {
+        return ResponseEntity.ok(staffStatusService.getTodayStatuses(userId));
+    }
+
+    @GetMapping("/status/me")
+    @AuthRole
+    public ResponseEntity<StaffStatusResponse> getMyStaffStatus(@AuthUser Long userId) {
+        return ResponseEntity.ok(staffStatusService.getMyStatus(userId));
     }
 
     @GetMapping("/my")

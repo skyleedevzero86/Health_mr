@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical.checkin.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -51,12 +53,15 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
     }
 
     public CheckInEntity getById(Long id) {
-        return validateExists(checkInRepository, id, "접수를 찾을 수 없습니다. ID: " + id);
+        return TenantGuard.requireOwned(
+                validateExists(checkInRepository, id, "접수를 찾을 수 없습니다. ID: " + id),
+                "접수를 찾을 수 없습니다. ID: " + id);
     }
 
     public CheckInEntity getCheckInById(Long checkInId) {
-        return checkInRepository.findDetailById(checkInId)
-                .or(() -> checkInRepository.findByCheckInId(checkInId))
+        String inttCd = TenantContext.requireTenantId();
+        return checkInRepository.findDetailByIdAndInttCd(checkInId, inttCd)
+                .or(() -> checkInRepository.findByCheckInIdAndInttCd(checkInId, inttCd))
                 .orElseThrow(() -> new NotFoundException("접수를 찾을 수 없습니다. ID: " + checkInId));
     }
 
@@ -110,8 +115,8 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
     }
 
     public List<CheckInEntity> getCheckInsByPatientNo(Long patientNo) {
-        patientService.getPatientByNo(patientNo);
-        return checkInRepository.findByPatientEntity_PatientNo(patientNo);
+        patientService.getPatientInInstitution(patientNo);
+        return checkInRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId());
     }
 
     @Transactional
@@ -141,7 +146,7 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
     }
 
     private CheckInEntity getCheckInForStatusChange(Long checkInId) {
-        CheckInEntity checkIn = checkInRepository.findByCheckInIdForUpdate(checkInId)
+        CheckInEntity checkIn = checkInRepository.findByCheckInIdAndInttCdForUpdate(checkInId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("접수를 찾을 수 없습니다. ID: " + checkInId));
         Hibernate.initialize(checkIn.getPatientEntity());
         Hibernate.initialize(checkIn.getUserEntity());

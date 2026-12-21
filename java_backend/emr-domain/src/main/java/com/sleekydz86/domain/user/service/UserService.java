@@ -2,6 +2,7 @@ package com.sleekydz86.domain.user.service;
 
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.security.jwt.TokenBlacklistService;
 import com.sleekydz86.domain.auth.service.RefreshTokenService;
 import com.sleekydz86.domain.common.service.BaseService;
@@ -54,6 +55,36 @@ public class UserService implements BaseService<UserEntity, Long> {
 
     public UserEntity getUserById(Long userId) {
         return validateExists(userRepository, userId, "사용자를 찾을 수 없습니다. ID: " + userId);
+    }
+
+    public UserEntity getUserInInstitution(Long userId) {
+        if (TenantContext.isAdmin()) {
+            return getUserById(userId);
+        }
+        String institution = TenantContext.requireTenantId();
+        UserEntity user = getUserById(userId);
+        if (userInstitutionRepository.findByUserIdAndInstitutionCode(userId, institution).isEmpty()) {
+            throw new NotFoundException("사용자를 찾을 수 없습니다. ID: " + userId);
+        }
+        return user;
+    }
+
+    public List<UserEntity> getUsersByRoleInInstitution(RoleType role) {
+        if (TenantContext.isAdmin()) {
+            return getUsersByRole(role);
+        }
+        return userRepository.findActiveByInstitution(TenantContext.requireTenantId()).stream()
+                .filter(u -> u.getRole() == role)
+                .toList();
+    }
+
+    public List<UserEntity> getUsersByDepartmentInInstitution(Long departmentId) {
+        if (TenantContext.isAdmin()) {
+            return getUsersByDepartment(departmentId);
+        }
+        return userRepository.findActiveByInstitution(TenantContext.requireTenantId()).stream()
+                .filter(u -> u.getDepartment() != null && departmentId.equals(u.getDepartment().getId()))
+                .toList();
     }
 
     public UserEntity getUserByLoginId(String loginId) {
@@ -354,7 +385,7 @@ public class UserService implements BaseService<UserEntity, Long> {
     }
 
     public List<EmploymentHistoryResponse> getEmploymentHistories(Long userId) {
-        getUserById(userId);
+        getUserInInstitution(userId);
         return employmentHistoryRepository.findByUser_IdOrderByTenureSequenceDesc(userId).stream()
                 .map(EmploymentHistoryResponse::from)
                 .toList();

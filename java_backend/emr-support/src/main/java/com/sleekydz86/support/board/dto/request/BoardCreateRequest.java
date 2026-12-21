@@ -30,5 +30,12 @@ public class BoardCreateRequest {
     private String content;
 
     private List<String> hashtags;
+
+    private java.time.LocalDate endDate;
+
+    public BoardCreateRequest(BoardType boardType, NoticeType noticeType, Long departmentId,
+                              String title, String content, List<String> hashtags) {
+        this(boardType, noticeType, departmentId, title, content, hashtags, null);
+    }
 }
 

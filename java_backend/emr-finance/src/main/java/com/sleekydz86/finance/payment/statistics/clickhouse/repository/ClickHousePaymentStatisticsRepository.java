@@ -27,6 +27,7 @@ public class ClickHousePaymentStatisticsRepository {
                 coalesce(sum(unpaid_amount), 0) AS unpaid_amount
             FROM analytics_payment_daily
             WHERE metric_date BETWEEN :startDate AND :endDate
+              AND intt_cd = :inttCd
             """;
 
     private static final String PAYMENT_DAILY_SQL = """
@@ -37,6 +38,7 @@ public class ClickHousePaymentStatisticsRepository {
                 sum(unpaid_amount) AS unpaid_amount
             FROM analytics_payment_daily
             WHERE metric_date BETWEEN :startDate AND :endDate
+              AND intt_cd = :inttCd
             GROUP BY metric_date
             ORDER BY metric_date
             """;
@@ -49,6 +51,7 @@ public class ClickHousePaymentStatisticsRepository {
                 sum(unpaid_amount) AS unpaid_amount
             FROM analytics_payment_daily
             WHERE metric_date BETWEEN :startDate AND :endDate
+              AND intt_cd = :inttCd
             GROUP BY payment_status
             ORDER BY total_amount DESC, payment_status ASC
             """;
@@ -93,7 +96,8 @@ public class ClickHousePaymentStatisticsRepository {
     private MapSqlParameterSource createDateParams(LocalDate startDate, LocalDate endDate) {
         return new MapSqlParameterSource()
                 .addValue("startDate", Date.valueOf(startDate))
-                .addValue("endDate", Date.valueOf(endDate));
+                .addValue("endDate", Date.valueOf(endDate))
+                .addValue("inttCd", com.sleekydz86.core.tenant.TenantContext.requireTenantId());
     }
 
     private RowMapper<ClickHouseDailyPaymentStatisticsResponse> paymentDailyRowMapper() {

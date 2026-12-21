@@ -18,6 +18,11 @@ public class BoardDomainService {
             throw new IllegalArgumentException("공지게시판은 관리자만 작성할 수 있습니다.");
         }
 
+        if (boardType == BoardType.MANUAL
+                && author.getRole() != RoleType.ADMIN && author.getRole() != RoleType.STAFF) {
+            throw new IllegalArgumentException("업무 매뉴얼은 관리자와 원무만 작성할 수 있습니다.");
+        }
+
         if (boardType == BoardType.DEPARTMENT) {
             if (departmentId == null) {
                 throw new IllegalArgumentException("부서별 게시판은 부서 정보가 필요합니다.");

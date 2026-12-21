@@ -264,6 +264,7 @@ class PaymentHttpBodyIntegrationTest {
         treatmentRequest.setCheckInId(completed.getCheckInId());
         treatmentRequest.setDepartmentId(department.getId());
         TreatmentEntity treatment = treatmentService.createTreatment(treatmentRequest);
+        treatmentService.startTreatment(treatment.getTreatmentId());
         treatmentService.completeTreatment(treatment.getTreatmentId(), new TreatmentCompleteRequest());
 
         PaymentRegisterRequest paymentRequest = new PaymentRegisterRequest();

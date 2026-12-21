@@ -36,7 +36,11 @@ public class DataQualityNightlyJob {
                             + "AND check_in_date < NOW() - INTERVAL 1 DAY ORDER BY check_in_id LIMIT " + ROW_LIMIT),
             new Rule("TREATMENT_IN_PROGRESS_OVER_1_DAY", "TREATMENT", "하루 넘게 진료 중 상태",
                     "SELECT treatment_id FROM treatments WHERE treatment_status = 'IN_PROGRESS' "
-                            + "AND treatment_date < NOW() - INTERVAL 1 DAY ORDER BY treatment_id LIMIT " + ROW_LIMIT));
+                            + "AND treatment_date < NOW() - INTERVAL 1 DAY ORDER BY treatment_id LIMIT " + ROW_LIMIT),
+            new Rule("TREATMENT_COMPLETED_WITHOUT_PAYMENT", "TREATMENT", "진료가 끝났는데 수납 정보가 없음",
+                    "SELECT t.treatment_id FROM treatments t LEFT JOIN payment p ON p.treatment_id = t.treatment_id "
+                            + "WHERE t.treatment_status = 'COMPLETED' AND p.payment_id IS NULL "
+                            + "AND t.treatment_end_time < NOW() - INTERVAL 1 HOUR ORDER BY t.treatment_id LIMIT " + ROW_LIMIT));
 
     private final AiJobRunner jobRunner;
     private final AiReviewItemService reviewItemService;

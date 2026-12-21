@@ -22,6 +22,7 @@ SELECT
     sum(total_medical_fee) AS total_medical_fee
 FROM analytics_treatment_daily
 WHERE metric_date >= %(start_date)s AND metric_date < %(end_date)s
+  AND intt_cd = %(intt_cd)s
 GROUP BY metric_date, department_name
 ORDER BY metric_date, department_name
 """
@@ -34,6 +35,7 @@ SELECT
     count(DISTINCT metric_date) AS working_days
 FROM analytics_treatment_daily
 WHERE metric_date >= %(start_date)s AND metric_date < %(end_date)s
+  AND intt_cd = %(intt_cd)s
 """
 
 DEPARTMENT_RANKING_SQL = """
@@ -44,6 +46,7 @@ SELECT
     sum(total_medical_fee) AS total_fee
 FROM analytics_treatment_daily
 WHERE metric_date >= %(start_date)s AND metric_date < %(end_date)s
+  AND intt_cd = %(intt_cd)s
 GROUP BY department_name
 ORDER BY treatment_count DESC
 """
@@ -113,6 +116,7 @@ def build_report(label: str, totals: dict, departments: list[dict], daily: list[
 def main() -> None:
     parser = argparse.ArgumentParser(description="월간 진료 통계 리포트 생성")
     parser.add_argument("--month", default=None, help="대상 월(YYYY-MM). 미지정 시 전월")
+    parser.add_argument("--institution", required=True, help="기관 코드. 기관별로만 리포트를 만든다")
     args = parser.parse_args()
 
     settings = load_settings()
@@ -122,7 +126,7 @@ def main() -> None:
     logger.info("월간 리포트 생성 시작: %s (%s ~ %s)", label, start_date, end_date)
 
     ch_client = create_clickhouse_client(settings)
-    params = {"start_date": start_date, "end_date": end_date}
+    params = {"start_date": start_date, "end_date": end_date, "intt_cd": args.institution}
 
     totals_result = ch_client.query(MONTHLY_TOTALS_SQL, parameters=params)
     row = totals_result.first_row if totals_result.row_count > 0 else (0, 0, 0, 0)
@@ -155,7 +159,7 @@ def main() -> None:
 
     report_dir = settings.data_dir / "reports"
     report_dir.mkdir(parents=True, exist_ok=True)
-    report_file = report_dir / f"monthly_report_{start_date[:7]}.md"
+    report_file = report_dir / f"monthly_report_{args.institution}_{start_date[:7]}.md"
     report_file.write_text(report, encoding="utf-8")
 
     logger.info("월간 리포트 생성 완료: %s (진료건수=%s, 환자수=%s)",

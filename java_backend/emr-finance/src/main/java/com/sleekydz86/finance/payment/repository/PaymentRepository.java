@@ -22,12 +22,35 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
     @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity WHERE p.treatmentEntity.treatmentId = :treatmentId")
     Optional<PaymentEntity> findByTreatmentEntity_TreatmentId(@Param("treatmentId") Long treatmentId);
 
-    @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity WHERE p.paymentId = :paymentId")
-    Optional<PaymentEntity> findDetailById(@Param("paymentId") Long paymentId);
+    @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity WHERE p.paymentId = :paymentId AND p.inttCd = :inttCd")
+    Optional<PaymentEntity> findDetailByIdAndInttCd(@Param("paymentId") Long paymentId, @Param("inttCd") String inttCd);
 
-    @Query("SELECT p FROM Payment p WHERE p.paymentId = :paymentId")
+    @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity "
+            + "WHERE p.treatmentEntity.treatmentId = :treatmentId AND p.inttCd = :inttCd")
+    Optional<PaymentEntity> findByTreatmentIdAndInttCd(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT p FROM Payment p WHERE p.patientEntity.patientNo.value = :patientNo AND p.inttCd = :inttCd")
+    List<PaymentEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
+
+    @Query("SELECT p FROM Payment p WHERE p.patientEntity.patientNo.value = :patientNo AND p.inttCd = :inttCd")
+    Page<PaymentEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd, Pageable pageable);
+
+    @Query("SELECT p FROM Payment p WHERE p.paymentStatus = :status AND p.inttCd = :inttCd")
+    List<PaymentEntity> findByStatusAndInttCd(@Param("status") PaymentStatus status, @Param("inttCd") String inttCd);
+
+    @Query("SELECT p FROM Payment p WHERE p.paymentStatus = :status AND p.inttCd = :inttCd")
+    Page<PaymentEntity> findByStatusAndInttCd(@Param("status") PaymentStatus status, @Param("inttCd") String inttCd, Pageable pageable);
+
+    @Query("SELECT p FROM Payment p WHERE p.paymentDate >= :start AND p.paymentDate <= :end AND p.inttCd = :inttCd")
+    List<PaymentEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
+            @Param("inttCd") String inttCd);
+
+    @Query("SELECT p FROM Payment p WHERE p.inttCd = :inttCd")
+    List<PaymentEntity> findAllByInttCd(@Param("inttCd") String inttCd);
+
+    @Query("SELECT p FROM Payment p WHERE p.paymentId = :paymentId AND p.inttCd = :inttCd")
     @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    Optional<PaymentEntity> findByIdForUpdate(@Param("paymentId") Long paymentId);
+    Optional<PaymentEntity> findByIdAndInttCdForUpdate(@Param("paymentId") Long paymentId, @Param("inttCd") String inttCd);
 
     @Query("SELECT p FROM Payment p WHERE p.patientEntity.patientNo.value = :patientNo")
     List<PaymentEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
@@ -48,6 +71,8 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
     Optional<PaymentEntity> findByTreatmentEntity_TreatmentIdAndPaymentStatus(Long treatmentId, PaymentStatus status);
 
     Page<PaymentEntity> findAll(Pageable pageable);
+
+    Page<PaymentEntity> findByInttCd(String inttCd, Pageable pageable);
 
     @Query("SELECT p FROM Payment p WHERE p.patientEntity.patientNo.value = :patientNo")
     Page<PaymentEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo, Pageable pageable);

@@ -17,6 +17,7 @@ from common.logger import get_logger
 
 EXTRACT_SQL = """
 SELECT
+    COALESCE(p.intt_cd, '') AS intt_cd,
     DATE(COALESCE(p.payment_date, p.createdDate)) AS metric_date,
     COALESCE(p.payment_status, 'UNKNOWN') AS payment_status,
     CAST(COUNT(*) AS UNSIGNED) AS payment_count,
@@ -35,8 +36,8 @@ SELECT
 FROM `Payment` p
 WHERE COALESCE(p.payment_date, p.createdDate) IS NOT NULL
   AND DATE(COALESCE(p.payment_date, p.createdDate)) = :target_date
-GROUP BY DATE(COALESCE(p.payment_date, p.createdDate)), COALESCE(p.payment_status, 'UNKNOWN')
-ORDER BY payment_status
+GROUP BY COALESCE(p.intt_cd, ''), DATE(COALESCE(p.payment_date, p.createdDate)), COALESCE(p.payment_status, 'UNKNOWN')
+ORDER BY intt_cd, payment_status
 """
 
 

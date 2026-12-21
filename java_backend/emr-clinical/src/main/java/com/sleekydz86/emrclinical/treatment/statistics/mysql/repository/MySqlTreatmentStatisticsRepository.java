@@ -26,12 +26,14 @@ public class MySqlTreatmentStatisticsRepository {
                     SELECT COUNT(DISTINCT t.patient_no)
                     FROM treatments t
                     WHERE t.treatment_date IS NOT NULL
+                      AND t.intt_cd = :inttCd
                       AND DATE(t.treatment_date) BETWEEN :startDate AND :endDate
                 ), 0) AS unique_patient_count,
                 COALESCE(SUM(v.treatment_count), 0) AS treatment_count,
                 COALESCE(SUM(v.total_medical_fee), 0) AS total_medical_fee
             FROM analytics_treatment_daily v
             WHERE v.metric_date BETWEEN :startDate AND :endDate
+              AND v.intt_cd = :inttCd
             """;
 
     private static final String TREATMENT_DAILY_SQL = """
@@ -48,11 +50,13 @@ public class MySqlTreatmentStatisticsRepository {
                     COUNT(DISTINCT t.patient_no) AS unique_patient_count
                 FROM treatments t
                 WHERE t.treatment_date IS NOT NULL
+                  AND t.intt_cd = :inttCd
                   AND DATE(t.treatment_date) BETWEEN :startDate AND :endDate
                 GROUP BY DATE(t.treatment_date)
             ) u
                 ON u.metric_date = v.metric_date
             WHERE v.metric_date BETWEEN :startDate AND :endDate
+              AND v.intt_cd = :inttCd
             GROUP BY v.metric_date, u.unique_patient_count
             ORDER BY v.metric_date
             """;
@@ -73,11 +77,13 @@ public class MySqlTreatmentStatisticsRepository {
                 LEFT JOIN department d
                     ON d.id = t.department_id
                 WHERE t.treatment_date IS NOT NULL
+                  AND t.intt_cd = :inttCd
                   AND DATE(t.treatment_date) BETWEEN :startDate AND :endDate
                 GROUP BY COALESCE(d.department_name, t.treatment_dept, '미지정')
             ) u
                 ON u.department_name = v.department_name
             WHERE v.metric_date BETWEEN :startDate AND :endDate
+              AND v.intt_cd = :inttCd
             GROUP BY v.department_name, u.unique_patient_count
             ORDER BY total_medical_fee DESC, v.department_name ASC
             """;
@@ -119,7 +125,8 @@ public class MySqlTreatmentStatisticsRepository {
     private MapSqlParameterSource createDateParams(LocalDate startDate, LocalDate endDate) {
         return new MapSqlParameterSource()
                 .addValue("startDate", Date.valueOf(startDate))
-                .addValue("endDate", Date.valueOf(endDate));
+                .addValue("endDate", Date.valueOf(endDate))
+                .addValue("inttCd", com.sleekydz86.core.tenant.TenantContext.requireTenantId());
     }
 
     private RowMapper<ClickHouseDailyTreatmentStatisticsResponse> treatmentDailyRowMapper() {

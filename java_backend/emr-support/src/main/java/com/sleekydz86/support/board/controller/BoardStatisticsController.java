@@ -21,9 +21,10 @@ public class BoardStatisticsController {
     @GetMapping("/daily")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
+            @AuthUser Long userId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate date) {
         try {
-            BoardStatisticsResponse response = boardStatisticsService.getDailyStatistics(date);
+            BoardStatisticsResponse response = boardStatisticsService.getDailyStatistics(date, userId);
             return ResponseEntity.ok(Map.of(
                     "message", "일별 통계 조회 성공",
                     "data", response
@@ -39,10 +40,11 @@ public class BoardStatisticsController {
     @GetMapping("/weekly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getWeeklyStatistics(
+            @AuthUser Long userId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate startDate,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate endDate) {
         try {
-            BoardStatisticsResponse response = boardStatisticsService.getWeeklyStatistics(startDate, endDate);
+            BoardStatisticsResponse response = boardStatisticsService.getWeeklyStatistics(startDate, endDate, userId);
             return ResponseEntity.ok(Map.of(
                     "message", "주별 통계 조회 성공",
                     "data", response
@@ -58,10 +60,11 @@ public class BoardStatisticsController {
     @GetMapping("/monthly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getMonthlyStatistics(
+            @AuthUser Long userId,
             @RequestParam int year,
             @RequestParam int month) {
         try {
-            BoardStatisticsResponse response = boardStatisticsService.getMonthlyStatistics(year, month);
+            BoardStatisticsResponse response = boardStatisticsService.getMonthlyStatistics(year, month, userId);
             return ResponseEntity.ok(Map.of(
                     "message", "월별 통계 조회 성공",
                     "data", response
@@ -97,10 +100,11 @@ public class BoardStatisticsController {
     @GetMapping("/admin")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> getAdminStatistics(
+            @AuthUser Long userId,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate endDate) {
         try {
-            BoardStatisticsResponse response = boardStatisticsService.getAdminStatistics(startDate, endDate);
+            BoardStatisticsResponse response = boardStatisticsService.getAdminStatistics(startDate, endDate, userId);
             return ResponseEntity.ok(Map.of(
                     "message", "관리자 통계 조회 성공",
                     "data", response

@@ -1,6 +1,8 @@
 package com.sleekydz86.emrclinical.diagnosis.service;
 
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
+import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.entity.UserEntity;
@@ -10,6 +12,8 @@ import com.sleekydz86.emrclinical.diagnosis.entity.DiagnosisCertificateEntity;
 import com.sleekydz86.emrclinical.diagnosis.entity.KcdCodeEntity;
 import com.sleekydz86.emrclinical.diagnosis.repository.DiagnosisCertificateRepository;
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.emrclinical.diagnosis.numbering.DiagnosisCertificateNumberIssuer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -17,8 +21,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.concurrent.atomic.AtomicLong;
 
 @Service
 @RequiredArgsConstructor
@@ -31,20 +33,28 @@ public class DiagnosisCertificateService {
     private final UserRepository userRepository;
     private final AuditService auditService;
 
-    private static final AtomicLong SEQUENCE = new AtomicLong(1);
+    private final DiagnosisCertificateNumberIssuer numberIssuer;
 
     @Transactional
-    public DiagnosisCertificateEntity issue(DiagnosisCertificateCreateRequest request) {
-        PatientEntity patient = patientRepository.findById(request.getPatientId())
+    public DiagnosisCertificateEntity issue(Long userId, DiagnosisCertificateCreateRequest request) {
+        String institution = TenantContext.requireTenantId();
+
+        PatientEntity patient = patientRepository.findByPatientNoAndInttCd(request.getPatientId(), institution)
                 .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다: " + request.getPatientId()));
 
         UserEntity doctor = userRepository.findById(request.getDoctorId())
                 .orElseThrow(() -> new NotFoundException("의사를 찾을 수 없습니다: " + request.getDoctorId()));
+        if (doctor.getRole() != RoleType.DOCTOR) {
+            throw new ForbiddenException("의사만 진단서를 발급할 수 있습니다.");
+        }
+        if (userId == null || !userId.equals(doctor.getId())) {
+            throw new ForbiddenException("본인 명의로만 진단서를 발급할 수 있습니다.");
+        }
 
         KcdCodeEntity kcdCode = kcdCodeService.findByCode(request.getKcdCode());
 
         DiagnosisCertificateEntity certificate = DiagnosisCertificateEntity.builder()
-                .certificateNumber(generateCertificateNumber())
+                .certificateNumber(numberIssuer.issue(institution, java.time.LocalDate.now()))
                 .patient(patient)
                 .doctor(doctor)
                 .kcdCode(kcdCode)
@@ -87,32 +97,26 @@ public class DiagnosisCertificateService {
     }
 
     public DiagnosisCertificateEntity findById(Long id) {
-        return certificateRepository.findById(id)
+        return certificateRepository.findByIdAndInttCd(id, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다: " + id));
     }
 
     public DiagnosisCertificateEntity findByCertificateNumber(String number) {
-        return certificateRepository.findByCertificateNumber(number)
+        return certificateRepository.findByCertificateNumberAndInttCd(number, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다: " + number));
     }
 
     public Page<DiagnosisCertificateEntity> findByPatient(Long patientId, Pageable pageable) {
-        return certificateRepository.findByPatient_Id(patientId, pageable);
+        return certificateRepository.findByPatient_IdAndInttCd(patientId, TenantContext.requireTenantId(), pageable);
     }
 
     public Page<DiagnosisCertificateEntity> findByDoctor(Long doctorId, Pageable pageable) {
-        return certificateRepository.findByDoctor_Id(doctorId, pageable);
+        return certificateRepository.findByDoctor_IdAndInttCd(doctorId, TenantContext.requireTenantId(), pageable);
     }
 
     @Transactional
     public void revoke(Long certificateId) {
         DiagnosisCertificateEntity certificate = findById(certificateId);
         certificate.revoke();
-    }
-
-    private String generateCertificateNumber() {
-        String datePart = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        long seq = SEQUENCE.getAndIncrement();
-        return "DC-" + datePart + "-" + String.format("%04d", seq);
     }
 }

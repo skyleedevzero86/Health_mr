@@ -12,7 +12,8 @@ SELECT
             END
         ),
         0
-    ) AS unpaid_amount
+    ) AS unpaid_amount,
+    p.intt_cd AS intt_cd
 FROM `Payment` p
 WHERE COALESCE(p.payment_date, p.createdDate) IS NOT NULL
-GROUP BY DATE(COALESCE(p.payment_date, p.createdDate)), COALESCE(p.payment_status, 'UNKNOWN');
+GROUP BY p.intt_cd, DATE(COALESCE(p.payment_date, p.createdDate)), COALESCE(p.payment_status, 'UNKNOWN');

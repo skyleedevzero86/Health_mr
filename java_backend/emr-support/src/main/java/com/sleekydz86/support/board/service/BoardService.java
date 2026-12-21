@@ -1,6 +1,8 @@
 package com.sleekydz86.support.board.service;
 
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
+import com.sleekydz86.core.common.exception.custom.ValidationException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.service.BaseService;
@@ -64,6 +66,8 @@ public class BoardService implements BaseService<BoardEntity, Long> {
     private final List<BoardPermissionStrategy> permissionStrategies;
     private final EventPublisher eventPublisher;
     private final FileUploadService fileUploadService;
+    private final BoardAccessPolicy boardAccessPolicy;
+    private final BoardCountResolver boardCountResolver;
     private final FileStorageService fileStorageService;
 
     @Transactional
@@ -79,6 +83,10 @@ public class BoardService implements BaseService<BoardEntity, Long> {
 
         boardDomainService.validateBoardCreate(author, request.getBoardType(), request.getDepartmentId());
 
+        String institution = request.getBoardType() == BoardType.NOTICE
+                ? null
+                : boardAccessPolicy.requireInstitution();
+
         BoardEntity board = boardFactory.create(
                 author,
                 department,
@@ -88,6 +96,19 @@ public class BoardService implements BaseService<BoardEntity, Long> {
                 request.getContent()
         );
 
+        if (request.getEndDate() != null) {
+            if (request.getBoardType() != BoardType.NOTICE) {
+                throw new ValidationException("종료일은 공지에만 지정할 수 있습니다.");
+            }
+            if (request.getEndDate().isBefore(java.time.LocalDate.now())) {
+                throw new ValidationException("종료일은 오늘 이후여야 합니다.");
+            }
+            board.changeEndDate(request.getEndDate());
+        }
+
+        if (institution != null) {
+            board.setInttCd(institution);
+        }
         BoardEntity saved = boardRepository.save(board);
 
         if (request.getHashtags() != null && !request.getHashtags().isEmpty()) {
@@ -111,26 +132,13 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         ));
 
         Long fileCount = boardFileRepository.countByBoard_BoardIdAndDeletedFalse(saved.getBoardId());
-        return BoardResponse.from(saved, getHashtags(saved.getBoardId()), fileCount);
+        return toResponse(saved, fileCount);
     }
 
     public BoardDetailResponse getBoard(Long boardId, Long userId) {
-        BoardEntity board = boardRepository.findByBoardId(boardId)
-                .orElseThrow(() -> new NotFoundException("게시판을 찾을 수 없습니다."));
-
-        if (board.getDeleted()) {
-            throw new NotFoundException("삭제된 게시판입니다.");
-        }
-
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
-
-        Long departmentId = user.getDepartment() != null ? user.getDepartment().getId() : null;
-        BoardPermissionStrategy strategy = findStrategy(board.getBoardType());
-        
-        if (!strategy.canRead(board, user, departmentId)) {
-            throw new IllegalArgumentException("게시판을 조회할 권한이 없습니다.");
-        }
+        BoardEntity board = loadReadableBoard(boardId, user);
 
         if (!boardViewRepository.existsByBoard_BoardIdAndUser_Id(boardId, userId)) {
             BoardViewEntity boardView = BoardViewEntity.builder()
@@ -144,33 +152,55 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         boardRepository.save(board);
 
         List<String> hashtags = getHashtags(boardId);
-        List<com.sleekydz86.support.board.dto.response.CommentResponse> comments = getComments(boardId);
+        List<com.sleekydz86.support.board.dto.response.CommentResponse> comments = getComments(board);
         List<BoardFileResponse> files = getFiles(boardId);
         Boolean isLiked = boardLikeRepository.existsByBoard_BoardIdAndUser_Id(boardId, userId);
 
-        return BoardDetailResponse.from(board, hashtags, comments, files, isLiked);
+        BoardCountResolver.Counts counts = boardCountResolver.of(board);
+        return BoardDetailResponse.from(board, hashtags, comments, files, isLiked)
+                .withCounts(counts.views(), counts.likes(), counts.comments());
     }
 
-    public BoardListResponse getBoards(BoardType boardType, Long departmentId, Pageable pageable, Long userId) {
+    private static final int MAX_KEYWORD_LENGTH = 100;
+
+    private static Pageable withStableOrder(Pageable requested, BoardAccessPolicy policy) {
+        Pageable pageable = org.springframework.data.domain.PageRequest.of(
+                requested.getPageNumber(), requested.getPageSize(), policy.safeSort(requested.getSort()));
+        Sort sort = pageable.getSort();
+        if (sort.getOrderFor("boardId") == null) {
+            sort = sort.and(Sort.by(Sort.Direction.DESC, "boardId"));
+        }
+        return org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), sort);
+    }
+
+    public BoardListResponse getBoards(BoardType boardType, Long departmentId, String keyword, Pageable pageable, Long userId) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
 
+        String trimmed = keyword == null ? "" : keyword.trim();
+        String word = trimmed.codePointCount(0, trimmed.length()) > MAX_KEYWORD_LENGTH
+                ? trimmed.substring(0, trimmed.offsetByCodePoints(0, MAX_KEYWORD_LENGTH))
+                : trimmed;
+        boolean search = !word.isEmpty();
+        pageable = withStableOrder(pageable, boardAccessPolicy);
         Page<BoardEntity> boardPage;
-        
-        if (boardType == BoardType.DEPARTMENT && departmentId != null) {
-            DepartmentEntity department = departmentRepository.findById(departmentId)
-                    .orElseThrow(() -> new NotFoundException("부서를 찾을 수 없습니다."));
-            boardPage = boardRepository.findByBoardTypeAndDepartmentAndDeletedFalse(boardType, department, pageable);
-        } else if (boardType != null) {
-            boardPage = boardRepository.findByBoardTypeAndDeletedFalse(boardType, pageable);
-        } else {
-            boardPage = boardRepository.findByDeletedFalse(pageable);
-        }
+
+        Long departmentFilter = boardAccessPolicy.resolveDepartmentFilter(user, boardType, departmentId);
+        boardPage = boardRepository.findVisibleBoards(
+                boardAccessPolicy.currentInstitution(),
+                boardType,
+                boardAccessPolicy.departmentOf(user),
+                boardAccessPolicy.seesAllDepartments(user),
+                departmentFilter,
+                search ? BoardAccessPolicy.likePattern(word) : null,
+                BoardType.NOTICE,
+                BoardType.DEPARTMENT,
+                pageable);
 
         List<BoardResponse> responses = boardPage.getContent().stream()
                 .map(board -> {
                     Long fileCount = boardFileRepository.countByBoard_BoardIdAndDeletedFalse(board.getBoardId());
-                    return BoardResponse.from(board, getHashtags(board.getBoardId()), fileCount);
+                    return toResponse(board, fileCount);
                 })
                 .collect(Collectors.toList());
 
@@ -179,19 +209,13 @@ public class BoardService implements BaseService<BoardEntity, Long> {
 
     @Transactional
     public BoardResponse updateBoard(Long boardId, Long userId, BoardUpdateRequest request) {
-        BoardEntity board = boardRepository.findByBoardId(boardId)
-                .orElseThrow(() -> new NotFoundException("게시판을 찾을 수 없습니다."));
-
-        if (board.getDeleted()) {
-            throw new NotFoundException("삭제된 게시판입니다.");
-        }
-
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        BoardEntity board = loadReadableBoard(boardId, user);
 
         BoardPermissionStrategy strategy = findStrategy(board.getBoardType());
         if (!strategy.canUpdate(board, user)) {
-            throw new IllegalArgumentException("게시판을 수정할 권한이 없습니다.");
+            throw new ForbiddenException("게시판을 수정할 권한이 없습니다.");
         }
 
         board.update(request.getTitle(), request.getContent());
@@ -210,20 +234,18 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         }
 
         Long fileCount = boardFileRepository.countByBoard_BoardIdAndDeletedFalse(boardId);
-        return BoardResponse.from(board, getHashtags(boardId), fileCount);
+        return toResponse(board, fileCount);
     }
 
     @Transactional
     public void deleteBoard(Long boardId, Long userId) {
-        BoardEntity board = boardRepository.findByBoardId(boardId)
-                .orElseThrow(() -> new NotFoundException("게시판을 찾을 수 없습니다."));
-
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        BoardEntity board = loadReadableBoard(boardId, user);
 
         BoardPermissionStrategy strategy = findStrategy(board.getBoardType());
         if (!strategy.canDelete(board, user)) {
-            throw new IllegalArgumentException("게시판을 삭제할 권한이 없습니다.");
+            throw new ForbiddenException("게시판을 삭제할 권한이 없습니다.");
         }
 
         board.delete();
@@ -231,11 +253,9 @@ public class BoardService implements BaseService<BoardEntity, Long> {
 
     @Transactional
     public void toggleLike(Long boardId, Long userId) {
-        BoardEntity board = boardRepository.findByBoardId(boardId)
-                .orElseThrow(() -> new NotFoundException("게시판을 찾을 수 없습니다."));
-
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        BoardEntity board = loadReadableBoard(boardId, user);
 
         boardLikeRepository.findByBoard_BoardIdAndUser_Id(boardId, userId)
                 .ifPresentOrElse(
@@ -262,9 +282,16 @@ public class BoardService implements BaseService<BoardEntity, Long> {
                 .collect(Collectors.toList());
     }
 
-    private List<com.sleekydz86.support.board.dto.response.CommentResponse> getComments(Long boardId) {
-        List<com.sleekydz86.support.board.entity.BoardCommentEntity> comments = 
-                boardCommentRepository.findByBoard_BoardIdAndDeletedFalseOrderByCreatedAtAsc(boardId);
+    private BoardResponse toResponse(BoardEntity board, Long fileCount) {
+        BoardCountResolver.Counts counts = boardCountResolver.of(board);
+        return BoardResponse.from(board, getHashtags(board.getBoardId()), fileCount)
+                .withCounts(counts.views(), counts.likes(), counts.comments());
+    }
+
+    private List<com.sleekydz86.support.board.dto.response.CommentResponse> getComments(BoardEntity board) {
+        List<com.sleekydz86.support.board.entity.BoardCommentEntity> comments = boardAccessPolicy.isSharedNotice(board)
+                ? sharedNoticeComments(board)
+                : boardCommentRepository.findByBoard_BoardIdAndDeletedFalseOrderByCreatedAtAsc(board.getBoardId());
         
         return comments.stream()
                 .filter(comment -> !comment.isReply())
@@ -281,30 +308,40 @@ public class BoardService implements BaseService<BoardEntity, Long> {
     }
 
     public List<BoardViewerResponse> getBoardViewers(Long boardId, Long userId) {
-        BoardEntity board = boardRepository.findByBoardId(boardId)
-                .orElseThrow(() -> new NotFoundException("게시판을 찾을 수 없습니다."));
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        BoardEntity board = loadReadableBoard(boardId, user);
 
         if (board.getBoardType() != BoardType.NOTICE) {
             throw new IllegalArgumentException("공지게시판만 조회자 목록을 볼 수 있습니다.");
         }
 
-        UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
-
         if (!user.isAdmin() && !board.isWrittenBy(userId)) {
-            throw new IllegalArgumentException("관리자 또는 작성자만 조회자 목록을 볼 수 있습니다.");
+            throw new ForbiddenException("관리자 또는 작성자만 조회자 목록을 볼 수 있습니다.");
         }
 
-        List<BoardViewEntity> views = boardViewRepository.findByBoard_BoardIdOrderByViewedAtDesc(boardId);
+        String institution = boardAccessPolicy.currentInstitution();
+        List<BoardViewEntity> views = boardAccessPolicy.isSharedNotice(board)
+                ? (institution == null ? List.of()
+                        : boardViewRepository.findByBoard_BoardIdAndInttCdOrderByViewedAtDesc(boardId, institution))
+                : boardViewRepository.findByBoard_BoardIdOrderByViewedAtDesc(boardId);
         return views.stream()
                 .map(BoardViewerResponse::from)
                 .collect(Collectors.toList());
     }
 
     public List<BoardResponse> getAlertNotices() {
-        List<BoardEntity> alertBoards = boardRepository.findByBoardTypeAndDeletedFalse(
-                BoardType.NOTICE, 
-                org.springframework.data.domain.PageRequest.of(0, 100, Sort.by(Sort.Direction.DESC, "createdAt"))
+        List<BoardEntity> alertBoards = boardRepository.findVisibleBoards(
+                boardAccessPolicy.currentInstitution(),
+                BoardType.NOTICE,
+                null,
+                false,
+                null,
+                null,
+                BoardType.NOTICE,
+                BoardType.DEPARTMENT,
+                org.springframework.data.domain.PageRequest.of(0, 100,
+                        Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "boardId")))
         ).getContent().stream()
                 .filter(board -> board.getNoticeType() == NoticeType.ALERT)
                 .limit(3)
@@ -313,22 +350,20 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         return alertBoards.stream()
                 .map(board -> {
                     Long fileCount = boardFileRepository.countByBoard_BoardIdAndDeletedFalse(board.getBoardId());
-                    return BoardResponse.from(board, getHashtags(board.getBoardId()), fileCount);
+                    return toResponse(board, fileCount);
                 })
                 .collect(Collectors.toList());
     }
 
     @Transactional
     public BoardFileResponse uploadFile(Long boardId, Long userId, MultipartFile file) throws IOException {
-        BoardEntity board = boardRepository.findByBoardId(boardId)
-                .orElseThrow(() -> new NotFoundException("게시판을 찾을 수 없습니다."));
-
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        BoardEntity board = loadReadableBoard(boardId, user);
 
         BoardPermissionStrategy strategy = findStrategy(board.getBoardType());
         if (!strategy.canUpdate(board, user)) {
-            throw new IllegalArgumentException("파일을 업로드할 권한이 없습니다.");
+            throw new ForbiddenException("파일을 업로드할 권한이 없습니다.");
         }
 
         String filePath = fileUploadService.uploadFile(file);
@@ -353,10 +388,15 @@ public class BoardService implements BaseService<BoardEntity, Long> {
 
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        try {
+            boardAccessPolicy.requireReadable(boardFile.getBoard(), user);
+        } catch (NotFoundException e) {
+            throw new NotFoundException("파일을 찾을 수 없습니다.");
+        }
 
         BoardPermissionStrategy strategy = findStrategy(boardFile.getBoard().getBoardType());
         if (!strategy.canUpdate(boardFile.getBoard(), user)) {
-            throw new IllegalArgumentException("파일을 삭제할 권한이 없습니다.");
+            throw new ForbiddenException("파일을 삭제할 권한이 없습니다.");
         }
 
         try {
@@ -369,20 +409,30 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         boardFileRepository.save(boardFile);
     }
 
-    public byte[] downloadFile(Long fileId) throws IOException {
-        BoardFileEntity boardFile = boardFileRepository.findByFileId(fileId)
-                .orElseThrow(() -> new NotFoundException("파일을 찾을 수 없습니다."));
-
-        if (boardFile.getDeleted()) {
-            throw new NotFoundException("삭제된 파일입니다.");
-        }
-
+    public byte[] readFile(BoardFileEntity boardFile) throws IOException {
         return fileStorageService.readFile(boardFile.getFilePath());
     }
 
-    public BoardFileEntity getBoardFile(Long fileId) {
-        return boardFileRepository.findByFileId(fileId)
+    public BoardFileEntity getReadableBoardFile(Long fileId, Long userId) {
+        BoardFileEntity boardFile = boardFileRepository.findByFileId(fileId)
                 .orElseThrow(() -> new NotFoundException("파일을 찾을 수 없습니다."));
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        try {
+            boardAccessPolicy.requireReadable(boardFile.getBoard(), user);
+        } catch (NotFoundException e) {
+            throw new NotFoundException("파일을 찾을 수 없습니다.");
+        }
+        if (Boolean.TRUE.equals(boardFile.getDeleted())) {
+            throw new NotFoundException("파일을 찾을 수 없습니다.");
+        }
+        return boardFile;
+    }
+
+    private BoardEntity loadReadableBoard(Long boardId, UserEntity user) {
+        BoardEntity board = boardRepository.findByBoardId(boardId)
+                .orElseThrow(() -> new NotFoundException(BoardAccessPolicy.NOT_FOUND_MESSAGE));
+        return boardAccessPolicy.requireReadable(board, user);
     }
 
     private List<BoardFileResponse> getFiles(Long boardId) {
@@ -397,5 +447,13 @@ public class BoardService implements BaseService<BoardEntity, Long> {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("지원하지 않는 게시판 타입입니다: " + boardType));
     }
-}
 
+    private List<com.sleekydz86.support.board.entity.BoardCommentEntity> sharedNoticeComments(BoardEntity board) {
+        String institution = boardAccessPolicy.currentInstitution();
+        if (institution == null) {
+            return List.of();
+        }
+        return boardCommentRepository.findByBoard_BoardIdAndInttCdAndDeletedFalseOrderByCreatedAtAsc(
+                board.getBoardId(), institution);
+    }
+}

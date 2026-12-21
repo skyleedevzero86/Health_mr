@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.controller;
 
+import com.sleekydz86.emrclinical.treatment.dto.TreatmentWaitingResponse;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
@@ -165,6 +166,21 @@ public class TreatmentController {
             @RequestParam(value = "reason", required = false) String reason) {
         List<TreatmentEntity> treatments = treatmentService.readTodayTreatments(userId, reason);
         return ResponseEntity.ok(treatments.stream().map(TreatmentResponse::from).toList());
+    }
+
+    @GetMapping("/waiting")
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE" })
+    public ResponseEntity<List<TreatmentWaitingResponse>> getWaitingBoard() {
+        return ResponseEntity.ok(treatmentService.getWaitingBoard());
+    }
+
+    @PostMapping("/{treatmentId}/call")
+    @AuthRole({ "DOCTOR", "NURSE" })
+    public ResponseEntity<Void> callPatient(
+            @AuthUser Long userId,
+            @PathVariable Long treatmentId) {
+        treatmentService.callPatient(treatmentId, userId, treatmentService.isDoctor(userId));
+        return ResponseEntity.ok().build();
     }
 
     @GetMapping("/checkin/{checkInId}")

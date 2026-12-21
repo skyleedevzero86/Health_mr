@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical.prescription.service;
 
+import com.sleekydz86.domain.common.tenant.TenantGuard;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.domain.common.service.BaseService;
@@ -147,44 +149,46 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     }
 
     public PrescriptionEntity getPrescriptionById(Long prescriptionId) {
-        return validateExists(prescriptionRepository, prescriptionId, "처방을 찾을 수 없습니다. ID: " + prescriptionId);
+        return TenantGuard.requireOwned(
+                validateExists(prescriptionRepository, prescriptionId, "처방을 찾을 수 없습니다. ID: " + prescriptionId),
+                "처방을 찾을 수 없습니다. ID: " + prescriptionId);
     }
 
     public PrescriptionEntity getPrescriptionByTreatmentId(Long treatmentId) {
-        return prescriptionRepository.findByTreatmentEntity_TreatmentId(treatmentId)
+        return prescriptionRepository.findByTreatmentIdAndInttCd(treatmentId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("해당 진료에 대한 처방을 찾을 수 없습니다. TreatmentId: " + treatmentId));
     }
 
     public Page<PrescriptionEntity> getPrescriptionsByPatientNo(Long patientNo, Pageable pageable) {
-        patientService.getPatientByNo(patientNo);
-        return prescriptionRepository.findByPatientEntity_PatientNo(patientNo, pageable);
+        patientService.getPatientInInstitution(patientNo);
+        return prescriptionRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable);
     }
 
     public Page<PrescriptionEntity> getPrescriptionsByDoctor(Long doctorId, Pageable pageable) {
-        userService.getUserById(doctorId);
-        return prescriptionRepository.findByPrescriptionDoc_Id(doctorId, pageable);
+        userService.getUserInInstitution(doctorId);
+        return prescriptionRepository.findByDoctorIdAndInttCd(doctorId, TenantContext.requireTenantId(), pageable);
     }
 
     public Page<PrescriptionEntity> getPrescriptionsByStatus(PrescriptionStatus status, Pageable pageable) {
-        return prescriptionRepository.findByPrescriptionStatus(status, pageable);
+        return prescriptionRepository.findByPrescriptionStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
     }
 
     public Page<PrescriptionEntity> getPrescriptionsByType(PrescriptionType type, Pageable pageable) {
-        return prescriptionRepository.findByPrescriptionType(type, pageable);
+        return prescriptionRepository.findByPrescriptionTypeAndInttCd(type, TenantContext.requireTenantId(), pageable);
     }
 
     public Page<PrescriptionEntity> getAllPrescriptions(Pageable pageable) {
-        return prescriptionRepository.findAll(pageable);
+        return prescriptionRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
     }
 
     public List<PrescriptionEntity> getPrescriptionsByDateRange(LocalDate start, LocalDate end) {
         LocalDateTime startDateTime = start.atStartOfDay();
         LocalDateTime endDateTime = end.atTime(23, 59, 59);
-        return prescriptionRepository.findByPrescriptionDateBetween(startDateTime, endDateTime);
+        return prescriptionRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId());
     }
 
     public List<PrescriptionEntity> getTodayPrescriptions() {
-        return prescriptionRepository.findTodayPrescriptions(LocalDate.now());
+        return prescriptionRepository.findByPeriodAndInttCd(LocalDate.now().atStartOfDay(), LocalDate.now().atTime(23, 59, 59), TenantContext.requireTenantId());
     }
 
     @Transactional(propagation = Propagation.SUPPORTS)
@@ -395,29 +399,58 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     }
 
     @Transactional
+    public PrescriptionEntity prescribePrescription(Long prescriptionId) {
+        PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
+        try {
+            prescription.prescribe();
+        } catch (IllegalStateException e) {
+            throw new BusinessException(e.getMessage());
+        }
+        return prescriptionRepository.save(prescription);
+    }
+
+    @Transactional
     public void dispensePrescription(Long prescriptionId) {
-        PrescriptionEntity prescription = getPrescriptionById(prescriptionId);
-        prescription.dispense();
+        PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
+        try {
+            prescription.dispense();
+        } catch (IllegalStateException e) {
+            throw new BusinessException(e.getMessage());
+        }
         prescriptionRepository.save(prescription);
     }
 
     @Transactional
     public void cancelPrescription(Long prescriptionId, String cancelReason) {
-        PrescriptionEntity prescription = getPrescriptionById(prescriptionId);
-        if (prescription.getPrescriptionStatus() == PrescriptionStatus.DISPENSED) {
-            throw new BusinessException("이미 조제된 처방은 취소할 수 없습니다.");
+        PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
+        if (prescription.isCancelled()) {
+            return;
         }
-        prescription.cancel(cancelReason);
+        try {
+            prescription.cancel(cancelReason);
+        } catch (IllegalStateException e) {
+            throw new BusinessException(e.getMessage());
+        }
         prescriptionRepository.save(prescription);
     }
 
+    private PrescriptionEntity getPrescriptionForUpdate(Long prescriptionId) {
+        return prescriptionRepository.findByIdAndInttCdForUpdate(prescriptionId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new com.sleekydz86.core.common.exception.custom.NotFoundException(
+                        "처방을 찾을 수 없습니다. ID: " + prescriptionId));
+    }
+
     private UserEntity resolveDoctor(Long userId) {
-        UserEntity user = userService.getUserById(userId);
-        if (user.getRole() == RoleType.DOCTOR) {
-            return user;
+        if (userId == null) {
+            throw new BusinessException("담당 의사를 지정해 주세요.");
         }
-        return userService.getUsersByRole(RoleType.DOCTOR).stream()
-                .findFirst()
-                .orElseThrow(() -> new BusinessException("진료 의사가 설정되지 않았습니다."));
+        UserEntity user = userService.getUserInInstitution(userId);
+        if (user.getRole() != RoleType.DOCTOR) {
+            throw new BusinessException("담당 의사는 의사 역할의 직원이어야 합니다.");
+        }
+        if (user.getAccountStatus() != com.sleekydz86.domain.user.type.AccountStatus.ACTIVE) {
+            throw new BusinessException("사용할 수 없는 계정은 담당 의사로 지정할 수 없습니다.");
+        }
+        return user;
     }
 }

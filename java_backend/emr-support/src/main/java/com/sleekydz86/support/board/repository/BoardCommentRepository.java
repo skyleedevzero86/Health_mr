@@ -11,6 +11,10 @@ public interface BoardCommentRepository extends BaseRepository<BoardCommentEntit
 
     Optional<BoardCommentEntity> findByCommentId(Long commentId);
 
+    List<BoardCommentEntity> findByBoard_BoardIdAndInttCdAndDeletedFalseOrderByCreatedAtAsc(Long boardId, String inttCd);
+
+    long countByBoard_BoardIdAndInttCdAndDeletedFalse(Long boardId, String inttCd);
+
     List<BoardCommentEntity> findByBoard_BoardIdAndDeletedFalseOrderByCreatedAtAsc(Long boardId);
 
     List<BoardCommentEntity> findByParentComment_CommentIdAndDeletedFalse(Long parentCommentId);

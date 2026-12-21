@@ -24,22 +24,18 @@ public class BoardCommentService implements BaseService<BoardCommentEntity, Long
     private final BoardCommentRepository boardCommentRepository;
     private final BoardRepository boardRepository;
     private final UserRepository userRepository;
+    private final BoardAccessPolicy boardAccessPolicy;
 
     @Transactional
     public CommentResponse createComment(Long boardId, Long userId, CommentCreateRequest request) {
-        BoardEntity board = boardRepository.findByBoardId(boardId)
-                .orElseThrow(() -> new NotFoundException("게시판을 찾을 수 없습니다."));
-
-        if (board.getDeleted()) {
-            throw new NotFoundException("삭제된 게시판입니다.");
-        }
-
         UserEntity author = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        BoardEntity board = loadReadableBoard(boardId, author);
 
         BoardCommentEntity parentComment = null;
         if (request.getParentCommentId() != null) {
             parentComment = boardCommentRepository.findByCommentId(request.getParentCommentId())
+                    .filter(parent -> parent.getBoard() != null && boardId.equals(parent.getBoard().getBoardId()))
                     .orElseThrow(() -> new NotFoundException("부모 댓글을 찾을 수 없습니다."));
         }
 
@@ -57,9 +53,18 @@ public class BoardCommentService implements BaseService<BoardCommentEntity, Long
         return CommentResponse.from(saved);
     }
 
-    public List<CommentResponse> getComments(Long boardId) {
-        List<BoardCommentEntity> comments = boardCommentRepository
-                .findByBoard_BoardIdAndDeletedFalseOrderByCreatedAtAsc(boardId);
+    public List<CommentResponse> getComments(Long boardId, Long userId) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        BoardEntity board = loadReadableBoard(boardId, user);
+        List<BoardCommentEntity> comments;
+        if (boardAccessPolicy.isSharedNotice(board)) {
+            String institution = boardAccessPolicy.currentInstitution();
+            comments = institution == null ? List.of()
+                    : boardCommentRepository.findByBoard_BoardIdAndInttCdAndDeletedFalseOrderByCreatedAtAsc(boardId, institution);
+        } else {
+            comments = boardCommentRepository.findByBoard_BoardIdAndDeletedFalseOrderByCreatedAtAsc(boardId);
+        }
         return comments.stream()
                 .map(CommentResponse::from)
                 .collect(Collectors.toList());
@@ -70,12 +75,14 @@ public class BoardCommentService implements BaseService<BoardCommentEntity, Long
         BoardCommentEntity comment = boardCommentRepository.findByCommentId(commentId)
                 .orElseThrow(() -> new NotFoundException("댓글을 찾을 수 없습니다."));
 
-        if (comment.getDeleted()) {
-            throw new NotFoundException("삭제된 댓글입니다.");
+        requireCommentBoardReadable(comment, userId);
+
+        if (Boolean.TRUE.equals(comment.getDeleted())) {
+            throw new NotFoundException("댓글을 찾을 수 없습니다.");
         }
 
         if (!comment.isWrittenBy(userId)) {
-            throw new IllegalArgumentException("댓글을 수정할 권한이 없습니다.");
+            throw new com.sleekydz86.core.common.exception.custom.ForbiddenException("댓글을 수정할 권한이 없습니다.");
         }
 
         comment.update(content);
@@ -87,8 +94,14 @@ public class BoardCommentService implements BaseService<BoardCommentEntity, Long
         BoardCommentEntity comment = boardCommentRepository.findByCommentId(commentId)
                 .orElseThrow(() -> new NotFoundException("댓글을 찾을 수 없습니다."));
 
+        requireCommentBoardReadable(comment, userId);
+
+        if (Boolean.TRUE.equals(comment.getDeleted())) {
+            throw new NotFoundException("댓글을 찾을 수 없습니다.");
+        }
+
         if (!comment.isWrittenBy(userId)) {
-            throw new IllegalArgumentException("댓글을 삭제할 권한이 없습니다.");
+            throw new com.sleekydz86.core.common.exception.custom.ForbiddenException("댓글을 삭제할 권한이 없습니다.");
         }
 
         comment.delete();
@@ -96,5 +109,19 @@ public class BoardCommentService implements BaseService<BoardCommentEntity, Long
         boardRepository.save(comment.getBoard());
     }
 
-}
+    private BoardEntity loadReadableBoard(Long boardId, UserEntity user) {
+        BoardEntity board = boardRepository.findByBoardId(boardId)
+                .orElseThrow(() -> new NotFoundException(BoardAccessPolicy.NOT_FOUND_MESSAGE));
+        return boardAccessPolicy.requireReadable(board, user);
+    }
 
+    private void requireCommentBoardReadable(BoardCommentEntity comment, Long userId) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
+        try {
+            boardAccessPolicy.requireReadable(comment.getBoard(), user);
+        } catch (NotFoundException e) {
+            throw new NotFoundException("댓글을 찾을 수 없습니다.");
+        }
+    }
+}

@@ -60,6 +60,9 @@ public class TreatmentEntity extends BaseEntity {
     @Column(name = "treatment_end_time")
     private LocalDateTime treatmentEndTime;
 
+    @Column(name = "called_at")
+    private LocalDateTime calledAt;
+
     @Column(name = "treatment_comment", columnDefinition = "TEXT")
     private String treatmentComment;
 
@@ -108,6 +111,13 @@ public class TreatmentEntity extends BaseEntity {
         }
     }
 
+    public void callPatient() {
+        if (this.treatmentStatus != TreatmentStatus.PENDING) {
+            throw new IllegalStateException("대기 중인 진료만 호출할 수 있습니다.");
+        }
+        this.calledAt = LocalDateTime.now();
+    }
+
     public void start() {
         if (this.treatmentStatus == TreatmentStatus.COMPLETED) {
             throw new IllegalStateException("완료된 진료는 시작할 수 없습니다.");
@@ -123,6 +133,12 @@ public class TreatmentEntity extends BaseEntity {
         if (this.treatmentStatus == TreatmentStatus.CANCELLED) {
             throw new IllegalStateException("취소된 진료는 완료할 수 없습니다.");
         }
+        if (this.treatmentStatus == TreatmentStatus.COMPLETED) {
+            throw new IllegalStateException("이미 완료된 진료입니다.");
+        }
+        if (this.treatmentStatus != TreatmentStatus.IN_PROGRESS) {
+            throw new IllegalStateException("진료를 시작한 뒤에만 완료할 수 있습니다.");
+        }
         this.treatmentStatus = TreatmentStatus.COMPLETED;
         this.treatmentEndTime = LocalDateTime.now();
         if (comment != null && !comment.isBlank()) {
@@ -133,6 +149,9 @@ public class TreatmentEntity extends BaseEntity {
     public void cancel(String reason) {
         if (this.treatmentStatus == TreatmentStatus.COMPLETED) {
             throw new IllegalStateException("완료된 진료는 취소할 수 없습니다.");
+        }
+        if (this.treatmentStatus == TreatmentStatus.CANCELLED) {
+            throw new IllegalStateException("이미 취소된 진료입니다.");
         }
         this.treatmentStatus = TreatmentStatus.CANCELLED;
         if (reason != null && !reason.isBlank()) {

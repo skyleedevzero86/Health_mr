@@ -16,4 +16,5 @@ public class DisabilityResponse {
     private String disabilityType;
     private String disabilityDeviceYN;
     private String disabilityDeviceType;
+    private String institutionCode;
 }

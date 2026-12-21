@@ -194,6 +194,14 @@ public class PrescriptionController {
         return ResponseEntity.ok(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
     }
 
+    @PostMapping("/{prescriptionId}/prescribe")
+    @AuthRole({"DOCTOR", "ADMIN"})
+    @AuditLog(action = AuditLog.ActionType.UPDATE)
+    public ResponseEntity<PrescriptionResponse> prescribePrescription(@PathVariable Long prescriptionId) {
+        PrescriptionEntity prescription = prescriptionService.prescribePrescription(prescriptionId);
+        return ResponseEntity.ok(PrescriptionResponse.from(prescription));
+    }
+
     @PostMapping("/{prescriptionId}/dispense")
     @AuthRole({"PHARMACIST", "ADMIN"})
     public ResponseEntity<Void> dispensePrescription(@PathVariable Long prescriptionId) {

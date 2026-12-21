@@ -13,12 +13,18 @@ import java.util.Optional;
 
 public interface DiagnosisCertificateRepository extends JpaRepository<DiagnosisCertificateEntity, Long> {
 
-    Optional<DiagnosisCertificateEntity> findByCertificateNumber(String certificateNumber);
+    Optional<DiagnosisCertificateEntity> findByCertificateNumberAndInttCd(String certificateNumber, String inttCd);
 
-    @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.patient.patientNo.value = :patientId")
-    Page<DiagnosisCertificateEntity> findByPatient_Id(@Param("patientId") Long patientId, Pageable pageable);
+    @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.patient.patientNo.value = :patientId AND d.inttCd = :inttCd")
+    Page<DiagnosisCertificateEntity> findByPatient_IdAndInttCd(@Param("patientId") Long patientId,
+            @Param("inttCd") String inttCd, Pageable pageable);
 
-    Page<DiagnosisCertificateEntity> findByDoctor_Id(Long doctorId, Pageable pageable);
+    @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.doctor.id = :doctorId AND d.inttCd = :inttCd")
+    Page<DiagnosisCertificateEntity> findByDoctor_IdAndInttCd(@Param("doctorId") Long doctorId,
+            @Param("inttCd") String inttCd, Pageable pageable);
+
+    @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.certificateId = :id AND d.inttCd = :inttCd")
+    Optional<DiagnosisCertificateEntity> findByIdAndInttCd(@Param("id") Long id, @Param("inttCd") String inttCd);
 
     @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.patient.patientNo.value = :patientNo")
     List<DiagnosisCertificateEntity> findByPatientNo(@Param("patientNo") Long patientNo);

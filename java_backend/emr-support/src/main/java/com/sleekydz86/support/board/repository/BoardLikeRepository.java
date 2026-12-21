@@ -18,5 +18,7 @@ public interface BoardLikeRepository extends BaseRepository<BoardLikeEntity, Lon
     List<BoardLikeEntity> findByUser_Id(Long userId);
 
     boolean existsByBoard_BoardIdAndUser_Id(Long boardId, Long userId);
+
+    long countByBoard_BoardIdAndInttCd(Long boardId, String inttCd);
 }
 

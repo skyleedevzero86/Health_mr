@@ -36,6 +36,10 @@ public class DepartmentService implements BaseService<DepartmentEntity, Long> {
         return departmentRepository.findAll();
     }
 
+    public List<DepartmentEntity> getAllDepartmentsOrdered() {
+        return departmentRepository.findAllByOrderByNameAsc();
+    }
+
     public Page<DepartmentEntity> getAllDepartments(Pageable pageable) {
         return departmentRepository.findAll(pageable);
     }

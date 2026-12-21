@@ -13,6 +13,13 @@ public interface AttendanceRepository extends BaseRepository<AttendanceEntity, L
 
     Optional<AttendanceEntity> findByAttendanceId(Long attendanceId);
 
+    @org.springframework.data.jpa.repository.Query("SELECT a FROM Attendance a JOIN FETCH a.userEntity WHERE a.inttCd = :inttCd "
+            + "AND a.attendanceTime.value >= :start AND a.attendanceTime.value < :end ORDER BY a.attendanceTime.value")
+    List<AttendanceEntity> findByInstitutionAndPeriod(
+            @org.springframework.data.repository.query.Param("inttCd") String inttCd,
+            @org.springframework.data.repository.query.Param("start") LocalDateTime start,
+            @org.springframework.data.repository.query.Param("end") LocalDateTime end);
+
     List<AttendanceEntity> findByUserEntity_Id(Long userId);
 
     List<AttendanceEntity> findByUserEntity_IdAndAttendanceTime_ValueBetween(

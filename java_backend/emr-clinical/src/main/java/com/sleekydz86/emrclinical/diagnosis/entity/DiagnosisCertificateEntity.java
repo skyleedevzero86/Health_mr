@@ -10,7 +10,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "diagnosis_certificate")
+@Table(name = "diagnosis_certificate", uniqueConstraints = @UniqueConstraint(
+        name = "uk_diagnosis_certificate_institution_number", columnNames = {"intt_cd", "certificate_number"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
@@ -21,7 +22,7 @@ public class DiagnosisCertificateEntity extends BaseEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long certificateId;
 
-    @Column(nullable = false, unique = true, length = 20)
+    @Column(name = "certificate_number", nullable = false, length = 20)
     private String certificateNumber;
 
     @ManyToOne(fetch = FetchType.LAZY)

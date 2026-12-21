@@ -1,5 +1,7 @@
 package com.sleekydz86.support.disability.service;
 
+import com.sleekydz86.core.common.exception.custom.NotFoundException;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -29,10 +31,7 @@ public class DisabilityService {
     @Transactional
     public DisabilityEntity registerDisability(DisabilityRegisterRequest request) {
 
-        PatientEntity patient = patientService.getPatientByNo(request.getPatientNo());
-        if (patient == null) {
-            throw new IllegalStateException("환자를 찾을 수 없습니다.");
-        }
+        PatientEntity patient = requirePatientInCurrentInstitution(request.getPatientNo());
 
       DisabilityEntity existingDisability = disabilityRepository.findByPatientEntity(patient);
         if (existingDisability != null) {
@@ -53,7 +52,26 @@ public class DisabilityService {
         return disabilityRepository.save(disabilityEntity);
     }
 
+    private PatientEntity requirePatientInCurrentInstitution(Long patientNo) {
+        return patientRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
+    }
+
+    public DisabilityResponse toResponse(DisabilityEntity entity) {
+        PatientEntity patient = entity.getPatientEntity();
+        return new DisabilityResponse(
+                entity.getDisabilityId(),
+                patient.getPatientNo().getValue(),
+                patient.getPatientName(),
+                entity.getDisabilityGrade(),
+                entity.getDisabilityType(),
+                entity.getDisabilityDeviceYNValue(),
+                entity.getDisabilityDeviceType(),
+                patient.getInttCd());
+    }
+
     public DisabilityResponse readDisabilityByPatientNo(Long patientNo) {
+        requirePatientInCurrentInstitution(patientNo);
         Optional<DisabilityEntity> disabilityEntityOptional =
                 disabilityRepository.findByPatientEntity_PatientNo(patientNo);
 
@@ -61,46 +79,30 @@ public class DisabilityService {
             DisabilityEntity disabilityEntity = disabilityEntityOptional.get();
             PatientEntity patient = disabilityEntity.getPatientEntity();
 
-            return new DisabilityResponse(
-                    disabilityEntity.getDisabilityId(),
-                    patient.getPatientNo().getValue(),
-                    patient.getPatientName(),
-                    disabilityEntity.getDisabilityGrade(),
-                    disabilityEntity.getDisabilityType(),
-                    disabilityEntity.getDisabilityDeviceYNValue(),
-                    disabilityEntity.getDisabilityDeviceType()
-            );
+            return toResponse(disabilityEntity);
         }
-        return null;
+        throw new NotFoundException("장애인 정보를 찾을 수 없습니다.");
     }
 
     public List<DisabilityResponse> readAllDisabilities() {
-        List<DisabilityEntity> disabilityEntities = disabilityRepository.findAll();
+        List<DisabilityEntity> disabilityEntities =
+                disabilityRepository.findAllByPatientInstitution(TenantContext.requireTenantId());
 
         return disabilityEntities.stream()
                 .map(disabilityEntity -> {
                     PatientEntity patient = disabilityEntity.getPatientEntity();
-                    return new DisabilityResponse(
-                            disabilityEntity.getDisabilityId(),
-                            patient.getPatientNo().getValue(),
-                            patient.getPatientName(),
-                            disabilityEntity.getDisabilityGrade(),
-                            disabilityEntity.getDisabilityType(),
-                            disabilityEntity.getDisabilityDeviceYNValue(),
-                            disabilityEntity.getDisabilityDeviceType()
-                    );
+                    return toResponse(disabilityEntity);
                 })
                 .toList();
     }
 
     @Transactional
     public DisabilityEntity updateDisability(Long patientNo, DisabilityUpdateRequest request) {
-        PatientEntity patientEntity = patientRepository.findByPatientNo(patientNo)
-                .orElseThrow(() -> new RuntimeException("해당 환자 정보가 없습니다."));
+        PatientEntity patientEntity = requirePatientInCurrentInstitution(patientNo);
 
         DisabilityEntity disabilityEntity = disabilityRepository.findByPatientEntity(patientEntity);
         if (disabilityEntity == null) {
-            throw new RuntimeException("해당 장애인 정보가 없습니다.");
+            throw new NotFoundException("장애인 정보를 찾을 수 없습니다.");
         }
 
         Boolean needsAssistiveDevice;
@@ -132,24 +134,15 @@ public class DisabilityService {
     @Transactional
     public DisabilityResponse deleteDisability(Long patientNo) {
 
-        PatientEntity patientEntity = patientRepository.findByPatientNo(patientNo)
-                .orElseThrow(() -> new RuntimeException("해당 환자 정보가 없습니다."));
+        PatientEntity patientEntity = requirePatientInCurrentInstitution(patientNo);
 
-   DisabilityEntity disabilityEntity = disabilityRepository.findByPatientEntity(patientEntity);
+        DisabilityEntity disabilityEntity = disabilityRepository.findByPatientEntity(patientEntity);
         if (disabilityEntity == null) {
-            throw new RuntimeException("해당 장애인 정보가 없습니다.");
+            throw new NotFoundException("장애인 정보를 찾을 수 없습니다.");
         }
 
         PatientEntity patient = disabilityEntity.getPatientEntity();
-        DisabilityResponse deletedDisability = new DisabilityResponse(
-                disabilityEntity.getDisabilityId(),
-                patient.getPatientNo().getValue(),
-                patient.getPatientName(),
-                disabilityEntity.getDisabilityGrade(),
-                disabilityEntity.getDisabilityType(),
-                disabilityEntity.getDisabilityDeviceYNValue(),
-                disabilityEntity.getDisabilityDeviceType()
-        );
+        DisabilityResponse deletedDisability = toResponse(disabilityEntity);
 
         disabilityRepository.delete(disabilityEntity);
 
@@ -159,9 +152,6 @@ public class DisabilityService {
     public DisabilityWithCareInstitutionResponse getDisabilityWithRecommendations(Long patientNo) {
         DisabilityResponse disabilityInfo = readDisabilityByPatientNo(patientNo);
 
-        if (disabilityInfo == null) {
-            return null;
-        }
 
         List<CareInstitutionRecommendationResponse> recommendations =
             careInstitutionService.recommendInstitutions(patientNo);

@@ -64,8 +64,9 @@ public class BoardController {
             @AuthUser Long userId,
             @RequestParam(required = false) BoardType boardType,
             @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) String keyword,
             @PageableDefault(size = 20) Pageable pageable) {
-        BoardListResponse response = boardService.getBoards(boardType, departmentId, pageable, userId);
+        BoardListResponse response = boardService.getBoards(boardType, departmentId, keyword, pageable, userId);
         return ResponseEntity.ok(Map.of(
                 "message", "게시판 목록 조회 성공",
                 "data", response
@@ -144,16 +145,20 @@ public class BoardController {
 
     @GetMapping("/files/{fileId}/download")
     @AuthRole
-    public ResponseEntity<Resource> downloadFile(@PathVariable Long fileId) throws IOException {
-        com.sleekydz86.support.board.entity.BoardFileEntity boardFile = 
-                boardService.getBoardFile(fileId);
-        byte[] fileData = boardService.downloadFile(fileId);
+    public ResponseEntity<Resource> downloadFile(
+            @AuthUser Long userId,
+            @PathVariable Long fileId) throws IOException {
+        com.sleekydz86.support.board.entity.BoardFileEntity boardFile =
+                boardService.getReadableBoardFile(fileId, userId);
+        byte[] fileData = boardService.readFile(boardFile);
         
         ByteArrayResource resource = new ByteArrayResource(fileData);
         
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, 
-                        "attachment; filename=\"" + boardFile.getOriginalFilename() + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, org.springframework.http.ContentDisposition.attachment()
+                        .filename(boardFile.getOriginalFilename() != null ? boardFile.getOriginalFilename() : "file",
+                                java.nio.charset.StandardCharsets.UTF_8)
+                        .build().toString())
                 .contentType(MediaType.parseMediaType(boardFile.getContentType() != null ? 
                         boardFile.getContentType() : "application/octet-stream"))
                 .body(resource);

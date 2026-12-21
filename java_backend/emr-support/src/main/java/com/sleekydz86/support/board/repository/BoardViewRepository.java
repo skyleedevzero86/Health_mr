@@ -16,5 +16,9 @@ public interface BoardViewRepository extends BaseRepository<BoardViewEntity, Lon
     List<BoardViewEntity> findByBoard_BoardIdOrderByViewedAtDesc(Long boardId);
 
     boolean existsByBoard_BoardIdAndUser_Id(Long boardId, Long userId);
+
+    List<BoardViewEntity> findByBoard_BoardIdAndInttCdOrderByViewedAtDesc(Long boardId, String inttCd);
+
+    long countByBoard_BoardIdAndInttCd(Long boardId, String inttCd);
 }
 

@@ -37,6 +37,13 @@ public class BoardResponse {
 
     private List<String> hashtags;
 
+    private java.time.LocalDate endDate;
+
+    public BoardResponse withCounts(long views, long likes, long comments) {
+        return new BoardResponse(boardId, authorId, authorName, departmentId, departmentName, boardType, noticeType,
+                title, content, views, likes, comments, fileCount, createdAt, updatedAt, hashtags, endDate);
+    }
+
     public static BoardResponse from(BoardEntity entity, List<String> hashtags, Long fileCount) {
         return new BoardResponse(
                 entity.getBoardId(),
@@ -54,7 +61,8 @@ public class BoardResponse {
                 fileCount != null ? fileCount : 0L,
                 entity.getCreatedAt(),
                 entity.getUpdatedAt(),
-                hashtags
+                hashtags,
+                entity.getEndDate()
         );
     }
 }

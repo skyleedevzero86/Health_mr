@@ -24,6 +24,7 @@ public class FileUploadService {
     public String uploadFile(MultipartFile file) throws IOException {
         validateFile(file);
         validateFileType(file);
+        validateFileSignature(file);
         validateFileName(file.getOriginalFilename());
 
         return fileStorageService.saveFile(file);
@@ -45,6 +46,17 @@ public class FileUploadService {
 
         if (contentType == null || !allowedTypeList.contains(contentType)) {
             throw new IllegalArgumentException("허용되지 않은 파일 타입입니다. 허용 타입: " + allowedTypes);
+        }
+    }
+
+    private void validateFileSignature(MultipartFile file) throws IOException {
+        byte[] head = new byte[8];
+        int read;
+        try (java.io.InputStream in = file.getInputStream()) {
+            read = in.readNBytes(head, 0, head.length);
+        }
+        if (!FileSignature.matches(file.getContentType(), head, read)) {
+            throw new IllegalArgumentException("파일 내용이 선언된 파일 형식과 맞지 않습니다.");
         }
     }
 

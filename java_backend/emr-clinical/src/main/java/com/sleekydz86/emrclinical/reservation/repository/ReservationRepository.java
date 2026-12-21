@@ -33,6 +33,21 @@ public interface ReservationRepository extends BaseRepository<ReservationEntity,
 
     List<ReservationEntity> findByUserEntity_Id(Long userId);
 
+    @Query("SELECT r FROM Reservation r WHERE r.patientEntity.patientNo.value = :patientNo AND r.inttCd = :inttCd")
+    Page<ReservationEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd, Pageable pageable);
+
+    @Query("SELECT r FROM Reservation r WHERE r.reservationDate BETWEEN :start AND :end AND r.inttCd = :inttCd ORDER BY r.reservationDate ASC")
+    List<ReservationEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("inttCd") String inttCd);
+
+    @Query("SELECT r FROM Reservation r WHERE r.reservationStatus = :status AND r.inttCd = :inttCd")
+    Page<ReservationEntity> findByStatusAndInttCd(@Param("status") ReservationStatus status, @Param("inttCd") String inttCd, Pageable pageable);
+
+    @Query("SELECT r FROM Reservation r WHERE r.userEntity.id = :doctorId AND r.inttCd = :inttCd")
+    List<ReservationEntity> findByDoctorIdAndInttCd(@Param("doctorId") Long doctorId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT r FROM Reservation r WHERE r.inttCd = :inttCd")
+    Page<ReservationEntity> findAllByInttCd(@Param("inttCd") String inttCd, Pageable pageable);
+
     @Query("SELECT COUNT(r) > 0 FROM Reservation r WHERE r.patientEntity.patientNo.value = :patientNo AND r.reservationDate = :date")
     boolean existsByPatientEntity_PatientNoAndReservationDate(@Param("patientNo") Long patientNo, @Param("date") LocalDateTime date);
     Page<ReservationEntity> findAll(Pageable pageable);

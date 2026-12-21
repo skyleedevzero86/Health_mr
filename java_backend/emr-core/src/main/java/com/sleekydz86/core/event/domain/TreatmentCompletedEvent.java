@@ -6,8 +6,14 @@ import java.util.UUID;
 public record TreatmentCompletedEvent(
         Long treatmentId,
         Long patientNo,
-        String treatmentType
+        String treatmentType,
+        String institutionCode
 ) implements DomainEvent {
+
+    public TreatmentCompletedEvent(Long treatmentId, Long patientNo, String treatmentType) {
+        this(treatmentId, patientNo, treatmentType, null);
+    }
+
     @Override
     public UUID getEventId() {
         return UUID.randomUUID();

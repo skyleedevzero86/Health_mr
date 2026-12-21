@@ -7,6 +7,8 @@ import com.sleekydz86.support.board.type.BoardType;
 import com.sleekydz86.support.board.type.NoticeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
@@ -16,18 +18,31 @@ public interface BoardRepository extends BaseRepository<BoardEntity, Long> {
 
     Optional<BoardEntity> findByBoardId(Long boardId);
 
-    Page<BoardEntity> findByBoardTypeAndDeletedFalse(BoardType boardType, Pageable pageable);
+    @Query("""
+            select b from Board b left join b.department d
+            where b.deleted = false
+              and ((:institution is not null and b.inttCd = :institution)
+                   or (b.inttCd is null and b.boardType = :noticeType))
+              and (:boardType is null or b.boardType = :boardType)
+              and (b.endDate is null or b.endDate >= current_date or :allDepartments = true)
+              and (b.boardType <> :departmentType or :allDepartments = true or d.id = :userDepartmentId)
+              and (:departmentFilter is null or d.id = :departmentFilter)
+              and (:pattern is null or lower(b.title) like :pattern escape '!' or lower(b.content) like :pattern escape '!')
+            """)
+    Page<BoardEntity> findVisibleBoards(
+            @Param("institution") String institution,
+            @Param("boardType") BoardType boardType,
+            @Param("userDepartmentId") Long userDepartmentId,
+            @Param("allDepartments") boolean allDepartments,
+            @Param("departmentFilter") Long departmentFilter,
+            @Param("pattern") String pattern,
+            @Param("noticeType") BoardType noticeType,
+            @Param("departmentType") BoardType departmentType,
+            Pageable pageable);
 
-    Page<BoardEntity> findByBoardTypeAndDepartmentAndDeletedFalse(
-            BoardType boardType, DepartmentEntity department, Pageable pageable);
 
-    Page<BoardEntity> findByDeletedFalse(Pageable pageable);
 
-    List<BoardEntity> findByAuthor_IdAndDeletedFalse(Long userId);
 
-    List<BoardEntity> findByDepartment_IdAndDeletedFalse(Long departmentId);
 
-    Page<BoardEntity> findByBoardTypeAndNoticeTypeAndDeletedFalse(
-            BoardType boardType, NoticeType noticeType, Pageable pageable);
 }
 

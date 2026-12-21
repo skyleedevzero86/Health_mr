@@ -1,5 +1,11 @@
 package com.sleekydz86.emrclinical.reservation.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.notification.service.NotificationDraft;
+import com.sleekydz86.domain.notification.service.NotificationPublisher;
+import com.sleekydz86.domain.notification.type.NotificationType;
+import com.sleekydz86.domain.user.type.RoleType;
+import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.event.domain.ReservationCreatedEvent;
@@ -45,6 +51,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     private final CheckInService checkInService;
     private final ReservationNotificationService reservationNotificationService;
     private final AuditService auditService;
+    private final NotificationPublisher notificationPublisher;
 
     @Value("${clinical.integration.auto-create-checkin-on-reservation-complete:true}")
     private boolean autoCreateCheckInOnReservationComplete;
@@ -176,38 +183,41 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     }
 
     public ReservationEntity getReservationById(Long reservationId) {
-        return validateExists(reservationRepository, reservationId, "예약을 찾을 수 없습니다. ID: " + reservationId);
+        return TenantGuard.requireOwned(
+                validateExists(reservationRepository, reservationId, "예약을 찾을 수 없습니다. ID: " + reservationId),
+                "예약을 찾을 수 없습니다. ID: " + reservationId);
     }
 
     public Page<ReservationEntity> getReservationsByPatientNo(Long patientNo, Pageable pageable) {
 
-        patientService.getPatientByNo(patientNo);
-        return reservationRepository.findByPatientEntity_PatientNo(patientNo, pageable);
+        patientService.getPatientInInstitution(patientNo);
+        return reservationRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable);
     }
 
     public List<ReservationEntity> getReservationsByDate(LocalDate date) {
-        return reservationRepository.findTodayReservations(date);
+        return reservationRepository.findByPeriodAndInttCd(
+                date.atStartOfDay(), date.atTime(23, 59, 59), TenantContext.requireTenantId());
     }
 
     public List<ReservationEntity> getReservationsByDateRange(LocalDate start, LocalDate end) {
         LocalDateTime startDateTime = start.atStartOfDay();
         LocalDateTime endDateTime = end.atTime(23, 59, 59);
-        return reservationRepository.findByReservationDateBetween(startDateTime, endDateTime);
+        return reservationRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId());
     }
 
     public List<ReservationEntity> getTodayReservations() {
-        return reservationRepository.findTodayReservations(LocalDate.now());
+        return getReservationsByDate(LocalDate.now());
     }
 
     public Page<ReservationEntity> getReservationsByStatus(ReservationStatus status, Pageable pageable) {
-        return reservationRepository.findByReservationStatus(status, pageable);
+        return reservationRepository.findByStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
     }
 
     public List<ReservationEntity> getReservationsByDoctor(Long doctorId, LocalDate date) {
 
-        userService.getUserById(doctorId);
+        userService.getUserInInstitution(doctorId);
 
-        List<ReservationEntity> allReservations = reservationRepository.findByUserEntity_Id(doctorId);
+        List<ReservationEntity> allReservations = reservationRepository.findByDoctorIdAndInttCd(doctorId, TenantContext.requireTenantId());
 
         if (date != null) {
             return allReservations.stream()
@@ -218,8 +228,16 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
         return allReservations;
     }
 
+    private void notifyReservation(ReservationEntity reservation, NotificationType type, String title, String body, String dedupeKey) {
+        java.util.List<Long> extra = reservation.getUserEntity() != null
+                ? java.util.List.of(reservation.getUserEntity().getId()) : java.util.List.of();
+        notificationPublisher.publish(new NotificationDraft(
+                TenantContext.requireTenantId(), java.util.Set.of(RoleType.STAFF), extra, type, title, body,
+                "RESERVATION", String.valueOf(reservation.getReservationId()), dedupeKey));
+    }
+
     public Page<ReservationEntity> getAllReservations(Pageable pageable) {
-        return reservationRepository.findAll(pageable);
+        return reservationRepository.findAllByInttCd(TenantContext.requireTenantId(), pageable);
     }
 
     @Transactional
@@ -267,6 +285,9 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
                     saved.getReservationDate()));
 
             reservationNotificationService.sendReservationUpdatedNotification(saved);
+            notifyReservation(saved, NotificationType.RESERVATION_CHANGED, "예약 변경",
+                    "예약 번호 " + saved.getReservationId() + " 의 일정이 변경되었습니다.",
+                    "RES_UPDATE:" + saved.getReservationId() + ":" + saved.getReservationDate());
         }
 
         return saved;
@@ -298,6 +319,9 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
                 cancelReason));
 
         reservationNotificationService.sendReservationCancelledNotification(reservation, cancelReason);
+        notifyReservation(reservation, NotificationType.RESERVATION_CANCELLED, "예약 취소",
+                "예약 번호 " + reservation.getReservationId() + " 이 취소되었습니다.",
+                "RES_CANCEL:" + reservation.getReservationId());
     }
 
     @Transactional

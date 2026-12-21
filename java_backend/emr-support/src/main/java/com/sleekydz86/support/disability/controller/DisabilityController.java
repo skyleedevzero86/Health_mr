@@ -34,7 +34,7 @@ public class DisabilityController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "message", "등록 성공",
                 "patientName", patientName,
-                "data", responseData
+                "data", disabilityService.toResponse(responseData)
         ));
     }
 
@@ -66,7 +66,7 @@ public class DisabilityController {
         DisabilityEntity updatedData = disabilityService.updateDisability(patientNo, request);
         return ResponseEntity.ok(Map.of(
                 "message", "수정 성공",
-                "data", updatedData
+                "data", disabilityService.toResponse(updatedData)
         ));
     }
 

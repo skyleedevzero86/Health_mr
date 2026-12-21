@@ -24,10 +24,12 @@ SELECT
         FROM treatments t
         WHERE t.treatment_date IS NOT NULL
           AND DATE(t.treatment_date) = :target_date
+          AND t.intt_cd = :intt_cd
     ), 0) AS UNSIGNED) AS unique_patient_count,
     CAST(COALESCE(SUM(v.total_medical_fee), 0) AS UNSIGNED) AS total_fee
 FROM analytics_treatment_daily v
 WHERE v.metric_date = :target_date
+  AND v.intt_cd = :intt_cd
 """
 
 MYSQL_PAYMENT_SQL = """
@@ -37,6 +39,7 @@ SELECT
     CAST(COALESCE(SUM(unpaid_amount), 0) AS UNSIGNED) AS unpaid_amount
 FROM analytics_payment_daily
 WHERE metric_date = :target_date
+  AND intt_cd = :intt_cd
 """
 
 CLICKHOUSE_TREATMENT_SQL = """
@@ -47,6 +50,7 @@ SELECT
     sum(total_medical_fee) AS total_fee
 FROM analytics_treatment_daily
 WHERE metric_date = %(target_date)s
+  AND intt_cd = %(intt_cd)s
 """
 
 CLICKHOUSE_PAYMENT_SQL = """
@@ -56,6 +60,7 @@ SELECT
     sum(unpaid_amount) AS unpaid_amount
 FROM analytics_payment_daily
 WHERE metric_date = %(target_date)s
+  AND intt_cd = %(intt_cd)s
 """
 
 
@@ -84,6 +89,7 @@ def default_target_date() -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description="MySQL-ClickHouse 데이터 정합성 검증")
     parser.add_argument("--target-date", default=default_target_date(), help="검증 대상 날짜(YYYY-MM-DD)")
+    parser.add_argument("--institution", required=True, help="기관 코드. 기관별로 나누어 검증한다")
     args = parser.parse_args()
 
     settings = load_settings()
@@ -92,8 +98,8 @@ def main() -> None:
     logger.info("데이터 정합성 검증 시작: %s", args.target_date)
 
     engine = create_mysql_engine(settings)
-    mysql_treatment = fetch_rows(engine, MYSQL_TREATMENT_SQL, {"target_date": args.target_date})
-    mysql_payment = fetch_rows(engine, MYSQL_PAYMENT_SQL, {"target_date": args.target_date})
+    mysql_treatment = fetch_rows(engine, MYSQL_TREATMENT_SQL, {"target_date": args.target_date, "intt_cd": args.institution})
+    mysql_payment = fetch_rows(engine, MYSQL_PAYMENT_SQL, {"target_date": args.target_date, "intt_cd": args.institution})
     mysql_t = mysql_treatment[0] if mysql_treatment else {
         "total_count": 0,
         "visit_patient_count": 0,
@@ -106,8 +112,8 @@ def main() -> None:
     mysql_r = mysql_read_audit[0] if mysql_read_audit else {"read_count": 0, "user_count": 0}
 
     ch_client = create_clickhouse_client(settings)
-    ch_t_result = ch_client.query(CLICKHOUSE_TREATMENT_SQL, parameters={"target_date": args.target_date})
-    ch_p_result = ch_client.query(CLICKHOUSE_PAYMENT_SQL, parameters={"target_date": args.target_date})
+    ch_t_result = ch_client.query(CLICKHOUSE_TREATMENT_SQL, parameters={"target_date": args.target_date, "intt_cd": args.institution})
+    ch_p_result = ch_client.query(CLICKHOUSE_PAYMENT_SQL, parameters={"target_date": args.target_date, "intt_cd": args.institution})
     ch_t_row = ch_t_result.first_row if ch_t_result.row_count > 0 else (0, 0, 0, 0)
     ch_p_row = ch_p_result.first_row if ch_p_result.row_count > 0 else (0, 0, 0)
     ch_r_result = ch_client.query(CLICKHOUSE_READ_AUDIT_SQL, parameters={"target_date": args.target_date})

@@ -1,5 +1,10 @@
 package com.sleekydz86.emrclinical.treatment.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.notification.service.NotificationDraft;
+import com.sleekydz86.domain.notification.service.NotificationPublisher;
+import com.sleekydz86.domain.notification.type.NotificationType;
+import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.core.clinical.TreatmentPaymentGuard;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
@@ -21,6 +26,7 @@ import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
 import com.sleekydz86.emrclinical.checkin.service.CheckInService;
 import com.sleekydz86.emrclinical.reservation.service.ReservationService;
 import com.sleekydz86.emrclinical.treatment.dto.TreatmentCompleteRequest;
+import com.sleekydz86.emrclinical.treatment.dto.TreatmentWaitingResponse;
 import com.sleekydz86.emrclinical.treatment.dto.TreatmentCreateRequest;
 import com.sleekydz86.emrclinical.treatment.dto.TreatmentUpdateRequest;
 import com.sleekydz86.emrclinical.treatment.emergency.EmergencyTreatmentEntity;
@@ -66,6 +72,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     private final TreatmentNotificationService treatmentNotificationService;
     private final ObjectProvider<TreatmentPaymentGuard> treatmentPaymentGuard;
     private final AuditService auditService;
+    private final NotificationPublisher notificationPublisher;
 
     @Value("${clinical.integration.auto-complete-reservation-on-treatment-complete:true}")
     private boolean autoCompleteReservationOnTreatmentComplete;
@@ -250,43 +257,43 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     }
 
     public TreatmentEntity getTreatmentById(Long treatmentId) {
-        return treatmentRepository.findDetailById(treatmentId)
-                .orElseGet(() -> validateExists(treatmentRepository, treatmentId, "진료를 찾을 수 없습니다. ID: " + treatmentId));
+        return treatmentRepository.findDetailByIdAndInttCd(treatmentId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("진료를 찾을 수 없습니다. ID: " + treatmentId));
     }
 
     public Page<TreatmentEntity> getTreatmentsByPatientNo(Long patientNo, Pageable pageable) {
 
-        patientService.getPatientByNo(patientNo);
-        return treatmentRepository.findByPatientEntity_PatientNo(patientNo, pageable);
+        patientService.getPatientInInstitution(patientNo);
+        return treatmentRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable);
     }
 
     public Page<TreatmentEntity> getTreatmentsByDoctor(Long doctorId, Pageable pageable) {
 
-        userService.getUserById(doctorId);
-        return treatmentRepository.findByTreatmentDoc_Id(doctorId, pageable);
+        userService.getUserInInstitution(doctorId);
+        return treatmentRepository.findByDoctorIdAndInttCd(doctorId, TenantContext.requireTenantId(), pageable);
     }
 
 
     public Page<TreatmentEntity> getTreatmentsByType(TreatmentType type, Pageable pageable) {
-        return treatmentRepository.findByTreatmentType(type, pageable);
+        return treatmentRepository.findByTreatmentTypeAndInttCd(type, TenantContext.requireTenantId(), pageable);
     }
 
     public Page<TreatmentEntity> getTreatmentsByStatus(TreatmentStatus status, Pageable pageable) {
-        return treatmentRepository.findByTreatmentStatus(status, pageable);
+        return treatmentRepository.findByTreatmentStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
     }
 
     public List<TreatmentEntity> getTreatmentsByDateRange(LocalDate start, LocalDate end) {
         LocalDateTime startDateTime = start.atStartOfDay();
         LocalDateTime endDateTime = end.atTime(23, 59, 59);
-        return treatmentRepository.findByTreatmentDateBetween(startDateTime, endDateTime);
+        return treatmentRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId());
     }
 
     public List<TreatmentEntity> getTodayTreatments() {
-        return treatmentRepository.findTodayTreatments(LocalDate.now());
+        return treatmentRepository.findByPeriodAndInttCd(LocalDate.now().atStartOfDay(), LocalDate.now().atTime(23, 59, 59), TenantContext.requireTenantId());
     }
 
     public TreatmentEntity getTreatmentByCheckInId(Long checkInId) {
-        List<TreatmentEntity> treatments = treatmentRepository.findByCheckInEntity_CheckInId(checkInId);
+        List<TreatmentEntity> treatments = treatmentRepository.findByCheckInIdAndInttCd(checkInId, TenantContext.requireTenantId());
         if (treatments.isEmpty()) {
             throw new NotFoundException("해당 접수에 대한 진료를 찾을 수 없습니다. CheckInId: " + checkInId);
         }
@@ -294,11 +301,85 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     }
 
     public Page<TreatmentEntity> getAllTreatments(Pageable pageable) {
-        return treatmentRepository.findAll(pageable);
+        return treatmentRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
     }
+    public boolean isDoctor(Long userId) {
+        return userService.getUserById(userId).getRole() == com.sleekydz86.domain.user.type.RoleType.DOCTOR;
+    }
+
+    @Transactional
+    public void callPatient(Long treatmentId, Long callerId, boolean ownTreatmentOnly) {
+        TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
+        if (ownTreatmentOnly && (treatment.getTreatmentDoc() == null
+                || !treatment.getTreatmentDoc().getId().equals(callerId))) {
+            throw new com.sleekydz86.core.common.exception.custom.ForbiddenException("본인 진료만 호출할 수 있습니다.");
+        }
+        if (treatment.getTreatmentStatus() != TreatmentStatus.PENDING) {
+            throw new BusinessException("대기 중인 진료만 호출할 수 있습니다.");
+        }
+        treatment.callPatient();
+        treatmentRepository.save(treatment);
+        String minute = java.time.LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString();
+        notificationPublisher.publish(new NotificationDraft(
+                TenantContext.requireTenantId(), java.util.Set.of(RoleType.NURSE, RoleType.STAFF), null,
+                NotificationType.TREATMENT_CALLED, "진료실 호출", "진료 번호 " + treatmentId + " 환자를 호출했습니다.",
+                "TREATMENT", String.valueOf(treatmentId), "CALL:" + treatmentId + ":" + minute));
+    }
+
+    public List<TreatmentWaitingResponse> getWaitingBoard() {
+        String institution = TenantContext.requireTenantId();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        List<TreatmentEntity> treatments = treatmentRepository.findWaitingByInstitution(
+                institution, List.of(TreatmentStatus.PENDING, TreatmentStatus.IN_PROGRESS),
+                today.atStartOfDay(), today.plusDays(1).atStartOfDay());
+        java.util.Map<Long, Integer> orderByDoctor = new java.util.HashMap<>();
+        List<TreatmentWaitingResponse> result = new java.util.ArrayList<>();
+        for (TreatmentEntity t : treatments) {
+            Long doctorId = t.getTreatmentDoc() != null ? t.getTreatmentDoc().getId() : null;
+            Integer order = null;
+            if (t.getTreatmentStatus() == TreatmentStatus.PENDING) {
+                order = orderByDoctor.merge(doctorId == null ? -1L : doctorId, 1, Integer::sum);
+            }
+            boolean inProgress = t.getTreatmentStatus() == TreatmentStatus.IN_PROGRESS;
+            result.add(new TreatmentWaitingResponse(
+                    t.getTreatmentId(),
+                    t.getTreatmentDoc() != null ? t.getTreatmentDoc().getName() : null,
+                    t.getDepartmentEntity() != null ? t.getDepartmentEntity().getName() : t.getTreatmentDept(),
+                    t.getTreatmentStatus().name(),
+                    inProgress ? "진료 중" : "대기",
+                    t.getPatientEntity() != null
+                            ? com.sleekydz86.core.security.masking.util.DataMaskingUtil.maskName(t.getPatientEntity().getPatientName())
+                            : null,
+                    order,
+                    t.getCalledAt() != null,
+                    t.getCalledAt(),
+                    t.getTreatmentDate()));
+        }
+        return result;
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            action.run();
+                        }
+                    });
+        } else {
+            action.run();
+        }
+    }
+
+    private TreatmentEntity getTreatmentForUpdate(Long treatmentId) {
+        return treatmentRepository.findByIdAndInttCdForUpdate(treatmentId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("진료를 찾을 수 없습니다. ID: " + treatmentId));
+    }
+
     @Transactional
     public TreatmentEntity updateTreatment(Long treatmentId, TreatmentUpdateRequest request) {
-        TreatmentEntity treatment = getTreatmentById(treatmentId);
+        TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
         if (treatment.getTreatmentStatus() == TreatmentStatus.COMPLETED) {
             throw new BusinessException("완료된 진료는 수정할 수 없습니다.");
@@ -315,7 +396,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
 
         UserEntity doctor = null;
         if (request.getDoctorId() != null) {
-            doctor = userService.getUserById(request.getDoctorId());
+            doctor = resolveDoctor(request.getDoctorId());
         }
 
         treatment.update(request.getComment(), department, doctor);
@@ -325,7 +406,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
 
     @Transactional
     public void startTreatment(Long treatmentId) {
-        TreatmentEntity treatment = getTreatmentById(treatmentId);
+        TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
         if (treatment.getTreatmentStatus() == TreatmentStatus.IN_PROGRESS) {
             throw new BusinessException("이미 진행 중인 진료입니다.");
@@ -335,13 +416,17 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
             throw new BusinessException("완료된 진료는 시작할 수 없습니다.");
         }
 
+        if (treatment.getTreatmentStatus() == TreatmentStatus.CANCELLED) {
+            throw new BusinessException("취소된 진료는 시작할 수 없습니다.");
+        }
+
         treatment.start();
         treatmentRepository.save(treatment);
     }
 
     @Transactional
     public void completeTreatment(Long treatmentId, TreatmentCompleteRequest request) {
-        TreatmentEntity treatment = getTreatmentById(treatmentId);
+        TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
         if (treatment.getTreatmentStatus() == TreatmentStatus.COMPLETED) {
             throw new BusinessException("이미 완료된 진료입니다.");
@@ -349,6 +434,10 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
 
         if (treatment.getTreatmentStatus() == TreatmentStatus.CANCELLED) {
             throw new BusinessException("취소된 진료는 완료할 수 없습니다.");
+        }
+
+        if (treatment.getTreatmentStatus() != TreatmentStatus.IN_PROGRESS) {
+            throw new BusinessException("진료를 시작한 뒤에만 완료할 수 있습니다.");
         }
 
         treatment.complete(request.getComment());
@@ -361,15 +450,16 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         eventPublisher.publish(new TreatmentCompletedEvent(
                 treatment.getTreatmentId(),
                 resolvePatientNo(treatment),
-                treatment.getTreatmentType().name()
+                treatment.getTreatmentType().name(),
+                TenantContext.getTenantId()
         ));
 
-        treatmentNotificationService.sendTreatmentCompletedNotification(treatment);
+        runAfterCommit(treatmentNotificationService.prepareTreatmentCompletedNotification(treatment));
     }
 
     @Transactional
     public void cancelTreatment(Long treatmentId, String cancelReason) {
-        TreatmentEntity treatment = getTreatmentById(treatmentId);
+        TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
         if (treatment.getTreatmentStatus() == TreatmentStatus.CANCELLED) {
             throw new BusinessException("이미 취소된 진료입니다.");
@@ -455,12 +545,16 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     }
 
     private UserEntity resolveDoctor(Long userId) {
-        UserEntity user = userService.getUserById(userId);
-        if (user.getRole() == RoleType.DOCTOR) {
-            return user;
+        if (userId == null) {
+            throw new BusinessException("담당 의사를 지정해 주세요.");
         }
-        return userService.getUsersByRole(RoleType.DOCTOR).stream()
-                .findFirst()
-                .orElseThrow(() -> new BusinessException("진료 의사가 설정되지 않았습니다."));
+        UserEntity user = userService.getUserInInstitution(userId);
+        if (user.getRole() != RoleType.DOCTOR) {
+            throw new BusinessException("담당 의사는 의사 역할의 직원이어야 합니다.");
+        }
+        if (user.getAccountStatus() != com.sleekydz86.domain.user.type.AccountStatus.ACTIVE) {
+            throw new BusinessException("사용할 수 없는 계정은 담당 의사로 지정할 수 없습니다.");
+        }
+        return user;
     }
 }

@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.payment.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.finance.payment.dto.DailyPaymentStatistics;
 import com.sleekydz86.finance.payment.dto.PeriodPaymentStatistics;
 import com.sleekydz86.finance.payment.dto.UnpaidPaymentStatistics;
@@ -32,7 +33,7 @@ public class PaymentStatisticsService {
         LocalDateTime end = date.atTime(LocalTime.MAX);
 
         List<PaymentEntity> payments =
-                paymentRepository.findByPaymentDateBetween(start, end);
+                paymentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
 
         long count = payments.size();
         long totalAmount = payments.stream()
@@ -71,7 +72,7 @@ public class PaymentStatisticsService {
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
         List<PaymentEntity> payments =
-                paymentRepository.findByPaymentDateBetween(start, end);
+                paymentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
 
         long count = payments.size();
         long totalAmount = payments.stream()
@@ -118,9 +119,9 @@ public class PaymentStatisticsService {
 
     public UnpaidPaymentStatistics getUnpaidStatistics() {
         List<PaymentEntity> unpaidPayments =
-                paymentRepository.findByPaymentStatus(PaymentStatus.UNPAID);
+                paymentRepository.findByStatusAndInttCd(PaymentStatus.UNPAID, TenantContext.requireTenantId());
 
-        unpaidPayments.addAll(paymentRepository.findByPaymentStatus(PaymentStatus.PARTIAL));
+        unpaidPayments.addAll(paymentRepository.findByStatusAndInttCd(PaymentStatus.PARTIAL, TenantContext.requireTenantId()));
 
         long count = unpaidPayments.size();
         long totalUnpaidAmount = unpaidPayments.stream()

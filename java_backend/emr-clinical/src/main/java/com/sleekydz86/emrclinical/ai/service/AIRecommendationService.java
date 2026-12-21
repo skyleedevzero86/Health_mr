@@ -112,7 +112,7 @@ public class AIRecommendationService {
     }
 
     public DoctorRecommendationResponse recommendDoctor(Long userId, DoctorRecommendationRequest request) {
-        List<UserEntity> doctors = userService.getUsersByRole(RoleType.DOCTOR);
+        List<UserEntity> doctors = userService.getUsersByRoleInInstitution(RoleType.DOCTOR);
         List<UserEntity> departmentDoctors = doctors.stream()
                 .filter(doctor -> doctor.getDepartment() != null)
                 .filter(doctor -> request.getDepartment().equals(doctor.getDepartment().getName()))

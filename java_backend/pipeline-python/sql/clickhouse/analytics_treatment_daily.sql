@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS analytics_treatment_daily
     patient_count UInt64,
     treatment_count UInt64,
     total_medical_fee UInt64,
-    unique_patient_state AggregateFunction(uniqExact, String)
+    unique_patient_state AggregateFunction(uniqExact, String),
+    intt_cd String DEFAULT ''
 )
 ENGINE = MergeTree
 PARTITION BY metric_date

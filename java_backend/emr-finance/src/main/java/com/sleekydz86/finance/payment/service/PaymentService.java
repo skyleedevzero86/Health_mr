@@ -1,5 +1,7 @@
 package com.sleekydz86.finance.payment.service;
 
+import com.sleekydz86.domain.common.tenant.TenantGuard;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
@@ -121,13 +123,13 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     }
 
     public PaymentResponse getPaymentById(Long paymentId) {
-        String cacheKey = CACHE_PREFIX_PAYMENT + paymentId;
+        String cacheKey = tenantCachePrefix(CACHE_PREFIX_PAYMENT, TenantContext.requireTenantId()) + paymentId;
         PaymentResponse cached = readCachedPayment(cacheKey);
         if (cached != null) {
             return cached;
         }
 
-        PaymentEntity payment = paymentRepository.findDetailById(paymentId)
+        PaymentEntity payment = paymentRepository.findDetailByIdAndInttCd(paymentId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
         PaymentResponse response = PaymentResponse.from(payment);
         writeCachedPayment(cacheKey, response);
@@ -203,7 +205,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         List<PaymentEntity> payments;
         String target;
         if (startDate != null && endDate != null) {
-            payments = paymentRepository.findByPaymentDateBetween(startDate.atStartOfDay(), endDate.atTime(java.time.LocalTime.MAX));
+            payments = paymentRepository.findByPeriodAndInttCd(startDate.atStartOfDay(), endDate.atTime(java.time.LocalTime.MAX), TenantContext.requireTenantId());
             if (status != null) {
                 payments = payments.stream()
                         .filter(payment -> payment.getPaymentStatus() == status)
@@ -211,10 +213,10 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             }
             target = "export:date-range:" + startDate + "~" + endDate + (status != null ? ":status:" + status : "");
         } else if (status != null) {
-            payments = paymentRepository.findByPaymentStatus(status);
+            payments = paymentRepository.findByStatusAndInttCd(status, TenantContext.requireTenantId());
             target = "export:status:" + status;
         } else {
-            payments = paymentRepository.findAll();
+            payments = paymentRepository.findAllByInttCd(TenantContext.requireTenantId());
             target = "export:all";
         }
         auditService.logRead(userId, "Payment", target, reason);
@@ -222,19 +224,19 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     }
 
     public PaymentDetailResponse getPaymentDetailById(Long paymentId) {
-        PaymentEntity payment = paymentRepository.findDetailById(paymentId)
+        PaymentEntity payment = paymentRepository.findDetailByIdAndInttCd(paymentId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
         return PaymentDetailResponse.from(payment);
     }
 
     public PaymentResponse getPaymentByTreatmentId(Long treatmentId) {
-        String cacheKey = CACHE_PREFIX_PAYMENT_TREATMENT + treatmentId;
+        String cacheKey = tenantCachePrefix(CACHE_PREFIX_PAYMENT_TREATMENT, TenantContext.requireTenantId()) + treatmentId;
         PaymentResponse cached = readCachedPayment(cacheKey);
         if (cached != null) {
             return cached;
         }
 
-        PaymentEntity payment = paymentRepository.findByTreatmentEntity_TreatmentId(treatmentId)
+        PaymentEntity payment = paymentRepository.findByTreatmentIdAndInttCd(treatmentId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("해당 진료의 결제 정보를 찾을 수 없습니다. TreatmentId: " + treatmentId));
         PaymentResponse response = PaymentResponse.from(payment);
         writeCachedPayment(cacheKey, response);
@@ -242,10 +244,10 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     }
 
     public Page<PaymentResponse> getPaymentsByPatientNo(Long patientNo, Pageable pageable) {
-        patientService.getPatientByNo(patientNo);
+        patientService.getPatientInInstitution(patientNo);
 
         if (pageable.getPageNumber() == 0 && pageable.getPageSize() <= 20) {
-            String cacheKey = CACHE_PREFIX_PAYMENT_PATIENT + patientNo + ":page:0";
+            String cacheKey = tenantCachePrefix(CACHE_PREFIX_PAYMENT_PATIENT, TenantContext.requireTenantId()) + patientNo + ":page:0";
 
             @SuppressWarnings("unchecked")
             Page<PaymentResponse> cached = (Page<PaymentResponse>) redisTemplate.opsForValue().get(cacheKey);
@@ -255,11 +257,11 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             }
         }
 
-        Page<PaymentEntity> payments = paymentRepository.findByPatientEntity_PatientNo(patientNo, pageable);
+        Page<PaymentEntity> payments = paymentRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable);
         Page<PaymentResponse> response = payments.map(PaymentResponse::from);
 
         if (pageable.getPageNumber() == 0 && pageable.getPageSize() <= 20) {
-            String cacheKey = CACHE_PREFIX_PAYMENT_PATIENT + patientNo + ":page:0";
+            String cacheKey = tenantCachePrefix(CACHE_PREFIX_PAYMENT_PATIENT, TenantContext.requireTenantId()) + patientNo + ":page:0";
             redisTemplate.opsForValue().set(cacheKey, response, CACHE_TTL_HOURS, TimeUnit.HOURS);
             log.debug("환자별 결제 목록 캐시 저장: PatientNo={}", patientNo);
         }
@@ -268,25 +270,25 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     }
 
     public Page<PaymentResponse> getPaymentsByStatus(PaymentStatus status, Pageable pageable) {
-        Page<PaymentEntity> payments = paymentRepository.findByPaymentStatus(status, pageable);
+        Page<PaymentEntity> payments = paymentRepository.findByStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
         return payments.map(PaymentResponse::from);
     }
 
     public List<PaymentResponse> getPaymentsByDateRange(LocalDate start, LocalDate end) {
         LocalDateTime startDateTime = start.atStartOfDay();
         LocalDateTime endDateTime = end.atTime(23, 59, 59);
-        List<PaymentEntity> payments = paymentRepository.findByPaymentDateBetween(startDateTime, endDateTime);
+        List<PaymentEntity> payments = paymentRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId());
         return payments.stream().map(PaymentResponse::from).collect(Collectors.toList());
     }
 
     public List<PaymentResponse> getTodayPayments() {
-        List<PaymentEntity> payments = paymentRepository.findTodayPayments();
+        List<PaymentEntity> payments = paymentRepository.findByPeriodAndInttCd(LocalDate.now().atStartOfDay(), LocalDate.now().atTime(23, 59, 59), TenantContext.requireTenantId());
         return payments.stream().map(PaymentResponse::from).collect(Collectors.toList());
     }
 
     public List<PaymentResponse> getUnpaidPaymentsByPatientNo(Long patientNo) {
-        patientService.getPatientByNo(patientNo);
-        List<PaymentEntity> payments = paymentRepository.findByPatientEntity_PatientNo(patientNo);
+        patientService.getPatientInInstitution(patientNo);
+        List<PaymentEntity> payments = paymentRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId());
         return payments.stream()
                 .filter(p -> p.getPaymentStatus() == PaymentStatus.UNPAID ||
                         p.getPaymentStatus() == PaymentStatus.PARTIAL)
@@ -352,7 +354,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 LocalDateTime.now(),
                 List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL));
 
-        PaymentEntity saved = paymentRepository.findDetailById(paymentId)
+        PaymentEntity saved = paymentRepository.findDetailByIdAndInttCd(paymentId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
 
         if (updated == 0) {
@@ -376,7 +378,8 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     @Transactional
     @AuditLog(action = AuditLog.ActionType.DELETE)
     public PaymentResponse cancelPayment(Long paymentId, PaymentCancelRequest request) {
-        PaymentEntity payment = validateExists(paymentRepository, paymentId,
+        PaymentEntity payment = TenantGuard.requireOwned(
+                validateExists(paymentRepository, paymentId, "결제를 찾을 수 없습니다. ID: " + paymentId),
                 "결제를 찾을 수 없습니다. ID: " + paymentId);
 
         if (payment.getPaymentStatus() != PaymentStatus.UNPAID) {
@@ -396,7 +399,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             throw new BusinessException("미수납 건만 취소할 수 있습니다.");
         }
 
-        PaymentEntity saved = paymentRepository.findDetailById(paymentId)
+        PaymentEntity saved = paymentRepository.findDetailByIdAndInttCd(paymentId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
 
         eventPublisher.publish(new PaymentCancelledEvent(
@@ -447,19 +450,19 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     }
 
     private PaymentEntity getPaymentForStatusChange(Long paymentId) {
-        return paymentRepository.findByIdForUpdate(paymentId)
+        return paymentRepository.findByIdAndInttCdForUpdate(paymentId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
     }
 
     public Page<PaymentResponse> getAllPayments(Pageable pageable) {
-        Page<PaymentEntity> payments = paymentRepository.findAll(pageable);
+        Page<PaymentEntity> payments = paymentRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
         return payments.map(PaymentResponse::from);
     }
 
     public PaymentCalculationResult calculatePaymentAmount(
             Long treatmentId, Long patientNo) {
         TreatmentEntity treatment = treatmentService.getTreatmentById(treatmentId);
-        PatientEntity patient = patientService.getPatientByNo(patientNo);
+        PatientEntity patient = patientService.getPatientInInstitution(patientNo);
         return paymentCalculationService.calculatePaymentAmount(treatment, patient);
     }
 
@@ -483,17 +486,22 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         }
     }
 
+    private static String tenantCachePrefix(String prefix, String institution) {
+        return prefix + (institution == null ? "none" : institution) + ":";
+    }
+
     private void invalidatePaymentCache(PaymentEntity payment) {
         try {
 
-            redisTemplate.delete(CACHE_PREFIX_PAYMENT + payment.getPaymentId());
+            String institution = payment.getInttCd() != null ? payment.getInttCd() : TenantContext.getTenantId();
+            redisTemplate.delete(tenantCachePrefix(CACHE_PREFIX_PAYMENT, institution) + payment.getPaymentId());
 
             if (payment.getTreatmentEntity() != null) {
-                redisTemplate.delete(CACHE_PREFIX_PAYMENT_TREATMENT + payment.getTreatmentEntity().getTreatmentId());
+                redisTemplate.delete(tenantCachePrefix(CACHE_PREFIX_PAYMENT_TREATMENT, institution) + payment.getTreatmentEntity().getTreatmentId());
             }
 
             if (payment.getPatientEntity() != null) {
-                String pattern = CACHE_PREFIX_PAYMENT_PATIENT + payment.getPatientEntity().getPatientNo() + ":*";
+                String pattern = tenantCachePrefix(CACHE_PREFIX_PAYMENT_PATIENT, institution) + payment.getPatientEntity().getPatientNo() + ":*";
                 redisTemplate.delete(redisTemplate.keys(pattern));
             }
 

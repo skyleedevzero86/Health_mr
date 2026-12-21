@@ -44,6 +44,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -189,8 +190,12 @@ class PaymentQualificationReadAuditTest {
     @DisplayName("내보내기는 조건이 기록 대상에 남고 한 번만 기록한다")
     void exportRecordsCriteria() throws Exception {
         // given
-        when(paymentRepository.findByPaymentStatus(PaymentStatus.PAID)).thenReturn(List.<PaymentEntity>of());
-        when(paymentRepository.findAll()).thenReturn(List.<PaymentEntity>of());
+        com.sleekydz86.core.tenant.TenantContext.clear();
+        com.sleekydz86.core.tenant.TenantContext.setTenantIds(List.of("T001"));
+        com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
+        when(paymentRepository.findByStatusAndInttCd(PaymentStatus.PAID, "T001")).thenReturn(List.<PaymentEntity>of());
+        when(paymentRepository.findAllByInttCd("T001")).thenReturn(List.<PaymentEntity>of());
+        when(paymentRepository.findByPeriodAndInttCd(any(), any(), eq("T001"))).thenReturn(List.<PaymentEntity>of());
 
         // when
         mockMvc.perform(get("/api/payment/export").param("status", "PAID")).andReturn();
@@ -201,6 +206,7 @@ class PaymentQualificationReadAuditTest {
         verify(auditService, times(1)).logRead(9L, "Payment", "export:status:PAID", null);
         verify(auditService, times(1)).logRead(9L, "Payment", "export:all", null);
         verify(auditService, times(1)).logRead(9L, "Payment", "export:date-range:2026-12-01~2026-12-13:status:PAID", null);
+        com.sleekydz86.core.tenant.TenantContext.clear();
     }
 
     @Test

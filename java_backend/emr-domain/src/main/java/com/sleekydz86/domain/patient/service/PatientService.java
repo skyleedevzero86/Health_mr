@@ -44,6 +44,10 @@ public class PatientService implements BaseService<PatientEntity, Long> {
                 .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
     }
 
+    public PatientEntity getPatientInInstitution(Long patientNo) {
+        return getPatientInCurrentInstitution(patientNo);
+    }
+
     private PatientEntity getPatientInCurrentInstitution(Long patientNo) {
         String institution = TenantContext.requireTenantId();
         return patientRepository.findByPatientNoAndInttCd(patientNo, institution)

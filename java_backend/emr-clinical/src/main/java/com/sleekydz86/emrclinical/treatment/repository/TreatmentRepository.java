@@ -16,6 +16,47 @@ import java.util.List;
 @Repository
 public interface TreatmentRepository extends BaseRepository<TreatmentEntity, Long>, TreatmentRepositoryCustom {
 
+    @Query("SELECT t FROM Treatments t LEFT JOIN FETCH t.treatmentDoc LEFT JOIN FETCH t.departmentEntity LEFT JOIN FETCH t.patientEntity "
+            + "WHERE t.inttCd = :inttCd AND t.treatmentStatus IN :statuses AND t.treatmentDate >= :start AND t.treatmentDate < :end "
+            + "ORDER BY t.treatmentDate, t.treatmentId")
+    List<TreatmentEntity> findWaitingByInstitution(@Param("inttCd") String inttCd,
+            @Param("statuses") java.util.Collection<TreatmentStatus> statuses,
+            @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    @Query("SELECT DISTINCT t.treatmentDoc.id FROM Treatments t WHERE t.inttCd = :inttCd "
+            + "AND t.treatmentStatus = com.sleekydz86.emrclinical.types.TreatmentStatus.IN_PROGRESS "
+            + "AND t.treatmentDate >= :start AND t.treatmentDate < :end")
+    List<Long> findInProgressDoctorIds(@Param("inttCd") String inttCd,
+            @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM Treatments t WHERE t.treatmentId = :treatmentId AND t.inttCd = :inttCd")
+    java.util.Optional<TreatmentEntity> findByIdAndInttCdForUpdate(@Param("treatmentId") Long treatmentId,
+            @Param("inttCd") String inttCd);
+
+
+    @Query("SELECT t FROM Treatments t WHERE t.patientEntity.patientNo.value = :patientNo AND t.inttCd = :inttCd")
+    Page<TreatmentEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd, Pageable pageable);
+
+    @Query("SELECT t FROM Treatments t WHERE t.treatmentDoc.id = :doctorId AND t.inttCd = :inttCd")
+    Page<TreatmentEntity> findByDoctorIdAndInttCd(@Param("doctorId") Long doctorId, @Param("inttCd") String inttCd, Pageable pageable);
+
+    @Query("SELECT t FROM Treatments t WHERE t.treatmentDoc.id = :doctorId AND t.inttCd = :inttCd")
+    List<TreatmentEntity> findListByDoctorIdAndInttCd(@Param("doctorId") Long doctorId, @Param("inttCd") String inttCd);
+
+    Page<TreatmentEntity> findByTreatmentTypeAndInttCd(TreatmentType type, String inttCd, Pageable pageable);
+
+    Page<TreatmentEntity> findByTreatmentStatusAndInttCd(TreatmentStatus status, String inttCd, Pageable pageable);
+
+    @Query("SELECT t FROM Treatments t WHERE t.treatmentDate >= :start AND t.treatmentDate <= :end AND t.inttCd = :inttCd")
+    List<TreatmentEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
+            @Param("inttCd") String inttCd);
+
+    @Query("SELECT t FROM Treatments t WHERE t.checkInEntity.checkInId = :checkInId AND t.inttCd = :inttCd")
+    List<TreatmentEntity> findByCheckInIdAndInttCd(@Param("checkInId") Long checkInId, @Param("inttCd") String inttCd);
+
+    Page<TreatmentEntity> findByInttCd(String inttCd, Pageable pageable);
+
     @Query("SELECT t FROM Treatments t WHERE t.patientEntity.patientNo.value = :patientNo")
     List<TreatmentEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
 
@@ -48,8 +89,8 @@ public interface TreatmentRepository extends BaseRepository<TreatmentEntity, Lon
 
     List<TreatmentEntity> findAllByOrderByTreatmentDateDesc();
 
-    @Query("SELECT t FROM Treatments t LEFT JOIN FETCH t.checkInEntity ci LEFT JOIN FETCH ci.patientEntity LEFT JOIN FETCH t.patientEntity LEFT JOIN FETCH t.treatmentDoc LEFT JOIN FETCH t.departmentEntity WHERE t.treatmentId = :treatmentId")
-    java.util.Optional<TreatmentEntity> findDetailById(@Param("treatmentId") Long treatmentId);
+    @Query("SELECT t FROM Treatments t LEFT JOIN FETCH t.checkInEntity ci LEFT JOIN FETCH ci.patientEntity LEFT JOIN FETCH t.patientEntity LEFT JOIN FETCH t.treatmentDoc LEFT JOIN FETCH t.departmentEntity WHERE t.treatmentId = :treatmentId AND t.inttCd = :inttCd")
+    java.util.Optional<TreatmentEntity> findDetailByIdAndInttCd(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);
 
     @Query(value = "select patient_no from treatments where treatment_id = :treatmentId", nativeQuery = true)
     Long findStoredPatientNo(@Param("treatmentId") Long treatmentId);

@@ -35,8 +35,10 @@ public class BoardCommentController {
 
     @GetMapping
     @AuthRole
-    public ResponseEntity<Map<String, Object>> getComments(@PathVariable Long boardId) {
-        List<CommentResponse> responses = boardCommentService.getComments(boardId);
+    public ResponseEntity<Map<String, Object>> getComments(
+            @AuthUser Long userId,
+            @PathVariable Long boardId) {
+        List<CommentResponse> responses = boardCommentService.getComments(boardId, userId);
         return ResponseEntity.ok(Map.of(
                 "message", "댓글 조회 성공",
                 "data", responses

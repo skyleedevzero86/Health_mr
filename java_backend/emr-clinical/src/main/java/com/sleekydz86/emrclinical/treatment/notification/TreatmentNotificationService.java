@@ -21,11 +21,12 @@ public class TreatmentNotificationService {
     @Value("${notification.clinical.treatment.on-complete:true}")
     private boolean notifyOnComplete;
 
-    public void sendTreatmentCompletedNotification(TreatmentEntity treatment) {
+    public Runnable prepareTreatmentCompletedNotification(TreatmentEntity treatment) {
         if (!notificationEnabled || !notifyOnComplete) {
-            return;
+            return () -> { };
         }
 
+        Long treatmentId = treatment.getTreatmentId();
         try {
 
             String patientEmail = null;
@@ -34,8 +35,8 @@ public class TreatmentNotificationService {
             }
 
             if (patientEmail == null || patientEmail.isBlank()) {
-                log.warn("환자 이메일이 없어 알림을 발송할 수 없습니다. TreatmentId: {}", treatment.getTreatmentId());
-                return;
+                log.warn("환자 이메일이 없어 알림을 발송할 수 없습니다. TreatmentId: {}", treatmentId);
+                return () -> { };
             }
 
             String patientName = treatment.getCheckInEntity().getPatientEntity().getPatientName();
@@ -57,11 +58,18 @@ public class TreatmentNotificationService {
                     treatment.getDepartmentEntity() != null ? treatment.getDepartmentEntity().getName() : "미지정"
             );
 
-            notificationService.send(patientEmail, subject, message);
-            log.info("진료 완료 알림 발송 완료: TreatmentId={}, PatientEmail={}", treatment.getTreatmentId(), patientEmail);
+            String to = patientEmail;
+            return () -> {
+                try {
+                    notificationService.send(to, subject, message);
+                    log.info("진료 완료 알림 발송 완료: TreatmentId={}", treatmentId);
+                } catch (Exception e) {
+                    log.error("진료 완료 알림 발송 실패: TreatmentId={}", treatmentId, e);
+                }
+            };
         } catch (Exception e) {
-            log.error("진료 완료 알림 발송 실패: TreatmentId={}", treatment.getTreatmentId(), e);
+            log.error("진료 완료 알림 준비 실패: TreatmentId={}", treatmentId, e);
+            return () -> { };
         }
     }
 }
-

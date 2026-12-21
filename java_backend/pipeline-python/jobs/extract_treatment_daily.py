@@ -22,6 +22,7 @@ from common.logger import get_logger
 
 EXTRACT_SQL = """
 SELECT
+    COALESCE(t.intt_cd, '') AS intt_cd,
     DATE(t.treatment_date) AS metric_date,
     COALESCE(d.department_name, t.treatment_dept, '미지정') AS department_name,
     CAST(COUNT(DISTINCT t.patient_no) AS UNSIGNED) AS patient_count,
@@ -40,12 +41,13 @@ LEFT JOIN (
     ON p.treatment_id = t.treatment_id
 WHERE t.treatment_date IS NOT NULL
   AND DATE(t.treatment_date) = :target_date
-GROUP BY DATE(t.treatment_date), COALESCE(d.department_name, t.treatment_dept, '미지정')
-ORDER BY department_name
+GROUP BY COALESCE(t.intt_cd, ''), DATE(t.treatment_date), COALESCE(d.department_name, t.treatment_dept, '미지정')
+ORDER BY intt_cd, department_name
 """
 
 PATIENT_KEY_SQL = """
 SELECT
+    COALESCE(t.intt_cd, '') AS intt_cd,
     DATE(t.treatment_date) AS metric_date,
     COALESCE(d.department_name, t.treatment_dept, '미지정') AS department_name,
     t.patient_no AS source_key
@@ -54,7 +56,7 @@ LEFT JOIN department d
     ON d.id = t.department_id
 WHERE t.treatment_date IS NOT NULL
   AND DATE(t.treatment_date) = :target_date
-GROUP BY DATE(t.treatment_date), COALESCE(d.department_name, t.treatment_dept, '미지정'), t.patient_no
+GROUP BY COALESCE(t.intt_cd, ''), DATE(t.treatment_date), COALESCE(d.department_name, t.treatment_dept, '미지정'), t.patient_no
 """
 
 
@@ -78,16 +80,17 @@ def hash_patient_key(source_key: Any, secret: str) -> str:
 
 
 def build_export_rows(aggregate_rows: list[dict], patient_rows: list[dict], secret: str) -> list[dict]:
-    hashes_by_grain: dict[tuple[Any, Any], set[str]] = defaultdict(set)
+    hashes_by_grain: dict[tuple[Any, Any, Any], set[str]] = defaultdict(set)
     for row in patient_rows:
-        grain = (str(row["metric_date"])[:10], row["department_name"])
+        grain = (str(row.get("intt_cd") or ""), str(row["metric_date"])[:10], row["department_name"])
         hashes_by_grain[grain].add(hash_patient_key(row["source_key"], secret))
 
     export_rows = []
     for row in aggregate_rows:
-        grain = (str(row["metric_date"])[:10], row["department_name"])
+        grain = (str(row.get("intt_cd") or ""), str(row["metric_date"])[:10], row["department_name"])
         export_rows.append(
             {
+                "intt_cd": str(row.get("intt_cd") or ""),
                 "metric_date": str(row["metric_date"])[:10],
                 "department_name": row["department_name"],
                 "patient_count": int(row["patient_count"] or 0),

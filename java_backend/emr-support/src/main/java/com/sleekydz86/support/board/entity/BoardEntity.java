@@ -60,6 +60,9 @@ public class BoardEntity extends BaseEntity {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "end_date")
+    private java.time.LocalDate endDate;
+
     @Column(name = "deleted", nullable = false)
     private Boolean deleted;
 
@@ -93,6 +96,14 @@ public class BoardEntity extends BaseEntity {
         this.title = title;
         this.content = content;
         this.updatedAt = LocalDateTime.now();
+    }
+
+    public void changeEndDate(java.time.LocalDate endDate) {
+        this.endDate = endDate;
+    }
+
+    public boolean isExpiredAt(java.time.LocalDate today) {
+        return endDate != null && endDate.isBefore(today);
     }
 
     public void delete() {

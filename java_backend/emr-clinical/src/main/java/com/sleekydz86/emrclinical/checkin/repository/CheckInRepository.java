@@ -34,8 +34,17 @@ public interface CheckInRepository extends BaseRepository<CheckInEntity, Long>, 
             @Param("day") LocalDate day,
             @Param("departmentId") Long departmentId);
 
-    @Query("SELECT c FROM CheckIn c WHERE c.checkInId = :checkInId")
+    @Query("SELECT c FROM CheckIn c WHERE c.patientEntity.patientNo.value = :patientNo AND c.inttCd = :inttCd")
+    List<CheckInEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
+
+    @Query("SELECT c FROM CheckIn c LEFT JOIN FETCH c.patientEntity LEFT JOIN FETCH c.userEntity LEFT JOIN FETCH c.departmentEntity WHERE c.checkInId = :checkInId AND c.inttCd = :inttCd")
+    Optional<CheckInEntity> findDetailByIdAndInttCd(@Param("checkInId") Long checkInId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT c FROM CheckIn c WHERE c.checkInId = :checkInId AND c.inttCd = :inttCd")
+    Optional<CheckInEntity> findByCheckInIdAndInttCd(@Param("checkInId") Long checkInId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT c FROM CheckIn c WHERE c.checkInId = :checkInId AND c.inttCd = :inttCd")
     @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    Optional<CheckInEntity> findByCheckInIdForUpdate(@Param("checkInId") Long checkInId);
+    Optional<CheckInEntity> findByCheckInIdAndInttCdForUpdate(@Param("checkInId") Long checkInId, @Param("inttCd") String inttCd);
 }
 

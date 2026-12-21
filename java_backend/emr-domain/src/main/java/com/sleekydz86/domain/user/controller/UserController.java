@@ -38,7 +38,7 @@ public class UserController {
     @GetMapping("/{userId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<UserDetailResponse> getUserById(@PathVariable Long userId) {
-        UserEntity user = userService.getUserById(userId);
+        UserEntity user = userService.getUserInInstitution(userId);
         return ResponseEntity.ok(UserDetailResponse.from(user));
     }
 
@@ -127,7 +127,7 @@ public class UserController {
     @GetMapping("/department/{departmentId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<List<UserResponse>> getUsersByDepartment(@PathVariable Long departmentId) {
-        List<UserEntity> users = userService.getUsersByDepartment(departmentId);
+        List<UserEntity> users = userService.getUsersByDepartmentInInstitution(departmentId);
         List<UserResponse> response = users.stream()
                 .map(UserResponse::from)
                 .collect(Collectors.toList());
@@ -137,7 +137,7 @@ public class UserController {
     @GetMapping("/role/{role}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<List<UserResponse>> getUsersByRole(@PathVariable RoleType role) {
-        List<UserEntity> users = userService.getUsersByRole(role);
+        List<UserEntity> users = userService.getUsersByRoleInInstitution(role);
         List<UserResponse> response = users.stream()
                 .map(UserResponse::from)
                 .collect(Collectors.toList());

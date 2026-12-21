@@ -13,5 +13,8 @@ public interface DisabilityRepository extends BaseRepository<DisabilityEntity, L
     @Query("SELECT d FROM Disability d WHERE d.patientEntity.patientNo.value = :patientNo")
     Optional<DisabilityEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
     DisabilityEntity findByPatientEntity(PatientEntity patient);
+
+    @Query("SELECT d FROM Disability d WHERE d.patientEntity.inttCd = :inttCd")
+    java.util.List<DisabilityEntity> findAllByPatientInstitution(@Param("inttCd") String inttCd);
 }
 

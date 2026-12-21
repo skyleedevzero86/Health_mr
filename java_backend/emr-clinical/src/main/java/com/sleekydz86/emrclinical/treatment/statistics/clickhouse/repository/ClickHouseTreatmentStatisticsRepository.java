@@ -28,6 +28,7 @@ public class ClickHouseTreatmentStatisticsRepository {
                 coalesce(sum(total_medical_fee), 0) AS total_medical_fee
             FROM analytics_treatment_daily
             WHERE metric_date BETWEEN :startDate AND :endDate
+              AND intt_cd = :inttCd
             """;
 
     private static final String TREATMENT_DAILY_SQL = """
@@ -39,6 +40,7 @@ public class ClickHouseTreatmentStatisticsRepository {
                 sum(total_medical_fee) AS total_medical_fee
             FROM analytics_treatment_daily
             WHERE metric_date BETWEEN :startDate AND :endDate
+              AND intt_cd = :inttCd
             GROUP BY metric_date
             ORDER BY metric_date
             """;
@@ -52,6 +54,7 @@ public class ClickHouseTreatmentStatisticsRepository {
                 sum(total_medical_fee) AS total_medical_fee
             FROM analytics_treatment_daily
             WHERE metric_date BETWEEN :startDate AND :endDate
+              AND intt_cd = :inttCd
             GROUP BY department_name
             ORDER BY total_medical_fee DESC, department_name ASC
             """;
@@ -97,7 +100,8 @@ public class ClickHouseTreatmentStatisticsRepository {
     private MapSqlParameterSource createDateParams(LocalDate startDate, LocalDate endDate) {
         return new MapSqlParameterSource()
                 .addValue("startDate", Date.valueOf(startDate))
-                .addValue("endDate", Date.valueOf(endDate));
+                .addValue("endDate", Date.valueOf(endDate))
+                .addValue("inttCd", com.sleekydz86.core.tenant.TenantContext.requireTenantId());
     }
 
     private RowMapper<ClickHouseDailyTreatmentStatisticsResponse> treatmentDailyRowMapper() {

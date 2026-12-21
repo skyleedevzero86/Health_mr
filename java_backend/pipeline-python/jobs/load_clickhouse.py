@@ -59,8 +59,14 @@ def load_json_rows(input_file: Path) -> list[dict]:
         hashes = item.get("patient_key_hashes")
         if hashes is not None:
             item["patient_key_hashes"] = [str(value) for value in hashes]
+        if table_has_institution(item):
+            item["intt_cd"] = str(item.get("intt_cd") or "")
         coerced.append(item)
     return coerced
+
+
+def table_has_institution(item: dict) -> bool:
+    return "metric_date" in item and "user_id" not in item
 
 
 def record_job_execution(client, job_execution_id: str, metrics: JobMetrics, dataset: str, input_file: str) -> None:
@@ -102,7 +108,8 @@ def insert_treatment_unique_rows(client, tmp_name: str, day_rows: list[dict]) ->
                 patient_count UInt64,
                 treatment_count UInt64,
                 total_medical_fee UInt64,
-                patient_key_hash String
+                patient_key_hash String,
+                intt_cd String
             )
             ENGINE = Memory
             """
@@ -121,6 +128,7 @@ def insert_treatment_unique_rows(client, tmp_name: str, day_rows: list[dict]) ->
                         "treatment_count": int(row.get("treatment_count") or 0),
                         "total_medical_fee": int(row.get("total_medical_fee") or 0),
                         "patient_key_hash": patient_key_hash,
+                        "intt_cd": str(row.get("intt_cd") or ""),
                     }
                 )
         insert_rows(client, raw_name, raw_rows)
@@ -133,9 +141,10 @@ def insert_treatment_unique_rows(client, tmp_name: str, day_rows: list[dict]) ->
                 any(patient_count),
                 any(treatment_count),
                 any(total_medical_fee),
-                uniqExactStateIf(patient_key_hash, patient_key_hash != '')
+                uniqExactStateIf(patient_key_hash, patient_key_hash != ''),
+                intt_cd
             FROM {raw_name}
-            GROUP BY metric_date, department_name
+            GROUP BY metric_date, department_name, intt_cd
             """
         )
     finally:

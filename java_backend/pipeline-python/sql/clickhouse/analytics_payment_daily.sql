@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS analytics_payment_daily
     -- 해당 그룹의 총 결제 예정 금액 합계
     total_amount UInt64,
     -- 미수 상태 금액 합계
-    unpaid_amount UInt64
+    unpaid_amount UInt64,
+    -- 기관 구분 코드 비어 있으면 어느 기관 통계에도 잡히지 않는다
+    intt_cd String DEFAULT ''
 )
 ENGINE = MergeTree
 -- 월 단위 파티션: 운영/백필 시 범위 삭제 및 재적재 단위를 월로 통일

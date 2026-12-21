@@ -40,6 +40,11 @@ public class BoardDetailResponse {
     private List<BoardFileResponse> files;
     private Boolean isLiked;
 
+    public BoardDetailResponse withCounts(long views, long likes, long comments) {
+        return new BoardDetailResponse(boardId, authorId, authorName, departmentId, departmentName, boardType, noticeType,
+                title, content, views, likes, comments, fileCount, createdAt, updatedAt, hashtags, this.comments, files, isLiked);
+    }
+
     public static BoardDetailResponse from(BoardEntity entity, List<String> hashtags, List<CommentResponse> comments, List<BoardFileResponse> files, Boolean isLiked) {
         return new BoardDetailResponse(
                 entity.getBoardId(),

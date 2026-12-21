@@ -35,7 +35,7 @@ class DiagnosisCertificateReadAuditTest {
     @BeforeEach
     void setUp() {
         auditService = mock(AuditService.class);
-        service = spy(new DiagnosisCertificateService(null, null, null, null, auditService));
+        service = spy(new DiagnosisCertificateService(null, null, null, null, auditService, null));
         certificate = mock(DiagnosisCertificateEntity.class);
         when(certificate.getCertificateId()).thenReturn(5L);
     }
