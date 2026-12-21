@@ -5,6 +5,7 @@ import com.sleekydz86.emrclinical.diagnosis.numbering.DiagnosisCertificateCounte
 import com.sleekydz86.emrclinical.diagnosis.numbering.DiagnosisCertificateCounterRepository;
 import com.sleekydz86.emrclinical.diagnosis.numbering.DiagnosisCertificateNumberIssuer;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -16,6 +17,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -44,66 +46,114 @@ class DiagnosisCertificateNumberIssuerTest {
     }
 
     @Test
-    void 번호_형식은_기존_DC_날짜_네자리를_유지한다() {
-        assertEquals("DC-20261221-0001", issuer.issue("T001", day));
+    @DisplayName("번호 형식은 기존 DC 날짜 네자리를 유지한다")
+    void keepsExistingCertificateNumberFormat() {
+        // given
+        String expected = "DC-20261221-0001";
+
+        // when
+        String issued = issuer.issue("T001", day);
+
+        // then
+        assertEquals(expected, issued);
     }
 
     @Test
-    void 같은_기관_같은_날에는_번호가_하나씩_늘고_서버를_다시_만들어도_이어진다() {
+    @DisplayName("같은 기관 같은 날에는 번호가 하나씩 늘고 서버를 다시 만들어도 이어진다")
+    void incrementsSequencePerTenantAndDayAndContinuesAfterRestart() {
+        // given
         issuer.issue("T001", day);
         issuer.issue("T001", day);
-
         DiagnosisCertificateNumberIssuer afterRestart = new DiagnosisCertificateNumberIssuer(repository, initializer);
 
-        assertEquals("DC-20261221-0003", afterRestart.issue("T001", day));
+        // when
+        String issued = afterRestart.issue("T001", day);
+
+        // then
+        assertEquals("DC-20261221-0003", issued);
     }
 
     @Test
-    void 기관이_다르면_순번을_따로_센다() {
+    @DisplayName("기관이 다르면 순번을 따로 센다")
+    void countsSequenceSeparatelyPerTenant() {
+        // given
         issuer.issue("T001", day);
         issuer.issue("T001", day);
 
-        assertEquals("DC-20261221-0001", issuer.issue("T002", day));
+        // when
+        String issued = issuer.issue("T002", day);
+
+        // then
+        assertEquals("DC-20261221-0001", issued);
     }
 
     @Test
-    void 날짜가_바뀌면_순번이_다시_시작한다() {
+    @DisplayName("날짜가 바뀌면 순번이 다시 시작한다")
+    void restartsSequenceWhenDateChanges() {
+        // given
         issuer.issue("T001", day);
 
-        assertEquals("DC-20261222-0001", issuer.issue("T001", day.plusDays(1)));
+        // when
+        String issued = issuer.issue("T001", day.plusDays(1));
+
+        // then
+        assertEquals("DC-20261222-0001", issued);
     }
 
     @Test
-    void 다른_요청이_카운터를_먼저_만들어도_잠그고_읽어서_이어_발급한다() {
+    @DisplayName("다른 요청이 카운터를 먼저 만들어도 잠그고 읽어서 이어 발급한다")
+    void locksAndReadsCounterWhenAnotherRequestCreatedItFirst() {
+        // given
         rows.put("T001|20261221", DiagnosisCertificateCounterEntity.start("T001|20261221"));
         doThrow(new DataIntegrityViolationException("중복")).when(initializer).ensureRow("T001|20261221");
 
-        assertEquals("DC-20261221-0001", issuer.issue("T001", day));
+        // when
+        String issued = issuer.issue("T001", day);
+
+        // then
+        assertEquals("DC-20261221-0001", issued);
     }
 
     @Test
-    void 카운터를_끝내_찾지_못하면_발급을_멈춘다() {
+    @DisplayName("카운터를 끝내 찾지 못하면 발급을 멈춘다")
+    void stopsIssuingWhenCounterCannotBeFound() {
+        // given
         doAnswer(call -> null).when(initializer).ensureRow(anyString());
 
-        assertThrows(IllegalStateException.class, () -> issuer.issue("T001", day));
+        // when
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> issuer.issue("T001", day));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 하루_한도를_넘으면_발급을_멈춘다() {
+    @DisplayName("하루 한도를 넘으면 발급을 멈춘다")
+    void stopsIssuingWhenDailyLimitIsExceeded() {
+        // given
         DiagnosisCertificateCounterEntity counter = DiagnosisCertificateCounterEntity.start("T001|20261221");
         for (int i = 0; i < DiagnosisCertificateCounterEntity.MAX_VALUE; i++) {
             counter.issueNext();
         }
         rows.put("T001|20261221", counter);
 
-        assertThrows(IllegalStateException.class, () -> issuer.issue("T001", day));
+        // when
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> issuer.issue("T001", day));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 여러_번_발급해도_번호는_모두_다르다() {
+    @DisplayName("여러 번 발급해도 번호는 모두 다르다")
+    void issuedNumbersAreAllDistinct() {
+        // given
         String first = issuer.issue("T001", day);
+
+        // when
         String second = issuer.issue("T001", day);
 
+        // then
         assertNotEquals(first, second);
     }
 }

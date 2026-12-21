@@ -15,6 +15,7 @@ import com.sleekydz86.finance.payment.service.PaymentValidationService;
 import com.sleekydz86.finance.type.PaymentStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -24,6 +25,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -57,23 +59,33 @@ class PaymentInstitutionScopeTest {
     }
 
     @Test
-    void 진료번호로_결제를_찾을_때_현재_기관_조건을_쓰고_다른_기관_결제는_404다() {
+    @DisplayName("진료번호로 결제를 찾을 때 현재 기관 조건을 쓰고 다른 기관 결제는 404다")
+    void findingPaymentByTreatmentIdUsesCurrentTenantAndOtherTenantPaymentIsNotFound() {
+        // given
         when(paymentRepository.findByTreatmentIdAndInttCd(5L, "T001")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> service.getPaymentByTreatmentId(5L));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.getPaymentByTreatmentId(5L));
+
+        // then
+        assertNotNull(thrown);
         verify(paymentRepository, never()).findByTreatmentEntity_TreatmentId(any());
     }
 
     @Test
-    void 상태별_기간별_오늘_목록은_현재_기관_조건을_넘긴다() {
+    @DisplayName("상태별 기간별 오늘 목록은 현재 기관 조건을 넘긴다")
+    void statusPeriodAndTodayListsPassCurrentTenantCondition() {
+        // given
         when(paymentRepository.findByStatusAndInttCd(eq(PaymentStatus.PAID), eq("T001"), any()))
                 .thenReturn(new PageImpl<>(List.of()));
         when(paymentRepository.findByPeriodAndInttCd(any(), any(), eq("T001"))).thenReturn(List.of());
 
+        // when
         service.getPaymentsByStatus(PaymentStatus.PAID, PageRequest.of(0, 10));
         service.getPaymentsByDateRange(LocalDate.now().minusDays(1), LocalDate.now());
         service.getTodayPayments();
 
+        // then
         verify(paymentRepository).findByStatusAndInttCd(eq(PaymentStatus.PAID), eq("T001"), any());
         verify(paymentRepository, org.mockito.Mockito.times(2)).findByPeriodAndInttCd(any(), any(), eq("T001"));
         verify(paymentRepository, never()).findByPaymentStatus(any(PaymentStatus.class), any());
@@ -81,15 +93,24 @@ class PaymentInstitutionScopeTest {
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_목록과_진료번호_조회가_403이고_저장소를_부르지_않는다() {
+    @DisplayName("현재 기관이 없으면 관리자도 목록과 진료번호 조회가 403이고 저장소를 부르지 않는다")
+    void throwsForbiddenForAdminWithoutCurrentTenantAndDoesNotCallRepository() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.getPaymentByTreatmentId(5L));
-        assertThrows(ForbiddenException.class, () -> service.getTodayPayments());
-        assertThrows(ForbiddenException.class, () -> service.getPaymentsByStatus(PaymentStatus.PAID, PageRequest.of(0, 10)));
-        assertThrows(ForbiddenException.class,
+        // when
+        ForbiddenException byTreatment = assertThrows(ForbiddenException.class, () -> service.getPaymentByTreatmentId(5L));
+        ForbiddenException today = assertThrows(ForbiddenException.class, () -> service.getTodayPayments());
+        ForbiddenException byStatus = assertThrows(ForbiddenException.class, () -> service.getPaymentsByStatus(PaymentStatus.PAID, PageRequest.of(0, 10)));
+        ForbiddenException forExport = assertThrows(ForbiddenException.class,
                 () -> service.readPaymentsForExport(1L, null, null, null, null));
+
+        // then
+        assertNotNull(byTreatment);
+        assertNotNull(today);
+        assertNotNull(byStatus);
+        assertNotNull(forExport);
         verify(paymentRepository, never()).findAll();
     }
 }

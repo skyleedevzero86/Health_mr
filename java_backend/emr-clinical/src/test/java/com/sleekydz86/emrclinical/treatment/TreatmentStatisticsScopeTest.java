@@ -6,12 +6,14 @@ import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.emrclinical.treatment.statistics.TreatmentStatisticsService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -40,12 +42,16 @@ class TreatmentStatisticsScopeTest {
     }
 
     @Test
-    void 일별과_기간_통계는_현재_기관_진료만_센다() {
+    @DisplayName("일별과 기간 통계는 현재 기관 진료만 센다")
+    void dailyAndPeriodStatisticsCountOnlyCurrentInstitutionTreatments() {
+        // given
         when(treatmentRepository.findByPeriodAndInttCd(any(), any(), eq("T001"))).thenReturn(List.of());
 
+        // when
         var daily = service.getDailyStatistics(LocalDate.now());
         service.getPeriodStatistics(LocalDate.now().minusDays(3), LocalDate.now());
 
+        // then
         assertEquals(0L, daily.getTotalCount());
         verify(treatmentRepository, org.mockito.Mockito.atLeastOnce()).findByPeriodAndInttCd(any(), any(), eq("T001"));
         verify(treatmentRepository, never()).findByTreatmentDateBetween(any(), any());
@@ -53,22 +59,33 @@ class TreatmentStatisticsScopeTest {
     }
 
     @Test
-    void 의사별_통계도_현재_기관_조건으로만_조회한다() {
+    @DisplayName("의사별 통계도 현재 기관 조건으로만 조회한다")
+    void doctorStatisticsAreQueriedOnlyWithCurrentInstitutionCondition() {
+        // given
         when(treatmentRepository.findListByDoctorIdAndInttCd(7L, "T001")).thenReturn(List.of());
 
+        // when
         service.getDoctorStatistics(7L, LocalDate.now().minusDays(3), LocalDate.now());
 
+        // then
         verify(treatmentRepository, org.mockito.Mockito.atLeastOnce()).findListByDoctorIdAndInttCd(7L, "T001");
         verify(treatmentRepository, never()).findByTreatmentDoc_Id(any(Long.class));
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_403이고_저장소를_부르지_않는다() {
+    @DisplayName("현재 기관이 없으면 관리자도 403이고 저장소를 부르지 않는다")
+    void missingCurrentInstitutionIsForbiddenEvenForAdminAndSkipsRepository() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.getDailyStatistics(LocalDate.now()));
-        assertThrows(ForbiddenException.class, () -> service.getDoctorStatistics(7L, LocalDate.now(), LocalDate.now()));
+        // when
+        ForbiddenException dailyThrown = assertThrows(ForbiddenException.class, () -> service.getDailyStatistics(LocalDate.now()));
+        ForbiddenException doctorThrown = assertThrows(ForbiddenException.class, () -> service.getDoctorStatistics(7L, LocalDate.now(), LocalDate.now()));
+
+        // then
+        assertNotNull(dailyThrown);
+        assertNotNull(doctorThrown);
         verify(treatmentRepository, never()).findByTreatmentDateBetween(any(), any());
     }
 }

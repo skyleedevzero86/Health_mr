@@ -1,12 +1,15 @@
 package com.sleekydz86.care.document.service;
 
+import com.sleekydz86.care.document.entity.DocumentStatus;
 import com.sleekydz86.care.document.entity.DocumentVersionEntity;
 import com.sleekydz86.care.document.entity.MedicalDocumentEntity;
 import com.sleekydz86.care.document.repository.DocumentVersionRepository;
 import com.sleekydz86.care.document.repository.MedicalDocumentRepository;
 import com.sleekydz86.care.document.storage.DocumentObjectStorage;
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
+import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
@@ -27,6 +30,7 @@ public class DocumentService {
     private final DocumentVersionRepository versionRepository;
     private final DocumentObjectStorage storage;
     private final PatientRepository patientRepository;
+    private final TreatmentRepository treatmentRepository;
     private final AuditService auditService;
 
     @Transactional
@@ -39,10 +43,14 @@ public class DocumentService {
             throw new ValidationException("문서 종류는 필수입니다.");
         }
         DocumentFileValidator.validate(contentType, content);
-        patientRepository.findByPatientNo(patientNo)
+        String inttCd = TenantContext.requireTenantId();
+        patientRepository.findByPatientNoAndInttCd(patientNo, inttCd)
                 .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
+        if (encounterId != null && !treatmentRepository.existsByIdAndInttCdAndPatientNo(encounterId, inttCd, patientNo)) {
+            throw new NotFoundException("진료를 찾을 수 없습니다. EncounterId: " + encounterId);
+        }
         MedicalDocumentEntity document = documentRepository.save(
-                MedicalDocumentEntity.create(patientNo, encounterId, documentType, userId));
+                MedicalDocumentEntity.create(inttCd, patientNo, encounterId, documentType, userId));
         return addVersion(document, contentType, content, userId);
     }
 
@@ -70,8 +78,8 @@ public class DocumentService {
     private DocumentVersionEntity addVersion(MedicalDocumentEntity document, String contentType,
                                              byte[] content, Long userId) {
         int versionNo = document.nextVersionNo();
-        String objectKey = "documents/%d/%d/v%d-%s".formatted(
-                document.getPatientNo(), document.getDocumentId(), versionNo, UUID.randomUUID());
+        String objectKey = "documents/%s/%d/%d/v%d-%s".formatted(
+                document.getInttCd(), document.getPatientNo(), document.getDocumentId(), versionNo, UUID.randomUUID());
         storage.put(objectKey, content, contentType);
         DocumentVersionEntity version = versionRepository.save(DocumentVersionEntity.of(
                 document, versionNo, sha256(content), objectKey, contentType, content.length, userId));
@@ -80,7 +88,8 @@ public class DocumentService {
     }
 
     private MedicalDocumentEntity findDocument(Long documentId) {
-        return documentRepository.findById(documentId)
+        String inttCd = TenantContext.requireTenantId();
+        return documentRepository.findByDocumentIdAndInttCdAndStatus(documentId, inttCd, DocumentStatus.ACTIVE)
                 .orElseThrow(() -> new NotFoundException("문서를 찾을 수 없습니다."));
     }
 

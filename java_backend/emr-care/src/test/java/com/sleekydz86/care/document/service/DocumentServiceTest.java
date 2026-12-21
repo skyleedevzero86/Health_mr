@@ -5,12 +5,17 @@ import com.sleekydz86.care.document.entity.MedicalDocumentEntity;
 import com.sleekydz86.care.document.repository.DocumentVersionRepository;
 import com.sleekydz86.care.document.repository.MedicalDocumentRepository;
 import com.sleekydz86.care.document.storage.DocumentObjectStorage;
+import com.sleekydz86.care.document.entity.DocumentStatus;
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
+import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,6 +52,7 @@ class DocumentServiceTest {
     private DocumentService service;
     private PatientRepository patientRepository;
     private AuditService auditService;
+    private TreatmentRepository treatmentRepository;
 
     @BeforeEach
     void setUp() {
@@ -76,8 +82,10 @@ class DocumentServiceTest {
             documents.put(1L, document);
             return document;
         });
-        when(documentRepository.findById(anyLong()))
-                .thenAnswer(invocation -> Optional.ofNullable(documents.get(invocation.<Long>getArgument(0))));
+        when(documentRepository.findByDocumentIdAndInttCdAndStatus(anyLong(), any(), any()))
+                .thenAnswer(invocation -> Optional.ofNullable(documents.get(invocation.<Long>getArgument(0)))
+                        .filter(document -> invocation.getArgument(1).equals(document.getInttCd()))
+                        .filter(document -> document.getStatus() == invocation.getArgument(2)));
         DocumentVersionRepository versionRepository = mock(DocumentVersionRepository.class);
         when(versionRepository.save(any())).thenAnswer(invocation -> {
             DocumentVersionEntity version = invocation.getArgument(0);
@@ -89,10 +97,21 @@ class DocumentServiceTest {
                         .filter(v -> v.getVersionNo() == invocation.<Integer>getArgument(1))
                         .findFirst());
         patientRepository = mock(PatientRepository.class);
-        when(patientRepository.findByPatientNo(100L)).thenReturn(Optional.of(mock(PatientEntity.class)));
-        when(patientRepository.findByPatientNo(999L)).thenReturn(Optional.empty());
+        when(patientRepository.findByPatientNoAndInttCd(100L, "T001")).thenReturn(Optional.of(mock(PatientEntity.class)));
+        when(patientRepository.findByPatientNoAndInttCd(999L, "T001")).thenReturn(Optional.empty());
+        when(patientRepository.findByPatientNoAndInttCd(100L, "T002")).thenReturn(Optional.empty());
+        TenantContext.clear();
+        TenantContext.setTenantId("T001");
         auditService = mock(AuditService.class);
-        service = new DocumentService(documentRepository, versionRepository, storage, patientRepository, auditService);
+        treatmentRepository = mock(TreatmentRepository.class);
+        when(treatmentRepository.existsByIdAndInttCdAndPatientNo(7L, "T001", 100L)).thenReturn(true);
+        service = new DocumentService(documentRepository, versionRepository, storage, patientRepository,
+                treatmentRepository, auditService);
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
     }
 
     @Test
@@ -251,5 +270,213 @@ class DocumentServiceTest {
         // then
         assertThat(thrown).isInstanceOf(BusinessException.class);
         verify(auditService, never()).logRead(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("다른 기관 사용자는 문서를 읽을 수 없고 파일 저장소도 조회되지 않는다")
+    void otherInstitutionCannotReadDocument() {
+        // given
+        service.upload(100L, null, "SCAN", "application/pdf", PDF, 5L);
+        TenantContext.setTenantId("T002");
+
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.read(9L, 1L, null, "확인"));
+
+        // then
+        assertThat(thrown).isInstanceOf(NotFoundException.class);
+        verify(auditService, never()).logRead(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("다른 기관 사용자는 새 버전을 올릴 수 없고 파일도 저장되지 않는다")
+    void otherInstitutionCannotUploadNewVersion() {
+        // given
+        service.upload(100L, null, "SCAN", "application/pdf", PDF, 5L);
+        TenantContext.setTenantId("T002");
+
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> service.uploadNewVersion(1L, "application/pdf", PDF_V2, 5L));
+
+        // then
+        assertThat(thrown).isInstanceOf(NotFoundException.class);
+        assertThat(files).hasSize(1);
+        assertThat(versions).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("다른 기관 환자 번호로는 문서를 올릴 수 없다")
+    void otherInstitutionPatientIsRejected() {
+        // given
+        TenantContext.setTenantId("T002");
+
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> service.upload(100L, null, "SCAN", "application/pdf", PDF, 5L));
+
+        // then
+        assertThat(thrown).isInstanceOf(NotFoundException.class);
+        assertThat(files).isEmpty();
+        assertThat(documents).isEmpty();
+    }
+
+    @Test
+    @DisplayName("현재 기관이 없으면 올리기도 읽기도 막힌다")
+    void missingInstitutionBlocksUploadAndRead() {
+        // given
+        service.upload(100L, null, "SCAN", "application/pdf", PDF, 5L);
+        TenantContext.clear();
+
+        // when
+        Throwable uploadThrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> service.upload(100L, null, "SCAN", "application/pdf", PDF_V2, 5L));
+        Throwable readThrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.read(9L, 1L, null, null));
+
+        // then
+        assertThat(uploadThrown).isInstanceOf(ForbiddenException.class);
+        assertThat(readThrown).isInstanceOf(ForbiddenException.class);
+        assertThat(files).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("시스템 관리자도 현재 기관이 없으면 문서 원문을 읽을 수 없다")
+    void systemAdminWithoutInstitutionCannotRead() {
+        // given
+        service.upload(100L, null, "SCAN", "application/pdf", PDF, 5L);
+        TenantContext.clear();
+        TenantContext.setAdmin(true);
+
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.read(1L, 1L, null, "점검"));
+
+        // then
+        assertThat(thrown).isInstanceOf(ForbiddenException.class);
+        verify(auditService, never()).logRead(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("격리된 문서는 같은 기관 사용자도 읽거나 새 버전을 올릴 수 없다")
+    void quarantinedDocumentIsNotAccessible() {
+        // given
+        service.upload(100L, null, "SCAN", "application/pdf", PDF, 5L);
+        ReflectionTestUtils.setField(documents.get(1L), "status", DocumentStatus.QUARANTINED);
+
+        // when
+        Throwable readThrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.read(9L, 1L, null, null));
+        Throwable versionThrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> service.uploadNewVersion(1L, "application/pdf", PDF_V2, 5L));
+
+        // then
+        assertThat(readThrown).isInstanceOf(NotFoundException.class);
+        assertThat(versionThrown).isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("기관 정보가 비어 있는 문서는 같은 기관 사용자도 읽을 수 없다")
+    void documentWithoutInstitutionIsNotAccessible() {
+        // given
+        service.upload(100L, null, "SCAN", "application/pdf", PDF, 5L);
+        ReflectionTestUtils.setField(documents.get(1L), "inttCd", null);
+
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> service.read(9L, 1L, null, null));
+
+        // then
+        assertThat(thrown).isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("저장소 파일 위치에 기관 코드가 들어간다")
+    void objectKeyContainsInstitution() {
+        // given
+        // when
+        DocumentVersionEntity version = service.upload(100L, null, "SCAN", "application/pdf", PDF, 5L);
+
+        // then
+        assertThat(version.getObjectKey()).startsWith("documents/T001/100/1/v1-");
+    }
+
+    @Test
+    @DisplayName("기관 없이 문서 엔티티를 만들 수 없다")
+    void entityCannotBeCreatedWithoutInstitution() {
+        // given
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> MedicalDocumentEntity.create(" ", 100L, null, "SCAN", 5L));
+
+        // then
+        assertThat(thrown).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("같은 기관 같은 환자의 진료를 붙이면 문서가 만들어진다")
+    void sameInstitutionAndPatientEncounterIsAccepted() {
+        // given
+        // when
+        DocumentVersionEntity version = service.upload(100L, 7L, "SCAN", "application/pdf", PDF, 5L);
+
+        // then
+        assertThat(version.getVersionNo()).isEqualTo(1);
+        assertThat(documents.get(1L).getEncounterId()).isEqualTo(7L);
+    }
+
+    @Test
+    @DisplayName("진료 번호를 붙이지 않아도 기존처럼 문서가 만들어진다")
+    void uploadWithoutEncounterKeepsWorking() {
+        // given
+        // when
+        DocumentVersionEntity version = service.upload(100L, null, "SCAN", "application/pdf", PDF, 5L);
+
+        // then
+        assertThat(version.getVersionNo()).isEqualTo(1);
+        verify(treatmentRepository, never()).existsByIdAndInttCdAndPatientNo(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("다른 기관 진료 번호는 404이고 파일도 문서 기록도 남지 않는다")
+    void otherInstitutionEncounterIsRejected() {
+        // given
+        when(treatmentRepository.existsByIdAndInttCdAndPatientNo(8L, "T001", 100L)).thenReturn(false);
+
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> service.upload(100L, 8L, "SCAN", "application/pdf", PDF, 5L));
+
+        // then
+        assertThat(thrown).isInstanceOf(NotFoundException.class);
+        assertThat(files).isEmpty();
+        assertThat(documents).isEmpty();
+    }
+
+    @Test
+    @DisplayName("다른 환자의 진료 번호는 404이고 파일도 문서 기록도 남지 않는다")
+    void otherPatientEncounterIsRejected() {
+        // given
+        when(treatmentRepository.existsByIdAndInttCdAndPatientNo(9L, "T001", 100L)).thenReturn(false);
+
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> service.upload(100L, 9L, "SCAN", "application/pdf", PDF, 5L));
+
+        // then
+        assertThat(thrown).isInstanceOf(NotFoundException.class);
+        assertThat(files).isEmpty();
+        assertThat(documents).isEmpty();
+    }
+
+    @Test
+    @DisplayName("존재하지 않는 진료 번호는 404이고 파일도 문서 기록도 남지 않는다")
+    void missingEncounterIsRejected() {
+        // given
+        Long missingEncounter = 99999L;
+
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> service.upload(100L, missingEncounter, "SCAN", "application/pdf", PDF, 5L));
+
+        // then
+        assertThat(thrown).isInstanceOf(NotFoundException.class);
+        assertThat(files).isEmpty();
+        assertThat(documents).isEmpty();
     }
 }

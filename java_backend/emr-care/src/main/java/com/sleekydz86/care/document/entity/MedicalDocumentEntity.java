@@ -25,6 +25,9 @@ public class MedicalDocumentEntity {
     @Column(name = "document_id")
     private Long documentId;
 
+    @Column(name = "intt_cd", length = 10)
+    private String inttCd;
+
     @Column(name = "patient_no", nullable = false)
     private Long patientNo;
 
@@ -47,8 +50,12 @@ public class MedicalDocumentEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    public static MedicalDocumentEntity create(Long patientNo, Long encounterId, String documentType, Long createdBy) {
+    public static MedicalDocumentEntity create(String inttCd, Long patientNo, Long encounterId, String documentType, Long createdBy) {
+        if (inttCd == null || inttCd.isBlank()) {
+            throw new IllegalArgumentException("기관 정보 없이는 문서를 만들 수 없습니다.");
+        }
         MedicalDocumentEntity document = new MedicalDocumentEntity();
+        document.inttCd = inttCd;
         document.patientNo = patientNo;
         document.encounterId = encounterId;
         document.documentType = documentType;

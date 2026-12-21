@@ -80,7 +80,7 @@ class DocumentControllerTest {
     @DisplayName("올리면 201과 문서 번호와 해시를 돌려준다")
     void uploadReturnsCreated() throws Exception {
         // given
-        MedicalDocumentEntity document = MedicalDocumentEntity.create(100L, null, "SCAN", 9L);
+        MedicalDocumentEntity document = MedicalDocumentEntity.create("T001", 100L, null, "SCAN", 9L);
         ReflectionTestUtils.setField(document, "documentId", 1L);
         DocumentVersionEntity version = DocumentVersionEntity.of(document, 1, "a".repeat(64), "key", "application/pdf", PDF.length, 9L);
         when(documentService.upload(eq(100L), any(), eq("SCAN"), eq("application/pdf"), any(), eq(9L))).thenReturn(version);

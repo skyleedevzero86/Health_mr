@@ -14,7 +14,8 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity(name = "WorkTask")
-@Table(name = "work_task")
+@Table(name = "work_task", uniqueConstraints = @jakarta.persistence.UniqueConstraint(
+        name = "uk_work_task_open_ref", columnNames = {"intt_cd", "open_ref_key"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class WorkTaskEntity {

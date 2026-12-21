@@ -60,7 +60,7 @@ class ReservationCheckInReadAuditTest {
     @BeforeEach
     void setUp() {
         auditService = mock(AuditService.class);
-        reservationService = spy(new ReservationService(null, null, null, null, null, null, auditService));
+        reservationService = spy(new ReservationService(null, null, null, null, null, null, auditService, null));
         checkInService = spy(new CheckInService(null, null, null, null, auditService));
         reservation = mock(ReservationEntity.class);
         checkIn = mock(CheckInEntity.class);

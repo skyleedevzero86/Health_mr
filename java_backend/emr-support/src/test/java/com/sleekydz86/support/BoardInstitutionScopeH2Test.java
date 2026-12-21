@@ -42,7 +42,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 @SpringBootTest(classes = EmrSupportApplicationTests.TestApp.class, properties = {
         "spring.datasource.mysql.jdbc-url=jdbc:h2:mem:emr_support_board_scope;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=USER,VALUE,KEY,YEAR;INIT=CREATE DOMAIN IF NOT EXISTS \"TEXT\" AS CLOB",
@@ -128,21 +128,26 @@ class BoardInstitutionScopeH2Test {
     @Test
     @DisplayName("저장소 전체 조회에는 다른 기관 글이 실제로 있어 범위 조건이 걸러야 하는 상황이다")
     void dataContainsOtherInstitutionRows() {
+        // when
         List<Long> all = boardRepository.findAll().stream().map(BoardEntity::getBoardId).toList();
 
+        // then
         assertThat(all).contains(general2.getBoardId(), otherNotice.getBoardId(), legacyGeneral.getBoardId());
     }
 
     @Test
     @DisplayName("게시판 통계는 보이는 글만 세고 다른 기관 글 제목이 나오지 않는다")
     void statisticsAreScoped() {
+        // given
         general1.increaseViewCount();
         boardRepository.flush();
         actAs("T002");
 
+        // when
         BoardStatisticsResponse stats = boardStatisticsService.getMonthlyStatistics(
                 java.time.LocalDate.now().getYear(), java.time.LocalDate.now().getMonthValue(), otherInstitutionStaff.getId());
 
+        // then
         assertThat(stats.getTotalBoards()).isEqualTo(3L);
         assertThat(stats.getMostViewedBoardId()).isNotEqualTo(general1.getBoardId());
     }
@@ -150,16 +155,20 @@ class BoardInstitutionScopeH2Test {
     @Test
     @DisplayName("관리자 통계도 공통 공지만 센다")
     void adminStatisticsDoNotBypass() {
+        // given
         actAsAdmin();
 
+        // when
         BoardStatisticsResponse stats = boardStatisticsService.getAdminStatistics(null, null, admin.getId());
 
+        // then
         assertThat(stats.getTotalBoards()).isEqualTo(1L);
     }
 
     @Test
     @DisplayName("알림 공지는 공통 공지와 자기 기관 공지만 나온다")
     void alertNoticesAreScoped() {
+        // given
         BoardEntity alertOther = BoardEntity.builder().author(admin).boardType(BoardType.NOTICE)
                 .noticeType(NoticeType.ALERT).title("기관 긴급 안내").content("본문").build();
         alertOther.setInttCd("T002");
@@ -169,43 +178,60 @@ class BoardInstitutionScopeH2Test {
         alertShared = boardRepository.saveAndFlush(alertShared);
         actAs("T001");
 
+        // when
         List<Long> alerts = boardService.getAlertNotices().stream().map(BoardResponse::getBoardId).toList();
 
+        // then
         assertThat(alerts).contains(alertShared.getBoardId()).doesNotContain(alertOther.getBoardId());
     }
 
     @Test
     @DisplayName("느낌표와 밑줄도 글자로 찾는다")
     void escapeCharacterIsLiteral() {
+        // given
         BoardEntity bang = board(staffA, null, BoardType.GENERAL, "점검 완료! 확인", "T001");
         board(staffA, null, BoardType.GENERAL, "점검 완료 확인", "T001");
         BoardEntity underscore = board(staffA, null, BoardType.GENERAL, "코드 A_B 안내", "T001");
         board(staffA, null, BoardType.GENERAL, "코드 AXB 안내", "T001");
         actAs("T001");
 
-        assertThat(ids(list(null, null, "완료!", staffA))).containsExactly(bang.getBoardId());
-        assertThat(ids(list(null, null, "A_B", staffA))).containsExactly(underscore.getBoardId());
+        // when
+        List<Long> bangIds = ids(list(null, null, "완료!", staffA));
+        List<Long> underscoreIds = ids(list(null, null, "A_B", staffA));
+
+        // then
+        assertThat(bangIds).containsExactly(bang.getBoardId());
+        assertThat(underscoreIds).containsExactly(underscore.getBoardId());
     }
 
     @Test
     @DisplayName("부서가 없는 직원은 부서 게시판을 못 보고 관리자는 부서 번호로 거를 수 있다")
     void departmentlessStaffAndAdminFilter() {
+        // given
         UserEntity noDept = user(RoleType.STAFF, null);
         actAs("T001");
 
-        assertThat(ids(list(BoardType.DEPARTMENT, null, null, noDept))).isEmpty();
-        assertThatThrownBy(() -> list(BoardType.DEPARTMENT, wardA.getId(), null, noDept))
-                .isInstanceOf(ForbiddenException.class);
-        assertThat(ids(list(BoardType.DEPARTMENT, wardB.getId(), null, admin))).containsExactly(deptB.getBoardId());
+        // when
+        List<Long> noDeptIds = ids(list(BoardType.DEPARTMENT, null, null, noDept));
+        Throwable forbidden = catchThrowable(() -> list(BoardType.DEPARTMENT, wardA.getId(), null, noDept));
+        List<Long> adminIds = ids(list(BoardType.DEPARTMENT, wardB.getId(), null, admin));
+
+        // then
+        assertThat(noDeptIds).isEmpty();
+        assertThat(forbidden).isInstanceOf(ForbiddenException.class);
+        assertThat(adminIds).containsExactly(deptB.getBoardId());
     }
 
     @Test
     @DisplayName("기관 직원 목록에는 자기 기관 글과 공통 공지와 자기 부서 글만 있고 전체 건수도 같다")
     void staffSeesOwnInstitutionAndOwnDepartment() {
+        // given
         actAs("T001");
 
+        // when
         BoardListResponse response = list(null, null, null, staffA);
 
+        // then
         assertThat(ids(response)).containsExactlyInAnyOrder(
                 general1.getBoardId(), sharedNotice.getBoardId(), deptA.getBoardId(),
                 percentTitle.getBoardId(), thousandTitle.getBoardId());
@@ -215,10 +241,13 @@ class BoardInstitutionScopeH2Test {
     @Test
     @DisplayName("다른 기관 직원의 검색 결과와 건수에 이 기관 글이 들어가지 않는다")
     void searchIsScopedToInstitution() {
+        // given
         actAs("T002");
 
+        // when
         BoardListResponse response = list(null, null, "운영", otherInstitutionStaff);
 
+        // then
         assertThat(ids(response)).containsExactly(general2.getBoardId());
         assertThat(response.getTotalCount()).isEqualTo(1L);
     }
@@ -226,40 +255,58 @@ class BoardInstitutionScopeH2Test {
     @Test
     @DisplayName("부서 게시판 목록은 자기 부서만 보이고 다른 부서를 요청하면 403 이다")
     void departmentListMatchesDetailPermission() {
+        // given
         actAs("T001");
 
-        assertThat(ids(list(BoardType.DEPARTMENT, null, null, staffB))).containsExactly(deptB.getBoardId());
-        assertThat(ids(list(BoardType.DEPARTMENT, wardB.getId(), null, staffB))).containsExactly(deptB.getBoardId());
-        assertThatThrownBy(() -> list(BoardType.DEPARTMENT, wardA.getId(), null, staffB))
-                .isInstanceOf(ForbiddenException.class);
-        assertThatThrownBy(() -> boardService.getBoard(deptA.getBoardId(), staffB.getId()))
-                .isInstanceOf(ForbiddenException.class);
+        // when
+        List<Long> ownIds = ids(list(BoardType.DEPARTMENT, null, null, staffB));
+        List<Long> filteredIds = ids(list(BoardType.DEPARTMENT, wardB.getId(), null, staffB));
+        Throwable listForbidden = catchThrowable(() -> list(BoardType.DEPARTMENT, wardA.getId(), null, staffB));
+        Throwable detailForbidden = catchThrowable(() -> boardService.getBoard(deptA.getBoardId(), staffB.getId()));
+
+        // then
+        assertThat(ownIds).containsExactly(deptB.getBoardId());
+        assertThat(filteredIds).containsExactly(deptB.getBoardId());
+        assertThat(listForbidden).isInstanceOf(ForbiddenException.class);
+        assertThat(detailForbidden).isInstanceOf(ForbiddenException.class);
     }
 
     @Test
     @DisplayName("퍼센트 문자는 와일드카드가 아니라 글자로 찾는다")
     void percentIsLiteral() {
+        // given
         actAs("T001");
 
-        assertThat(ids(list(null, null, "100%", staffA))).containsExactly(percentTitle.getBoardId());
+        // when
+        List<Long> result = ids(list(null, null, "100%", staffA));
+
+        // then
+        assertThat(result).containsExactly(percentTitle.getBoardId());
     }
 
     @Test
     @DisplayName("현재 기관이 없는 관리자는 공통 공지만 보고 기관 글 상세는 404 이다")
     void adminDoesNotBypassInstitution() {
+        // given
         actAsAdmin();
 
-        assertThat(ids(list(null, null, null, admin))).containsExactly(sharedNotice.getBoardId());
-        assertThatThrownBy(() -> boardService.getBoard(general1.getBoardId(), admin.getId()))
-                .isInstanceOf(NotFoundException.class);
-        assertThat(boardService.getBoardViewers(sharedNotice.getBoardId(), admin.getId())).isEmpty();
-        assertThatThrownBy(() -> boardService.getBoardViewers(otherNotice.getBoardId(), admin.getId()))
-                .isInstanceOf(NotFoundException.class);
+        // when
+        List<Long> adminIds = ids(list(null, null, null, admin));
+        Throwable boardNotFound = catchThrowable(() -> boardService.getBoard(general1.getBoardId(), admin.getId()));
+        var sharedViewers = boardService.getBoardViewers(sharedNotice.getBoardId(), admin.getId());
+        Throwable viewersNotFound = catchThrowable(() -> boardService.getBoardViewers(otherNotice.getBoardId(), admin.getId()));
+
+        // then
+        assertThat(adminIds).containsExactly(sharedNotice.getBoardId());
+        assertThat(boardNotFound).isInstanceOf(NotFoundException.class);
+        assertThat(sharedViewers).isEmpty();
+        assertThat(viewersNotFound).isInstanceOf(NotFoundException.class);
     }
 
     @Test
     @DisplayName("다른 기관 글의 상세 댓글 좋아요 첨부는 모두 404 이다")
     void crossInstitutionSingleAccessIsHidden() {
+        // given
         actAs("T002");
         Long target = general1.getBoardId();
         Long user = otherInstitutionStaff.getId();
@@ -267,135 +314,191 @@ class BoardInstitutionScopeH2Test {
                 .board(general1).originalFilename("schedule.pdf").savedFilename("s1.pdf")
                 .filePath("board/s1.pdf").fileSize(10L).contentType("application/pdf").build());
 
-        assertThatThrownBy(() -> boardService.getBoard(target, user)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> boardCommentService.getComments(target, user)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> boardCommentService.createComment(target, user, new CommentCreateRequest("확인", null)))
-                .isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> boardService.toggleLike(target, user)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> boardService.getReadableBoardFile(file.getFileId(), user)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> boardService.updateBoard(target, user, null)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> boardService.deleteBoard(target, user)).isInstanceOf(NotFoundException.class);
+        // when
+        Throwable detail = catchThrowable(() -> boardService.getBoard(target, user));
+        Throwable comments = catchThrowable(() -> boardCommentService.getComments(target, user));
+        Throwable createComment = catchThrowable(() -> boardCommentService.createComment(target, user, new CommentCreateRequest("확인", null)));
+        Throwable like = catchThrowable(() -> boardService.toggleLike(target, user));
+        Throwable attachment = catchThrowable(() -> boardService.getReadableBoardFile(file.getFileId(), user));
+        Throwable update = catchThrowable(() -> boardService.updateBoard(target, user, null));
+        Throwable delete = catchThrowable(() -> boardService.deleteBoard(target, user));
+
+        // then
+        assertThat(detail).isInstanceOf(NotFoundException.class);
+        assertThat(comments).isInstanceOf(NotFoundException.class);
+        assertThat(createComment).isInstanceOf(NotFoundException.class);
+        assertThat(like).isInstanceOf(NotFoundException.class);
+        assertThat(attachment).isInstanceOf(NotFoundException.class);
+        assertThat(update).isInstanceOf(NotFoundException.class);
+        assertThat(delete).isInstanceOf(NotFoundException.class);
     }
 
     @Test
     @DisplayName("다른 기관 글에 달린 댓글은 작성자라도 수정 삭제할 수 없다")
     void commentOnOtherInstitutionBoardIsHidden() {
+        // given
         actAs("T001");
         Long commentId = boardCommentService.createComment(general1.getBoardId(), staffA.getId(),
                 new CommentCreateRequest("확인했습니다", null)).getCommentId();
         boardRepository.flush();
-
         actAs("T002");
-        assertThatThrownBy(() -> boardCommentService.updateComment(commentId, staffA.getId(), "변경"))
-                .isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> boardCommentService.deleteComment(commentId, staffA.getId()))
-                .isInstanceOf(NotFoundException.class);
+
+        // when
+        Throwable update = catchThrowable(() -> boardCommentService.updateComment(commentId, staffA.getId(), "변경"));
+        Throwable delete = catchThrowable(() -> boardCommentService.deleteComment(commentId, staffA.getId()));
+
+        // then
+        assertThat(update).isInstanceOf(NotFoundException.class);
+        assertThat(delete).isInstanceOf(NotFoundException.class);
     }
 
     @Test
     @DisplayName("같은 기관 직원은 상세와 댓글과 첨부를 그대로 쓴다")
     void sameInstitutionStillWorks() {
+        // given
         actAs("T001");
         BoardFileEntity file = boardFileRepository.saveAndFlush(BoardFileEntity.builder()
                 .board(general1).originalFilename("schedule.pdf").savedFilename("s2.pdf")
                 .filePath("board/s2.pdf").fileSize(10L).contentType("application/pdf").build());
 
-        assertThat(boardService.getBoard(general1.getBoardId(), staffB.getId())).isNotNull();
-        assertThat(boardCommentService.getComments(general1.getBoardId(), staffB.getId())).isEmpty();
-        assertThat(boardService.getReadableBoardFile(file.getFileId(), staffB.getId()).getFileId()).isEqualTo(file.getFileId());
-        assertThat(boardService.getBoard(sharedNotice.getBoardId(), staffB.getId())).isNotNull();
+        // when
+        var detail = boardService.getBoard(general1.getBoardId(), staffB.getId());
+        var comments = boardCommentService.getComments(general1.getBoardId(), staffB.getId());
+        var readableFile = boardService.getReadableBoardFile(file.getFileId(), staffB.getId());
+        var notice = boardService.getBoard(sharedNotice.getBoardId(), staffB.getId());
+
+        // then
+        assertThat(detail).isNotNull();
+        assertThat(comments).isEmpty();
+        assertThat(readableFile.getFileId()).isEqualTo(file.getFileId());
+        assertThat(notice).isNotNull();
     }
 
     @Test
     @DisplayName("현재 기관이 없는 직원은 공통 공지만 보고 일반 글을 쓸 수 없다")
-    void noInstitutionStaff() {
+    void staffWithoutInstitutionSeesOnlySharedNoticeAndCannotCreate() {
+        // given
         actAs(null);
 
-        assertThat(ids(list(null, null, null, staffA))).containsExactly(sharedNotice.getBoardId());
-        assertThatThrownBy(() -> boardService.createBoard(staffA.getId(),
-                new BoardCreateRequest(BoardType.GENERAL, null, null, "근무 교대 안내", "내용", null)))
-                .isInstanceOf(ForbiddenException.class);
+        // when
+        List<Long> visibleIds = ids(list(null, null, null, staffA));
+        Throwable forbidden = catchThrowable(() -> boardService.createBoard(staffA.getId(),
+                new BoardCreateRequest(BoardType.GENERAL, null, null, "근무 교대 안내", "내용", null)));
+
+        // then
+        assertThat(visibleIds).containsExactly(sharedNotice.getBoardId());
+        assertThat(forbidden).isInstanceOf(ForbiddenException.class);
     }
 
     @Test
     @DisplayName("직원이 쓴 일반 글에는 요청값이 아닌 현재 기관이 저장된다")
     void createStoresVerifiedInstitution() {
+        // given
         actAs("T001");
 
+        // when
         Long id = boardService.createBoard(staffA.getId(),
                 new BoardCreateRequest(BoardType.GENERAL, null, null, "근무 교대 안내", "내용", null)).getBoardId();
 
+        // then
         assertThat(boardRepository.findByBoardId(id).orElseThrow().getInttCd()).isEqualTo("T001");
     }
 
     @Test
     @DisplayName("공통 공지의 확인자 목록과 조회수는 현재 기관 직원만 센다")
     void sharedNoticeViewersAreLimitedToInstitution() {
+        // given
         actAs("T001");
         boardService.getBoard(sharedNotice.getBoardId(), staffA.getId());
         actAs("T002");
         boardService.getBoard(sharedNotice.getBoardId(), otherInstitutionStaff.getId());
 
+        // when
         actAs("T001");
-        assertThat(boardService.getBoardViewers(sharedNotice.getBoardId(), admin.getId())).hasSize(1);
-        assertThat(boardService.getBoard(sharedNotice.getBoardId(), staffA.getId()).getViewCount()).isEqualTo(1L);
+        var firstViewers = boardService.getBoardViewers(sharedNotice.getBoardId(), admin.getId());
+        Long firstViewCount = boardService.getBoard(sharedNotice.getBoardId(), staffA.getId()).getViewCount();
         actAs("T002");
-        assertThat(boardService.getBoardViewers(sharedNotice.getBoardId(), admin.getId())).hasSize(1);
+        var secondViewers = boardService.getBoardViewers(sharedNotice.getBoardId(), admin.getId());
+
+        // then
+        assertThat(firstViewers).hasSize(1);
+        assertThat(firstViewCount).isEqualTo(1L);
+        assertThat(secondViewers).hasSize(1);
     }
 
     @Test
     @DisplayName("공통 공지의 댓글과 댓글 수는 현재 기관 직원 것만 나온다")
     void sharedNoticeCommentsAreLimitedToInstitution() {
+        // given
         actAs("T001");
         boardCommentService.createComment(sharedNotice.getBoardId(), staffA.getId(), new CommentCreateRequest("우리 기관 의견", null));
         actAs("T002");
         boardCommentService.createComment(sharedNotice.getBoardId(), otherInstitutionStaff.getId(), new CommentCreateRequest("타 기관 의견", null));
         boardRepository.flush();
 
+        // when
         actAs("T001");
-        assertThat(boardCommentService.getComments(sharedNotice.getBoardId(), staffA.getId())).hasSize(1);
-        assertThat(boardService.getBoard(sharedNotice.getBoardId(), staffA.getId()).getCommentCount()).isEqualTo(1L);
+        var firstComments = boardCommentService.getComments(sharedNotice.getBoardId(), staffA.getId());
+        Long firstCommentCount = boardService.getBoard(sharedNotice.getBoardId(), staffA.getId()).getCommentCount();
         actAs("T002");
-        assertThat(boardCommentService.getComments(sharedNotice.getBoardId(), otherInstitutionStaff.getId())).hasSize(1);
+        var secondComments = boardCommentService.getComments(sharedNotice.getBoardId(), otherInstitutionStaff.getId());
+
+        // then
+        assertThat(firstComments).hasSize(1);
+        assertThat(firstCommentCount).isEqualTo(1L);
+        assertThat(secondComments).hasSize(1);
     }
 
     @Test
     @DisplayName("현재 기관이 없는 관리자는 공통 공지의 댓글과 확인자를 보지 못한다")
     void adminWithoutInstitutionSeesNoSharedDetails() {
+        // given
         actAs("T001");
         boardCommentService.createComment(sharedNotice.getBoardId(), staffA.getId(), new CommentCreateRequest("의견", null));
         boardService.getBoard(sharedNotice.getBoardId(), staffA.getId());
         boardRepository.flush();
-
         actAsAdmin();
-        assertThat(boardCommentService.getComments(sharedNotice.getBoardId(), admin.getId())).isEmpty();
-        assertThat(boardService.getBoardViewers(sharedNotice.getBoardId(), admin.getId())).isEmpty();
+
+        // when
+        var comments = boardCommentService.getComments(sharedNotice.getBoardId(), admin.getId());
+        var viewers = boardService.getBoardViewers(sharedNotice.getBoardId(), admin.getId());
+
+        // then
+        assertThat(comments).isEmpty();
+        assertThat(viewers).isEmpty();
     }
 
     @Test
     @DisplayName("같은 기관의 작성자가 아닌 직원이 수정 삭제하면 403 이다")
-    void notAuthorGets403() {
+    void nonAuthorStaffIsForbiddenToUpdateAndDelete() {
+        // given
         actAs("T001");
 
-        assertThatThrownBy(() -> boardService.updateBoard(general1.getBoardId(), staffB.getId(),
-                new com.sleekydz86.support.board.dto.request.BoardUpdateRequest("변경", "변경", null)))
-                .isInstanceOf(ForbiddenException.class);
-        assertThatThrownBy(() -> boardService.deleteBoard(general1.getBoardId(), staffB.getId()))
-                .isInstanceOf(ForbiddenException.class);
+        // when
+        Throwable update = catchThrowable(() -> boardService.updateBoard(general1.getBoardId(), staffB.getId(),
+                new com.sleekydz86.support.board.dto.request.BoardUpdateRequest("변경", "변경", null)));
+        Throwable delete = catchThrowable(() -> boardService.deleteBoard(general1.getBoardId(), staffB.getId()));
+
+        // then
+        assertThat(update).isInstanceOf(ForbiddenException.class);
+        assertThat(delete).isInstanceOf(ForbiddenException.class);
     }
 
     @Test
     @DisplayName("댓글을 두 번 삭제해도 댓글 수는 한 번만 줄고 두 번째는 404 이다")
     void commentDoubleDeleteIsBlocked() {
+        // given
         actAs("T001");
         boardCommentService.createComment(general1.getBoardId(), staffA.getId(), new CommentCreateRequest("첫 댓글", null));
         Long second = boardCommentService.createComment(general1.getBoardId(), staffA.getId(), new CommentCreateRequest("둘째 댓글", null)).getCommentId();
         boardRepository.flush();
 
+        // when
         boardCommentService.deleteComment(second, staffA.getId());
-        assertThatThrownBy(() -> boardCommentService.deleteComment(second, staffA.getId()))
-                .isInstanceOf(NotFoundException.class);
+        Throwable secondDelete = catchThrowable(() -> boardCommentService.deleteComment(second, staffA.getId()));
 
+        // then
+        assertThat(secondDelete).isInstanceOf(NotFoundException.class);
         assertThat(boardRepository.findByBoardId(general1.getBoardId()).orElseThrow().getCommentCount()).isEqualTo(1L);
     }
 
@@ -445,83 +548,109 @@ class BoardInstitutionScopeH2Test {
     @Test
     @DisplayName("종료일이 지난 공지는 일반 직원 목록에서 사라지고 종료일 당일과 이후는 보인다")
     void expiredNoticeHiddenFromStaffList() {
+        // given
         BoardEntity expired = noticeEndingOn(java.time.LocalDate.now().minusDays(1), "지난 공지");
         BoardEntity today = noticeEndingOn(java.time.LocalDate.now(), "오늘까지 공지");
         BoardEntity future = noticeEndingOn(java.time.LocalDate.now().plusDays(3), "앞으로 공지");
         actAs("T001");
 
+        // when
         List<Long> visible = ids(list(BoardType.NOTICE, null, null, staffA));
+        long totalCount = list(BoardType.NOTICE, null, null, staffA).getTotalCount();
 
+        // then
         assertThat(visible).doesNotContain(expired.getBoardId());
         assertThat(visible).contains(today.getBoardId(), future.getBoardId(), sharedNotice.getBoardId());
-        assertThat(list(BoardType.NOTICE, null, null, staffA).getTotalCount())
-                .isEqualTo((long) visible.size());
+        assertThat(totalCount).isEqualTo((long) visible.size());
     }
 
     @Test
     @DisplayName("관리자는 종료일이 지난 공지 이력도 목록에서 본다")
     void adminSeesExpiredNoticeHistory() {
+        // given
         BoardEntity expired = noticeEndingOn(java.time.LocalDate.now().minusDays(1), "지난 공지");
         actAsAdmin();
 
-        assertThat(ids(list(BoardType.NOTICE, null, null, admin))).contains(expired.getBoardId());
+        // when
+        List<Long> result = ids(list(BoardType.NOTICE, null, null, admin));
+
+        // then
+        assertThat(result).contains(expired.getBoardId());
     }
 
     @Test
     @DisplayName("종료일이 지난 공지는 번호로 직접 열어도 일반 직원은 404 이고 관리자는 열린다")
     void expiredNoticeDirectAccess() {
+        // given
         BoardEntity expired = noticeEndingOn(java.time.LocalDate.now().minusDays(1), "지난 공지");
         actAs("T001");
 
-        assertThatThrownBy(() -> boardService.getBoard(expired.getBoardId(), staffA.getId()))
-                .isInstanceOf(NotFoundException.class);
-
+        // when
+        Throwable staffAccess = catchThrowable(() -> boardService.getBoard(expired.getBoardId(), staffA.getId()));
         actAsAdmin();
-        assertThat(boardService.getBoard(expired.getBoardId(), admin.getId()).getBoardId()).isEqualTo(expired.getBoardId());
+        var adminAccess = boardService.getBoard(expired.getBoardId(), admin.getId());
+
+        // then
+        assertThat(staffAccess).isInstanceOf(NotFoundException.class);
+        assertThat(adminAccess.getBoardId()).isEqualTo(expired.getBoardId());
     }
 
     @Test
     @DisplayName("종료일은 공지에만 지정하고 과거 날짜는 거부한다")
     void endDateValidationOnCreate() {
+        // given
         actAs("T001");
         com.sleekydz86.support.board.dto.request.BoardCreateRequest onGeneral =
                 new com.sleekydz86.support.board.dto.request.BoardCreateRequest(
                         BoardType.GENERAL, null, null, "일반 글", "내용", null, java.time.LocalDate.now().plusDays(1));
-        assertThatThrownBy(() -> boardService.createBoard(staffA.getId(), onGeneral))
-                .isInstanceOf(com.sleekydz86.core.common.exception.custom.ValidationException.class);
+
+        // when
+        Throwable thrown = catchThrowable(() -> boardService.createBoard(staffA.getId(), onGeneral));
+
+        // then
+        assertThat(thrown).isInstanceOf(com.sleekydz86.core.common.exception.custom.ValidationException.class);
     }
 
     @Test
     @DisplayName("업무 매뉴얼은 원무가 현재 기관에 작성하고 의사는 작성할 수 없다")
     void manualWriteRoles() {
+        // given
         UserEntity doctor = user(RoleType.DOCTOR, wardA);
         actAs("T001");
 
+        // when
         BoardResponse created = boardService.createBoard(staffA.getId(),
                 new com.sleekydz86.support.board.dto.request.BoardCreateRequest(BoardType.MANUAL, null, null, "수납 마감 절차", "마감 순서 안내", null));
+        Throwable doctorWrite = catchThrowable(() -> boardService.createBoard(doctor.getId(),
+                new com.sleekydz86.support.board.dto.request.BoardCreateRequest(BoardType.MANUAL, null, null, "임의 매뉴얼", "내용", null)));
 
+        // then
         assertThat(boardRepository.findByBoardId(created.getBoardId()).orElseThrow().getInttCd()).isEqualTo("T001");
-        assertThatThrownBy(() -> boardService.createBoard(doctor.getId(),
-                new com.sleekydz86.support.board.dto.request.BoardCreateRequest(BoardType.MANUAL, null, null, "임의 매뉴얼", "내용", null)))
-                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(doctorWrite).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     @DisplayName("다른 기관의 업무 매뉴얼은 목록과 직접 조회에서 보이지 않는다")
     void manualIsInstitutionScoped() {
+        // given
         actAs("T001");
         Long manualId = boardService.createBoard(staffA.getId(),
                 new com.sleekydz86.support.board.dto.request.BoardCreateRequest(BoardType.MANUAL, null, null, "수납 마감 절차", "마감 순서 안내", null)).getBoardId();
-
         actAs("T002");
-        assertThat(ids(list(BoardType.MANUAL, null, null, otherInstitutionStaff))).doesNotContain(manualId);
-        assertThatThrownBy(() -> boardService.getBoard(manualId, otherInstitutionStaff.getId()))
-                .isInstanceOf(NotFoundException.class);
+
+        // when
+        List<Long> otherIds = ids(list(BoardType.MANUAL, null, null, otherInstitutionStaff));
+        Throwable direct = catchThrowable(() -> boardService.getBoard(manualId, otherInstitutionStaff.getId()));
+
+        // then
+        assertThat(otherIds).doesNotContain(manualId);
+        assertThat(direct).isInstanceOf(NotFoundException.class);
     }
 
     @Test
     @DisplayName("통합 검색은 본문 단어도 찾고 다른 기관 글과 다른 부서 글은 결과와 전체 건수에서 빠진다")
     void integratedSearchByBodyKeepsScope() {
+        // given
         BoardEntity inBody = board(staffA, null, BoardType.GENERAL, "공지 아님", "T001");
         inBody.update("공지 아님", "감염관리 지침 본문");
         BoardEntity otherBody = board(otherInstitutionStaff, null, BoardType.GENERAL, "타기관", "T002");
@@ -531,8 +660,10 @@ class BoardInstitutionScopeH2Test {
         boardRepository.flush();
         actAs("T001");
 
+        // when
         BoardListResponse result = list(null, null, "감염관리", staffA);
 
+        // then
         assertThat(ids(result)).contains(inBody.getBoardId());
         assertThat(ids(result)).doesNotContain(otherBody.getBoardId(), deptBBody.getBoardId());
         assertThat(result.getTotalCount()).isEqualTo((long) ids(result).size());

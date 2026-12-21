@@ -56,6 +56,13 @@ public class BlindIndexService {
         return hmac(normalized);
     }
 
+    public String hmacVehicleNo(String inttCd, String normalizedVehicleNo) {
+        if (inttCd == null || inttCd.isBlank() || normalizedVehicleNo == null || normalizedVehicleNo.isBlank()) {
+            return null;
+        }
+        return hmac("VEHICLE:" + inttCd.trim() + ":" + normalizedVehicleNo.trim());
+    }
+
     public String hmacPassport(String passport) {
         if (passport == null) {
             return null;

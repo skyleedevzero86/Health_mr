@@ -18,6 +18,7 @@ import com.sleekydz86.emrclinical.diagnosis.service.DiagnosisCertificateService;
 import com.sleekydz86.emrclinical.diagnosis.service.KcdCodeService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -80,70 +82,124 @@ class DiagnosisCertificateIssueTest {
     }
 
     @Test
-    void 현재_기관의_환자에게_본인_명의_의사가_발급하면_기관_번호를_받는다() {
-        DiagnosisCertificateEntity certificate = service.issue(7L, request);
+    @DisplayName("현재 기관의 환자에게 본인 명의 의사가 발급하면 기관 번호를 받는다")
+    void issuesCertificateNumberWhenOwnDoctorIssuesForPatientOfCurrentTenant() {
+        // given
+        Long doctorId = 7L;
 
+        // when
+        DiagnosisCertificateEntity certificate = service.issue(doctorId, request);
+
+        // then
         assertEquals("DC-20261221-0001", certificate.getCertificateNumber());
         verify(numberIssuer).issue(anyString(), any());
     }
 
     @Test
-    void 다른_기관의_환자는_404이고_번호를_쓰지_않는다() {
+    @DisplayName("다른 기관의 환자는 404이고 번호를 쓰지 않는다")
+    void issueThrowsNotFoundForPatientOfOtherTenantAndConsumesNoNumber() {
+        // given
         when(patientRepository.findByPatientNoAndInttCd(100L, "T001")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> service.issue(7L, request));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.issue(7L, request));
+
+        // then
+        assertNotNull(thrown);
         verify(numberIssuer, never()).issue(anyString(), any());
         verify(certificateRepository, never()).save(any());
     }
 
     @Test
-    void 의사가_아니면_403이다() {
+    @DisplayName("의사가 아니면 403이다")
+    void issueThrowsForbiddenWhenUserIsNotDoctor() {
+        // given
         when(doctor.getRole()).thenReturn(RoleType.ADMIN);
 
-        assertThrows(ForbiddenException.class, () -> service.issue(7L, request));
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> service.issue(7L, request));
+
+        // then
+        assertNotNull(thrown);
         verify(certificateRepository, never()).save(any());
     }
 
     @Test
-    void 다른_의사_명의로는_발급할_수_없다() {
-        assertThrows(ForbiddenException.class, () -> service.issue(8L, request));
+    @DisplayName("다른 의사 명의로는 발급할 수 없다")
+    void issueThrowsForbiddenWhenIssuingOnBehalfOfAnotherDoctor() {
+        // given
+        Long otherDoctorId = 8L;
+
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> service.issue(otherDoctorId, request));
+
+        // then
+        assertNotNull(thrown);
         verify(certificateRepository, never()).save(any());
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_403이다() {
+    @DisplayName("현재 기관이 없으면 관리자도 403이다")
+    void issueThrowsForbiddenForAdminWithoutCurrentTenant() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.issue(7L, request));
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> service.issue(7L, request));
+
+        // then
+        assertNotNull(thrown);
         verify(numberIssuer, never()).issue(anyString(), any());
     }
 
     @Test
-    void 번호가_아닌_번호키_조회와_폐기도_현재_기관_조건으로만_찾는다() {
+    @DisplayName("번호가 아닌 번호키 조회와 폐기도 현재 기관 조건으로만 찾는다")
+    void findByIdAndRevokeLookUpOnlyWithinCurrentTenant() {
+        // given
         when(certificateRepository.findByIdAndInttCd(5L, "T001")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> service.findById(5L));
-        assertThrows(NotFoundException.class, () -> service.revoke(5L));
+        // when
+        NotFoundException findThrown = assertThrows(NotFoundException.class, () -> service.findById(5L));
+        NotFoundException revokeThrown = assertThrows(NotFoundException.class, () -> service.revoke(5L));
+
+        // then
+        assertNotNull(findThrown);
+        assertNotNull(revokeThrown);
         verify(certificateRepository, never()).findById(any());
+        verify(certificateRepository).findByIdAndInttCdForUpdate(5L, "T001");
     }
 
     @Test
-    void 환자별과_의사별_목록은_현재_기관_조건을_넘긴다() {
-        service.findByPatient(100L, org.springframework.data.domain.Pageable.unpaged());
+    @DisplayName("환자별과 의사별 목록은 현재 기관 조건을 넘긴다")
+    void listByPatientAndByDoctorPassCurrentTenantCondition() {
+        // given
+        Long patientId = 100L;
+
+        // when
+        service.findByPatient(patientId, org.springframework.data.domain.Pageable.unpaged());
         service.findByDoctor(7L, org.springframework.data.domain.Pageable.unpaged());
 
+        // then
         verify(certificateRepository).findByPatient_IdAndInttCd(100L, "T001", org.springframework.data.domain.Pageable.unpaged());
         verify(certificateRepository).findByDoctor_IdAndInttCd(7L, "T001", org.springframework.data.domain.Pageable.unpaged());
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_조회와_폐기가_403이다() {
+    @DisplayName("현재 기관이 없으면 관리자도 조회와 폐기가 403이다")
+    void findAndRevokeThrowForbiddenForAdminWithoutCurrentTenant() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.findById(5L));
-        assertThrows(ForbiddenException.class, () -> service.findByPatient(100L, org.springframework.data.domain.Pageable.unpaged()));
-        assertThrows(ForbiddenException.class, () -> service.revoke(5L));
+        // when
+        ForbiddenException findThrown = assertThrows(ForbiddenException.class, () -> service.findById(5L));
+        ForbiddenException listThrown = assertThrows(ForbiddenException.class, () -> service.findByPatient(100L, org.springframework.data.domain.Pageable.unpaged()));
+        ForbiddenException revokeThrown = assertThrows(ForbiddenException.class, () -> service.revoke(5L));
+
+        // then
+        assertNotNull(findThrown);
+        assertNotNull(listThrown);
+        assertNotNull(revokeThrown);
     }
 }

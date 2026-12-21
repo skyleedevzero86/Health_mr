@@ -9,6 +9,7 @@ import com.sleekydz86.finance.payment.recovery.RecoveryAttemptRecorder;
 import com.sleekydz86.finance.payment.recovery.TreatmentPaymentRecoveryJob;
 import com.sleekydz86.finance.payment.service.PaymentService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -42,7 +43,9 @@ class TreatmentPaymentRecoveryJobTest {
     }
 
     @Test
-    void 누락된_진료마다_해당_기관_정보로_결제를_만들고_끝나면_비운다() {
+    @DisplayName("누락된 진료마다 해당 기관 정보로 결제를 만들고 끝나면 비운다")
+    void createsPaymentPerMissingTreatmentWithTenantAndClearsContext() {
+        // given
         PaymentService service = mock(PaymentService.class);
         List<String> seen = new ArrayList<>();
         doAnswer(call -> {
@@ -50,32 +53,42 @@ class TreatmentPaymentRecoveryJobTest {
             return null;
         }).when(service).registerPayment(any());
 
+        // when
         var result = job(service, new MissingPayment(1L, "T001"), new MissingPayment(2L, "T002")).recover();
 
+        // then
         assertEquals(List.of("T001:1", "T002:2"), seen);
         assertEquals(2, result.created());
         assertNull(TenantContext.getTenantId());
     }
 
     @Test
-    void 이미_결제가_있으면_중복으로_세고_다시_만들지_않는다() {
+    @DisplayName("이미 결제가 있으면 중복으로 세고 다시 만들지 않는다")
+    void countsExistingPaymentAsAlreadyExistsWithoutRecreating() {
+        // given
         PaymentService service = mock(PaymentService.class);
         doThrow(new DuplicateException("이미 결제 정보가 등록된 진료입니다.")).when(service).registerPayment(any());
 
+        // when
         var result = job(service, new MissingPayment(1L, "T001")).recover();
 
+        // then
         assertEquals(1, result.alreadyExists());
         assertEquals(0, result.created());
         assertEquals(0, result.failed());
     }
 
     @Test
-    void 한_건이_실패해도_다음_건을_계속_처리한다() {
+    @DisplayName("한 건이 실패해도 다음 건을 계속 처리한다")
+    void continuesProcessingNextItemWhenOneFails() {
+        // given
         PaymentService service = mock(PaymentService.class);
         doThrow(new IllegalStateException("실패")).doReturn(null).when(service).registerPayment(any());
 
+        // when
         var result = job(service, new MissingPayment(1L, "T001"), new MissingPayment(2L, "T001")).recover();
 
+        // then
         assertEquals(1, result.failed());
         assertEquals(1, result.created());
         verify(service, times(2)).registerPayment(any());
@@ -83,55 +96,73 @@ class TreatmentPaymentRecoveryJobTest {
     }
 
     @Test
-    void 누락이_없으면_아무것도_하지_않는다() {
+    @DisplayName("누락이 없으면 아무것도 하지 않는다")
+    void doesNothingWhenNothingIsMissing() {
+        // given
         PaymentService service = mock(PaymentService.class);
 
+        // when
         var result = job(service).recover();
 
+        // then
         assertEquals(0, result.targets());
         verify(service, times(0)).registerPayment(any());
     }
 
     @Test
-    void 같은_작업을_반복_실행해도_이미_생긴_결제는_다시_만들지_않는다() {
+    @DisplayName("같은 작업을 반복 실행해도 이미 생긴 결제는 다시 만들지 않는다")
+    void repeatedRunDoesNotRecreateExistingPayment() {
+        // given
         PaymentService service = mock(PaymentService.class);
         doAnswer(call -> null).doThrow(new DuplicateException("이미 있음")).when(service).registerPayment(any());
         TreatmentPaymentRecoveryJob job = job(service, new MissingPayment(1L, "T001"));
 
+        // when
         var first = job.recover();
         var second = job.recover();
 
+        // then
         assertEquals(1, first.created());
         assertEquals(1, second.alreadyExists());
         assertEquals(0, second.created());
     }
 
     @Test
-    void 실패하면_오류_종류만_기록하고_이미_있음이나_성공은_기록하지_않는다() {
+    @DisplayName("실패하면 오류 종류만 기록하고 이미 있음이나 성공은 기록하지 않는다")
+    void recordsOnlyFailureTypeAndSkipsDuplicateAndSuccess() {
+        // given
         PaymentService service = mock(PaymentService.class);
         doThrow(new IllegalStateException("환자 홍길동 정보")).doThrow(new DuplicateException("있음")).doReturn(null)
                 .when(service).registerPayment(any());
 
+        // when
         job(service, new MissingPayment(1L, "T001"), new MissingPayment(2L, "T001"), new MissingPayment(3L, "T001")).recover();
 
+        // then
         verify(recorder, times(1)).recordFailure(1L, "T001", "IllegalStateException");
         verify(recorder, times(1)).recordFailure(any(), any(), any());
     }
 
     @Test
-    void 실패_기록_저장이_실패해도_다음_건을_계속_처리한다() {
+    @DisplayName("실패 기록 저장이 실패해도 다음 건을 계속 처리한다")
+    void continuesProcessingWhenRecordingFailureAlsoFails() {
+        // given
         PaymentService service = mock(PaymentService.class);
         doThrow(new IllegalStateException("실패")).doReturn(null).when(service).registerPayment(any());
         doThrow(new IllegalStateException("저장 실패")).when(recorder).recordFailure(any(), any(), any());
 
+        // when
         var result = job(service, new MissingPayment(1L, "T001"), new MissingPayment(2L, "T001")).recover();
 
+        // then
         assertEquals(1, result.failed());
         assertEquals(1, result.created());
     }
 
     @Test
-    void 조회에_최대_시도_횟수를_넘겨_한도에_닿은_건은_제외시킨다() {
+    @DisplayName("조회에 최대 시도 횟수를 넘겨 한도에 닿은 건은 제외시킨다")
+    void passesMaxAttemptsAndLookbackToQueryToExcludeExhaustedItems() {
+        // given
         PaymentService service = mock(PaymentService.class);
         List<Integer> seen = new ArrayList<>();
         MissingPaymentQuery query = (limit, grace, maxAttempts, lookback) -> {
@@ -140,20 +171,26 @@ class TreatmentPaymentRecoveryJobTest {
             return List.of();
         };
 
+        // when
         new TreatmentPaymentRecoveryJob(query, service, recorder, mock(com.sleekydz86.domain.notification.service.NotificationPublisher.class), 50, 30, 3, 7).recover();
 
+        // then
         assertEquals(List.of(3, 7), seen);
     }
 
     @Test
-    void 잠금_경합은_실패_횟수로_세지_않고_경합으로만_센다() {
+    @DisplayName("잠금 경합은 실패 횟수로 세지 않고 경합으로만 센다")
+    void countsLockContentionAsLockBusyNotAsFailure() {
+        // given
         PaymentService service = mock(PaymentService.class);
         doThrow(new com.sleekydz86.core.lock.exception.LockAcquisitionException("잠금"))
                 .doThrow(new org.springframework.dao.CannotAcquireLockException("대기 초과"))
                 .doReturn(null).when(service).registerPayment(any());
 
+        // when
         var result = job(service, new MissingPayment(1L, "T001"), new MissingPayment(2L, "T001"), new MissingPayment(3L, "T001")).recover();
 
+        // then
         assertEquals(2, result.lockBusy());
         assertEquals(0, result.failed());
         assertEquals(1, result.created());
@@ -161,12 +198,16 @@ class TreatmentPaymentRecoveryJobTest {
     }
 
     @Test
-    void 고유키_충돌은_이미_있음으로_보고_실패로_세지_않는다() {
+    @DisplayName("고유키 충돌은 이미 있음으로 보고 실패로 세지 않는다")
+    void treatsUniqueKeyViolationAsAlreadyExistsNotFailure() {
+        // given
         PaymentService service = mock(PaymentService.class);
         doThrow(new org.springframework.dao.DataIntegrityViolationException("중복")).when(service).registerPayment(any());
 
+        // when
         var result = job(service, new MissingPayment(1L, "T001")).recover();
 
+        // then
         assertEquals(1, result.alreadyExists());
         assertEquals(0, result.failed());
         verify(recorder, times(0)).recordFailure(any(), any(), any());

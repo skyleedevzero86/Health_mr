@@ -11,6 +11,7 @@ import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.service.UserService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -47,24 +49,38 @@ class UserInstitutionScopeTest {
     }
 
     @Test
-    void 같은_기관_소속_사용자만_조회된다() {
+    @DisplayName("같은 기관 소속 사용자만 조회된다")
+    void returnsUserBelongingToSameInstitution() {
+        // given
         UserEntity user = mock(UserEntity.class);
         when(userRepository.findById(5L)).thenReturn(Optional.of(user));
         when(userInstitutionRepository.findByUserIdAndInstitutionCode(5L, "T001")).thenReturn(Optional.of(mock(UserInstitution.class)));
 
-        assertEquals(user, userService.getUserInInstitution(5L));
+        // when
+        UserEntity found = userService.getUserInInstitution(5L);
+
+        // then
+        assertEquals(user, found);
     }
 
     @Test
-    void 다른_기관_사용자는_없는_사용자와_같은_404다() {
+    @DisplayName("다른 기관 사용자는 없는 사용자와 같은 404다")
+    void userOfOtherInstitutionIsNotFoundLikeMissingUser() {
+        // given
         when(userRepository.findById(6L)).thenReturn(Optional.of(mock(UserEntity.class)));
         when(userInstitutionRepository.findByUserIdAndInstitutionCode(6L, "T001")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> userService.getUserInInstitution(6L));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> userService.getUserInInstitution(6L));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 부서별_조회는_현재_기관_사용자_중에서만_고른다() {
+    @DisplayName("부서별 조회는 현재 기관 사용자 중에서만 고른다")
+    void departmentLookupPicksOnlyFromCurrentInstitutionUsers() {
+        // given
         DepartmentEntity dept = mock(DepartmentEntity.class);
         when(dept.getId()).thenReturn(3L);
         UserEntity inDept = mock(UserEntity.class);
@@ -73,27 +89,43 @@ class UserInstitutionScopeTest {
         when(other.getDepartment()).thenReturn(null);
         when(userRepository.findActiveByInstitution("T001")).thenReturn(List.of(inDept, other));
 
-        assertEquals(List.of(inDept), userService.getUsersByDepartmentInInstitution(3L));
+        // when
+        List<UserEntity> result = userService.getUsersByDepartmentInInstitution(3L);
+
+        // then
+        assertEquals(List.of(inDept), result);
         verify(userRepository, never()).findByDepartmentId(3L);
     }
 
     @Test
-    void 현재_기관이_없는_일반_사용자는_403이다() {
+    @DisplayName("현재 기관이 없는 일반 사용자는 403이다")
+    void regularUserWithoutCurrentInstitutionIsForbidden() {
+        // given
         TenantContext.clear();
         TenantContext.setTenantIds(List.of("T001", "T002"));
 
-        assertThrows(ForbiddenException.class, () -> userService.getUserInInstitution(5L));
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> userService.getUserInInstitution(5L));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 역할별_조회는_현재_기관_직원_중에서만_고른다() {
+    @DisplayName("역할별 조회는 현재 기관 직원 중에서만 고른다")
+    void roleLookupPicksOnlyFromCurrentInstitutionStaff() {
+        // given
         UserEntity doctor = mock(UserEntity.class);
         UserEntity nurse = mock(UserEntity.class);
         when(doctor.getRole()).thenReturn(com.sleekydz86.domain.user.type.RoleType.DOCTOR);
         when(nurse.getRole()).thenReturn(com.sleekydz86.domain.user.type.RoleType.NURSE);
         when(userRepository.findActiveByInstitution("T001")).thenReturn(List.of(doctor, nurse));
 
-        assertEquals(List.of(doctor), userService.getUsersByRoleInInstitution(com.sleekydz86.domain.user.type.RoleType.DOCTOR));
+        // when
+        List<UserEntity> result = userService.getUsersByRoleInInstitution(com.sleekydz86.domain.user.type.RoleType.DOCTOR);
+
+        // then
+        assertEquals(List.of(doctor), result);
         verify(userRepository, never()).findAllByRole(com.sleekydz86.domain.user.type.RoleType.DOCTOR);
     }
 }

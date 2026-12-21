@@ -12,6 +12,7 @@ import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import com.sleekydz86.emrclinical.types.TreatmentType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -22,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -64,27 +66,35 @@ class TreatmentWaitingBoardTest {
     }
 
     @Test
-    void 현재_기관만_조회하고_환자_이름은_가려서_보여준다() {
+    @DisplayName("현재 기관만 조회하고 환자 이름은 가려서 보여준다")
+    void waitingBoardShowsCurrentInstitutionWithMaskedPatientName() {
+        // given
         when(treatmentRepository.findWaitingByInstitution(eq("H001"), any(), any(), any()))
                 .thenReturn(List.of(treatment(1, TreatmentStatus.PENDING, 7, "홍길동")));
 
+        // when
         List<TreatmentWaitingResponse> board = treatmentService.getWaitingBoard();
 
+        // then
         assertEquals("홍*동", board.get(0).patientDisplayName());
         assertEquals("대기", board.get(0).statusLabel());
         assertEquals("내과", board.get(0).departmentName());
     }
 
     @Test
-    void 대기_순번은_의사별로_접수_순서대로_매기고_진료_중은_순번이_없다() {
+    @DisplayName("대기 순번은 의사별로 접수 순서대로 매기고 진료 중은 순번이 없다")
+    void waitingOrderIsAssignedPerDoctorAndInProgressHasNoOrder() {
+        // given
         when(treatmentRepository.findWaitingByInstitution(eq("H001"), any(), any(), any())).thenReturn(List.of(
                 treatment(1, TreatmentStatus.IN_PROGRESS, 7, "김가나"),
                 treatment(2, TreatmentStatus.PENDING, 7, "이다라"),
                 treatment(3, TreatmentStatus.PENDING, 8, "박마바"),
                 treatment(4, TreatmentStatus.PENDING, 7, "최사아")));
 
+        // when
         List<TreatmentWaitingResponse> board = treatmentService.getWaitingBoard();
 
+        // then
         assertNull(board.get(0).waitingOrder());
         assertEquals("진료 중", board.get(0).statusLabel());
         assertEquals(1, board.get(1).waitingOrder());
@@ -93,49 +103,73 @@ class TreatmentWaitingBoardTest {
     }
 
     @Test
-    void 응답에는_환자번호와_연락처_같은_식별_정보가_없다() {
+    @DisplayName("응답에는 환자번호와 연락처 같은 식별 정보가 없다")
+    void responseHasNoIdentifyingFieldsSuchAsPatientNumberOrContact() {
+        // given
+        // when
         List<String> fields = java.util.Arrays.stream(TreatmentWaitingResponse.class.getRecordComponents())
                 .map(java.lang.reflect.RecordComponent::getName).toList();
 
+        // then
         assertEquals(List.of("treatmentId", "doctorName", "departmentName", "status", "statusLabel",
                 "patientDisplayName", "waitingOrder", "called", "calledAt", "registeredAt"), fields);
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_403이고_조회하지_않는다() {
+    @DisplayName("현재 기관이 없으면 관리자도 403이고 조회하지 않는다")
+    void waitingBoardIsForbiddenWithoutCurrentInstitutionEvenForAdmin() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> treatmentService.getWaitingBoard());
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> treatmentService.getWaitingBoard());
+
+        // then
+        assertNotNull(thrown);
         verify(treatmentRepository, never()).findWaitingByInstitution(any(), any(), any(), any());
     }
 
     @Test
-    void 간호사는_대기_중인_진료를_호출하고_호출_표시가_보인다() {
+    @DisplayName("간호사는 대기 중인 진료를 호출하고 호출 표시가 보인다")
+    void nurseCallsPendingTreatmentAndCalledFlagIsShown() {
+        // given
         TreatmentEntity pending = treatment(1, TreatmentStatus.PENDING, 7, "홍길동");
         when(treatmentRepository.findByIdAndInttCdForUpdate(1L, "H001")).thenReturn(java.util.Optional.of(pending));
         when(treatmentRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
+        // when
         treatmentService.callPatient(1L, 99L, false);
 
-        org.junit.jupiter.api.Assertions.assertNotNull(pending.getCalledAt());
+        // then
+        assertNotNull(pending.getCalledAt());
         when(treatmentRepository.findWaitingByInstitution(eq("H001"), any(), any(), any())).thenReturn(List.of(pending));
         assertEquals(true, treatmentService.getWaitingBoard().get(0).called());
     }
 
     @Test
-    void 의사는_본인_진료만_호출할_수_있다() {
+    @DisplayName("의사는 본인 진료만 호출할 수 있다")
+    void doctorCanCallOnlyOwnTreatment() {
+        // given
         TreatmentEntity pending = treatment(1, TreatmentStatus.PENDING, 7, "홍길동");
         when(treatmentRepository.findByIdAndInttCdForUpdate(1L, "H001")).thenReturn(java.util.Optional.of(pending));
 
-        assertThrows(ForbiddenException.class, () -> treatmentService.callPatient(1L, 8L, true));
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> treatmentService.callPatient(1L, 8L, true));
+
+        // then
+        assertNotNull(thrown);
         verify(treatmentRepository, never()).save(any());
         treatmentService.callPatient(1L, 7L, true);
         verify(treatmentRepository).save(pending);
     }
 
     @Test
-    void 진행_중이거나_끝난_진료는_호출할_수_없다() {
+    @DisplayName("진행 중이거나 끝난 진료는 호출할 수 없다")
+    void callFailsForInProgressOrFinishedTreatment() {
+        // given
+        // when
+        // then
         for (TreatmentStatus status : List.of(TreatmentStatus.IN_PROGRESS, TreatmentStatus.COMPLETED, TreatmentStatus.CANCELLED)) {
             TreatmentEntity t = treatment(1, status, 7, "홍길동");
             when(treatmentRepository.findByIdAndInttCdForUpdate(1L, "H001")).thenReturn(java.util.Optional.of(t));
@@ -146,33 +180,47 @@ class TreatmentWaitingBoardTest {
     }
 
     @Test
-    void 다른_기관_진료는_호출할_수_없다() {
+    @DisplayName("다른 기관 진료는 호출할 수 없다")
+    void callTreatmentOfOtherInstitutionIsNotFound() {
+        // given
         when(treatmentRepository.findByIdAndInttCdForUpdate(5L, "H001")).thenReturn(java.util.Optional.empty());
 
-        assertThrows(com.sleekydz86.core.common.exception.custom.NotFoundException.class,
+        // when
+        Exception thrown = assertThrows(com.sleekydz86.core.common.exception.custom.NotFoundException.class,
                 () -> treatmentService.callPatient(5L, 7L, false));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 같은_진료를_다시_호출하면_호출_시각이_갱신되는_재호출이다() {
+    @DisplayName("같은 진료를 다시 호출하면 호출 시각이 갱신되는 재호출이다")
+    void callingSameTreatmentAgainIsRecallThatRefreshesCalledTime() {
+        // given
         TreatmentEntity pending = treatment(1, TreatmentStatus.PENDING, 7, "홍길동");
         when(treatmentRepository.findByIdAndInttCdForUpdate(1L, "H001")).thenReturn(java.util.Optional.of(pending));
         when(treatmentRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
+        // when
         treatmentService.callPatient(1L, 7L, true);
         treatmentService.callPatient(1L, 7L, true);
 
+        // then
         verify(treatmentRepository, org.mockito.Mockito.times(2)).save(pending);
     }
 
     @Test
-    void 호출하면_같은_기관_간호와_원무에게_알림을_한_번_요청한다() {
+    @DisplayName("호출하면 같은 기관 간호와 원무에게 알림을 한 번 요청한다")
+    void callPublishesNotificationOnceToSameInstitutionStaff() {
+        // given
         TreatmentEntity pending = mock(TreatmentEntity.class);
         when(pending.getTreatmentStatus()).thenReturn(TreatmentStatus.PENDING);
         when(treatmentRepository.findByIdAndInttCdForUpdate(7L, "H001")).thenReturn(java.util.Optional.of(pending));
 
+        // when
         treatmentService.callPatient(7L, 8L, false);
 
+        // then
         org.mockito.ArgumentCaptor<com.sleekydz86.domain.notification.service.NotificationDraft> captor =
                 org.mockito.ArgumentCaptor.forClass(com.sleekydz86.domain.notification.service.NotificationDraft.class);
         verify(notificationPublisher).publish(captor.capture());
@@ -182,13 +230,19 @@ class TreatmentWaitingBoardTest {
     }
 
     @Test
-    void 호출이_거절되면_알림을_요청하지_않는다() {
+    @DisplayName("호출이 거절되면 알림을 요청하지 않는다")
+    void rejectedCallDoesNotPublishNotification() {
+        // given
         TreatmentEntity done = mock(TreatmentEntity.class);
         when(done.getTreatmentStatus()).thenReturn(TreatmentStatus.COMPLETED);
         when(treatmentRepository.findByIdAndInttCdForUpdate(7L, "H001")).thenReturn(java.util.Optional.of(done));
 
-        assertThrows(com.sleekydz86.core.common.exception.custom.BusinessException.class,
+        // when
+        Exception thrown = assertThrows(com.sleekydz86.core.common.exception.custom.BusinessException.class,
                 () -> treatmentService.callPatient(7L, 8L, false));
+
+        // then
+        assertNotNull(thrown);
         verify(notificationPublisher, never()).publish(org.mockito.ArgumentMatchers.any());
     }
 }

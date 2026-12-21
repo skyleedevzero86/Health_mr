@@ -14,6 +14,7 @@ import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.type.RoleType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -22,6 +23,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -67,75 +69,117 @@ class NotificationServiceTest {
     }
 
     @Test
-    void 지정한_역할의_현재_기관_직원에게만_알림을_만든다() {
+    @DisplayName("지정한 역할의 현재 기관 직원에게만 알림을 만든다")
+    void createsNotificationsOnlyForRolesInCurrentInstitution() {
+        // given
         when(userRepository.findActiveByInstitution("T001")).thenReturn(List.of(user(1, RoleType.NURSE), user(2, RoleType.DOCTOR), user(3, RoleType.STAFF)));
         when(repository.insertIgnore(anyString(), anyLong(), anyString(), any(), any(), any(), any(), anyString(), any())).thenReturn(1);
 
+        // when
         int created = service.createForRecipients(draft(Set.of(RoleType.NURSE, RoleType.STAFF), null));
 
+        // then
         assertEquals(2, created);
         verify(repository).insertIgnore(eq("T001"), eq(1L), any(), any(), any(), any(), any(), eq("CALL:9"), any(LocalDateTime.class));
         verify(repository, never()).insertIgnore(any(), eq(2L), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
-    void 같은_기관이_아닌_추가_수신자는_무시한다() {
+    @DisplayName("같은 기관이 아닌 추가 수신자는 무시한다")
+    void ignoresExtraRecipientsOutsideInstitution() {
+        // given
         when(userRepository.findActiveByInstitution("T001")).thenReturn(List.of(user(1, RoleType.NURSE)));
 
+        // when
         service.createForRecipients(draft(Set.of(), List.of(77L)));
 
+        // then
         verify(repository, never()).insertIgnore(any(), anyLong(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
-    void 중복_방지_키로_이미_있으면_새로_만들지_않고_0건이다() {
+    @DisplayName("중복 방지 키로 이미 있으면 새로 만들지 않고 0건이다")
+    void createsNothingWhenDedupKeyAlreadyExists() {
+        // given
         when(userRepository.findActiveByInstitution("T001")).thenReturn(List.of(user(1, RoleType.NURSE)));
         when(repository.insertIgnore(any(), anyLong(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0);
 
-        assertEquals(0, service.createForRecipients(draft(Set.of(RoleType.NURSE), null)));
+        // when
+        int created = service.createForRecipients(draft(Set.of(RoleType.NURSE), null));
+
+        // then
+        assertEquals(0, created);
     }
 
     @Test
-    void 목록은_본인과_현재_기관_조건으로만_조회하고_알_수_없는_종류는_거절한다() {
-        service.list(5L, "TREATMENT_CALLED", true, 0, 9999);
+    @DisplayName("목록은 본인과 현재 기관 조건으로만 조회하고 알 수 없는 종류는 거절한다")
+    void listQueriesOwnerAndInstitutionOnlyAndRejectsUnknownType() {
+        // given
+        long userId = 5L;
 
+        // when
+        service.list(userId, "TREATMENT_CALLED", true, 0, 9999);
+        ValidationException thrown = assertThrows(ValidationException.class, () -> service.list(userId, "NOPE", false, 0, 20));
+
+        // then
         verify(repository).search(eq(5L), eq("T001"), eq("TREATMENT_CALLED"), eq(true),
                 org.mockito.ArgumentMatchers.argThat(p -> p.getPageSize() == 100));
-        assertThrows(ValidationException.class, () -> service.list(5L, "NOPE", false, 0, 20));
+        assertNotNull(thrown);
     }
 
     @Test
-    void 남의_알림이나_다른_기관_알림을_읽음_처리하면_404다() {
+    @DisplayName("남의 알림이나 다른 기관 알림을 읽음 처리하면 404다")
+    void markReadOfOthersOrOtherInstitutionNotificationIsNotFound() {
+        // given
         when(repository.markRead(eq(9L), eq(5L), eq("T001"), any())).thenReturn(0);
         when(repository.existsOwned(9L, 5L, "T001")).thenReturn(false);
 
-        assertThrows(NotFoundException.class, () -> service.markRead(5L, 9L));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.markRead(5L, 9L));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 이미_읽은_알림을_다시_읽음_처리해도_오류가_없다() {
+    @DisplayName("이미 읽은 알림을 다시 읽음 처리해도 오류가 없다")
+    void markReadOnAlreadyReadNotificationDoesNotFail() {
+        // given
         when(repository.markRead(eq(9L), eq(5L), eq("T001"), any())).thenReturn(0);
         when(repository.existsOwned(9L, 5L, "T001")).thenReturn(true);
 
+        // when
+        // then
         assertDoesNotThrow(() -> service.markRead(5L, 9L));
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_403이다() {
+    @DisplayName("현재 기관이 없으면 관리자도 403이다")
+    void forbidsAdminWithoutCurrentInstitution() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.unreadCount(1L));
-        assertThrows(ForbiddenException.class, () -> service.list(1L, null, false, 0, 20));
+        // when
+        ForbiddenException unreadThrown = assertThrows(ForbiddenException.class, () -> service.unreadCount(1L));
+        ForbiddenException listThrown = assertThrows(ForbiddenException.class, () -> service.list(1L, null, false, 0, 20));
+
+        // then
+        assertNotNull(unreadThrown);
+        assertNotNull(listThrown);
         verify(repository, never()).countUnread(anyLong(), anyString());
     }
 
     @Test
-    void 알림_생성이_실패해도_발행자는_예외를_밖으로_던지지_않는다() {
+    @DisplayName("알림 생성이 실패해도 발행자는 예외를 밖으로 던지지 않는다")
+    void publisherSwallowsNotificationCreationFailure() {
+        // given
         NotificationService failing = mock(NotificationService.class);
         doThrow(new IllegalStateException("저장소 장애")).when(failing).createForRecipients(any());
         NotificationPublisher publisher = new NotificationPublisher(failing);
 
+        // when
+        // then
         assertDoesNotThrow(() -> publisher.publish(draft(Set.of(RoleType.NURSE), null)));
         verify(failing, times(1)).createForRecipients(any());
     }

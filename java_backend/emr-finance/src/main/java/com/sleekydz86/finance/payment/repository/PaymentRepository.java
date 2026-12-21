@@ -22,6 +22,12 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
     @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity WHERE p.treatmentEntity.treatmentId = :treatmentId")
     Optional<PaymentEntity> findByTreatmentEntity_TreatmentId(@Param("treatmentId") Long treatmentId);
 
+    @Query("SELECT COUNT(p) > 0 FROM Payment p WHERE p.inttCd = :inttCd AND p.approvalNumber = :approvalNumber "
+            + "AND p.paymentMethod = :method AND p.approvalDate >= :from AND p.approvalDate < :to")
+    boolean existsApproval(@Param("inttCd") String inttCd, @Param("approvalNumber") String approvalNumber,
+                           @Param("method") com.sleekydz86.finance.type.PaymentMethod method,
+                           @Param("from") java.time.LocalDateTime from, @Param("to") java.time.LocalDateTime to);
+
     @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity WHERE p.paymentId = :paymentId AND p.inttCd = :inttCd")
     Optional<PaymentEntity> findDetailByIdAndInttCd(@Param("paymentId") Long paymentId, @Param("inttCd") String inttCd);
 

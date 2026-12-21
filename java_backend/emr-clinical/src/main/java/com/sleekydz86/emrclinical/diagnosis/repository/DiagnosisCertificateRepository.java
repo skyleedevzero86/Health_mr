@@ -26,6 +26,14 @@ public interface DiagnosisCertificateRepository extends JpaRepository<DiagnosisC
     @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.certificateId = :id AND d.inttCd = :inttCd")
     Optional<DiagnosisCertificateEntity> findByIdAndInttCd(@Param("id") Long id, @Param("inttCd") String inttCd);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.certificateId = :id AND d.inttCd = :inttCd")
+    Optional<DiagnosisCertificateEntity> findByIdAndInttCdForShare(@Param("id") Long id, @Param("inttCd") String inttCd);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.certificateId = :id AND d.inttCd = :inttCd")
+    Optional<DiagnosisCertificateEntity> findByIdAndInttCdForUpdate(@Param("id") Long id, @Param("inttCd") String inttCd);
+
     @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.patient.patientNo.value = :patientNo")
     List<DiagnosisCertificateEntity> findByPatientNo(@Param("patientNo") Long patientNo);
 

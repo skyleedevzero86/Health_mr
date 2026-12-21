@@ -12,6 +12,7 @@ import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import com.sleekydz86.emrclinical.types.PrescriptionType;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -21,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -62,124 +64,194 @@ class PrescriptionStateTransitionTest {
     }
 
     @Test
-    void 항목이_있는_대기_처방은_확정되어_처방됨이_된다() {
+    @DisplayName("항목이 있는 대기 처방은 확정되어 처방됨이 된다")
+    void prescribePendingPrescriptionWithItemsBecomesPrescribed() {
+        // given
         addItem();
 
+        // when
         PrescriptionEntity result = prescriptionService.prescribePrescription(1L);
 
+        // then
         assertEquals(PrescriptionStatus.PRESCRIBED, result.getPrescriptionStatus());
     }
 
     @Test
-    void 항목이_없으면_확정할_수_없고_상태가_바뀌지_않는다() {
-        assertThrows(BusinessException.class, () -> prescriptionService.prescribePrescription(1L));
+    @DisplayName("항목이 없으면 확정할 수 없고 상태가 바뀌지 않는다")
+    void prescribeWithoutItemsFailsAndKeepsStatus() {
+        // given
+        // when
+        BusinessException thrown = assertThrows(BusinessException.class, () -> prescriptionService.prescribePrescription(1L));
 
+        // then
+        assertNotNull(thrown);
         assertEquals(PrescriptionStatus.PENDING, prescription.getPrescriptionStatus());
         verify(prescriptionRepository, never()).save(any());
     }
 
     @Test
-    void 같은_처방을_두_번_확정하면_두_번째는_거절된다() {
+    @DisplayName("같은 처방을 두 번 확정하면 두 번째는 거절된다")
+    void prescribeSamePrescriptionTwiceRejectsSecondAttempt() {
+        // given
         addItem();
         prescriptionService.prescribePrescription(1L);
 
-        assertThrows(BusinessException.class, () -> prescriptionService.prescribePrescription(1L));
+        // when
+        BusinessException thrown = assertThrows(BusinessException.class, () -> prescriptionService.prescribePrescription(1L));
+
+        // then
+        assertNotNull(thrown);
         assertEquals(PrescriptionStatus.PRESCRIBED, prescription.getPrescriptionStatus());
     }
 
     @Test
-    void 확정_전에는_조제할_수_없다() {
+    @DisplayName("확정 전에는 조제할 수 없다")
+    void dispenseBeforePrescribeFails() {
+        // given
         addItem();
 
-        assertThrows(BusinessException.class, () -> prescriptionService.dispensePrescription(1L));
+        // when
+        BusinessException thrown = assertThrows(BusinessException.class, () -> prescriptionService.dispensePrescription(1L));
+
+        // then
+        assertNotNull(thrown);
         assertEquals(PrescriptionStatus.PENDING, prescription.getPrescriptionStatus());
     }
 
     @Test
-    void 확정_뒤에는_조제할_수_있고_조제_뒤에는_취소할_수_없다() {
+    @DisplayName("확정 뒤에는 조제할 수 있고 조제 뒤에는 취소할 수 없다")
+    void dispenseAfterPrescribeSucceedsAndCancelAfterDispenseFails() {
+        // given
         addItem();
         prescriptionService.prescribePrescription(1L);
 
+        // when
         prescriptionService.dispensePrescription(1L);
 
+        // then
         assertEquals(PrescriptionStatus.DISPENSED, prescription.getPrescriptionStatus());
         assertThrows(BusinessException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
         assertEquals(PrescriptionStatus.DISPENSED, prescription.getPrescriptionStatus());
     }
 
     @Test
-    void 이미_취소된_처방은_확정하거나_조제할_수_없다() {
+    @DisplayName("이미 취소된 처방은 확정하거나 조제할 수 없다")
+    void cancelledPrescriptionCannotBePrescribedNorDispensed() {
+        // given
         addItem();
         prescriptionService.cancelPrescription(1L, "환자 요청");
 
-        assertThrows(BusinessException.class, () -> prescriptionService.prescribePrescription(1L));
-        assertThrows(BusinessException.class, () -> prescriptionService.dispensePrescription(1L));
+        // when
+        BusinessException prescribe = assertThrows(BusinessException.class, () -> prescriptionService.prescribePrescription(1L));
+        BusinessException dispense = assertThrows(BusinessException.class, () -> prescriptionService.dispensePrescription(1L));
+
+        // then
+        assertNotNull(prescribe);
+        assertNotNull(dispense);
         assertEquals(PrescriptionStatus.CANCELLED, prescription.getPrescriptionStatus());
     }
 
     @Test
-    void 확정_조제_취소는_모두_행_잠금_조회를_거친다() {
+    @DisplayName("확정 조제 취소는 모두 행 잠금 조회를 거친다")
+    void prescribeAndDispenseGoThroughRowLockQuery() {
+        // given
         addItem();
 
+        // when
         prescriptionService.prescribePrescription(1L);
         prescriptionService.dispensePrescription(1L);
 
+        // then
         verify(prescriptionRepository, org.mockito.Mockito.times(2)).findByIdAndInttCdForUpdate(1L, "T001");
         verify(prescriptionRepository, never()).findById(any());
     }
 
     @Test
-    void 없는_처방은_404이다() {
+    @DisplayName("없는 처방은 404이다")
+    void missingPrescriptionIsNotFound() {
+        // given
         when(prescriptionRepository.findByIdAndInttCdForUpdate(99L, "T001")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> prescriptionService.prescribePrescription(99L));
-        assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(99L));
-        assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(99L, "사유"));
+        // when
+        NotFoundException prescribe = assertThrows(NotFoundException.class, () -> prescriptionService.prescribePrescription(99L));
+        NotFoundException dispense = assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(99L));
+        NotFoundException cancel = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(99L, "사유"));
+
+        // then
+        assertNotNull(prescribe);
+        assertNotNull(dispense);
+        assertNotNull(cancel);
     }
 
     @Test
-    void 다른_기관의_처방은_조회되지_않아_404이고_상태가_바뀌지_않는다() {
+    @DisplayName("다른 기관의 처방은 조회되지 않아 404이고 상태가 바뀌지 않는다")
+    void prescriptionOfOtherInstitutionIsNotFoundAndNotChanged() {
+        // given
         com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T002"));
         com.sleekydz86.core.tenant.TenantContext.setTenantId("T002");
         org.mockito.Mockito.lenient().when(prescriptionRepository.findByIdAndInttCdForUpdate(1L, "T002")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> prescriptionService.prescribePrescription(1L));
-        assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(1L));
-        assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+        // when
+        NotFoundException prescribe = assertThrows(NotFoundException.class, () -> prescriptionService.prescribePrescription(1L));
+        NotFoundException dispense = assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(1L));
+        NotFoundException cancel = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+
+        // then
+        assertNotNull(prescribe);
+        assertNotNull(dispense);
+        assertNotNull(cancel);
         verify(prescriptionRepository, never()).save(any());
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_잠금_조회_전에_403이다() {
+    @DisplayName("현재 기관이 없으면 관리자도 잠금 조회 전에 403이다")
+    void withoutCurrentInstitutionEvenAdminIsForbiddenBeforeLockQuery() {
+        // given
         com.sleekydz86.core.tenant.TenantContext.clear();
         com.sleekydz86.core.tenant.TenantContext.setAdmin(true);
 
-        assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.prescribePrescription(1L));
-        assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.dispensePrescription(1L));
-        assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+        // when
+        Exception prescribe = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.prescribePrescription(1L));
+        Exception dispense = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.dispensePrescription(1L));
+        Exception cancel = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+
+        // then
+        assertNotNull(prescribe);
+        assertNotNull(dispense);
+        assertNotNull(cancel);
         verify(prescriptionRepository, never()).findByIdAndInttCdForUpdate(any(), any());
     }
 
     @Test
-    void 같은_취소를_반복하면_성공으로_끝나고_저장과_사유_덮어쓰기가_다시_일어나지_않는다() {
+    @DisplayName("같은 취소를 반복하면 성공으로 끝나고 저장과 사유 덮어쓰기가 다시 일어나지 않는다")
+    void repeatedCancelSucceedsWithoutSavingOrOverwritingReason() {
+        // given
         addItem();
         prescriptionService.cancelPrescription(1L, "첫 사유");
 
+        // when
         prescriptionService.cancelPrescription(1L, "다른 사유");
         prescriptionService.cancelPrescription(1L, "또 다른 사유");
 
+        // then
         assertEquals(PrescriptionStatus.CANCELLED, prescription.getPrescriptionStatus());
         assertEquals("첫 사유", prescription.getPrescriptionMemo());
         verify(prescriptionRepository, org.mockito.Mockito.times(1)).save(any());
     }
 
     @Test
-    void 반복_취소도_기관_조건과_잠금_조회를_매번_거친다() {
+    @DisplayName("반복 취소도 기관 조건과 잠금 조회를 매번 거친다")
+    void repeatedCancelStillAppliesInstitutionScopeAndLockQuery() {
+        // given
         addItem();
         prescriptionService.cancelPrescription(1L, "사유");
         com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T002"));
         com.sleekydz86.core.tenant.TenantContext.setTenantId("T002");
 
-        assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+
+        // then
+        assertNotNull(thrown);
     }
 }

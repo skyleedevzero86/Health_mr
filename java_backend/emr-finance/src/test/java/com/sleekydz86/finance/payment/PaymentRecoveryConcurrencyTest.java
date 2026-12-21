@@ -13,6 +13,7 @@ import com.sleekydz86.finance.payment.recovery.RecoveryCaseState;
 import com.sleekydz86.finance.payment.recovery.TreatmentPaymentRecoveryJob;
 import com.sleekydz86.finance.payment.service.PaymentService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -41,7 +42,9 @@ class PaymentRecoveryConcurrencyTest {
     }
 
     @Test
-    void 자동_복구와_수동_재처리가_동시에_돌아도_결제는_한_건만_만들어지고_실패로_세지_않는다() throws Exception {
+    @DisplayName("자동 복구와 수동 재처리가 동시에 돌아도 결제는 한 건만 만들어지고 실패로 세지 않는다")
+    void concurrentAutoRecoveryAndManualRetryCreateOnlyOnePaymentAndCountNoFailure() throws Exception {
+        // given
         AtomicInteger inserted = new AtomicInteger();
         CountDownLatch bothReady = new CountDownLatch(2);
         PaymentService paymentService = mock(PaymentService.class);
@@ -68,6 +71,7 @@ class PaymentRecoveryConcurrencyTest {
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
+            // when
             var autoResult = pool.submit(job::recover);
             var manualResult = pool.submit(() -> {
                 TenantContext.setTenantIds(List.of("T001"));
@@ -81,6 +85,7 @@ class PaymentRecoveryConcurrencyTest {
             var auto = autoResult.get(5, TimeUnit.SECONDS);
             var outcome = manualResult.get(5, TimeUnit.SECONDS);
 
+            // then
             assertEquals(1, auto.created() + auto.alreadyExists());
             assertEquals(0, auto.failed());
             boolean manualCreated = outcome == PaymentRecoveryAdminService.RetryOutcome.CREATED;

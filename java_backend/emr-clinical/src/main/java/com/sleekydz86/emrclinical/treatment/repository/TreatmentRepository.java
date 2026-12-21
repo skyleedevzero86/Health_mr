@@ -35,6 +35,11 @@ public interface TreatmentRepository extends BaseRepository<TreatmentEntity, Lon
             @Param("inttCd") String inttCd);
 
 
+    @Query("SELECT COUNT(t) > 0 FROM Treatments t WHERE t.treatmentId = :treatmentId AND t.inttCd = :inttCd "
+            + "AND t.patientEntity.patientNo.value = :patientNo")
+    boolean existsByIdAndInttCdAndPatientNo(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd,
+            @Param("patientNo") Long patientNo);
+
     @Query("SELECT t FROM Treatments t WHERE t.patientEntity.patientNo.value = :patientNo AND t.inttCd = :inttCd")
     Page<TreatmentEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd, Pageable pageable);
 

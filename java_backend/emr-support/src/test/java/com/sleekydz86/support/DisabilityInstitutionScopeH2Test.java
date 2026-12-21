@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 @SpringBootTest(classes = EmrSupportApplicationTests.TestApp.class, properties = {
         "spring.datasource.mysql.jdbc-url=jdbc:h2:mem:emr_support_disability_scope;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=USER,VALUE,KEY,YEAR;INIT=CREATE DOMAIN IF NOT EXISTS \"TEXT\" AS CLOB\\\\;CREATE DOMAIN IF NOT EXISTS \"VARCHAR(500)\" AS VARCHAR(500)",
@@ -72,45 +72,61 @@ class DisabilityInstitutionScopeH2Test {
     @Test
     @DisplayName("같은 기관 환자의 장애 정보는 등록 조회 수정 삭제가 된다")
     void sameInstitutionWorks() {
+        // given
         actAs("T001");
 
+        // when
         disabilityService.registerDisability(register(patientA));
         DisabilityResponse read = disabilityService.readDisabilityByPatientNo(patientA.getPatientNo().getValue());
         disabilityService.updateDisability(patientA.getPatientNo().getValue(),
                 new DisabilityUpdateRequest("1급", null, null, null));
+        DisabilityResponse updated = disabilityService.readDisabilityByPatientNo(patientA.getPatientNo().getValue());
+        var deleted = disabilityService.deleteDisability(patientA.getPatientNo().getValue());
 
+        // then
         assertThat(read.getDisabilityGrade()).isEqualTo("2급");
-        assertThat(disabilityService.readDisabilityByPatientNo(patientA.getPatientNo().getValue()).getDisabilityGrade()).isEqualTo("1급");
-        assertThat(disabilityService.deleteDisability(patientA.getPatientNo().getValue())).isNotNull();
+        assertThat(updated.getDisabilityGrade()).isEqualTo("1급");
+        assertThat(deleted).isNotNull();
     }
 
     @Test
     @DisplayName("다른 기관 환자의 장애 정보는 등록 조회 수정 삭제 모두 404 이다")
     void otherInstitutionPatientIsHidden() {
+        // given
         actAs("T002");
         disabilityService.registerDisability(register(patientB));
         Long otherNo = patientB.getPatientNo().getValue();
-
         actAs("T001");
-        assertThatThrownBy(() -> disabilityService.registerDisability(register(patientB))).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> disabilityService.readDisabilityByPatientNo(otherNo)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> disabilityService.updateDisability(otherNo, new DisabilityUpdateRequest("1급", null, null, null)))
-                .isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> disabilityService.deleteDisability(otherNo)).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> disabilityService.getDisabilityWithRecommendations(otherNo)).isInstanceOf(NotFoundException.class);
+
+        // when
+        Throwable register = catchThrowable(() -> disabilityService.registerDisability(register(patientB)));
+        Throwable read = catchThrowable(() -> disabilityService.readDisabilityByPatientNo(otherNo));
+        Throwable update = catchThrowable(() -> disabilityService.updateDisability(otherNo, new DisabilityUpdateRequest("1급", null, null, null)));
+        Throwable delete = catchThrowable(() -> disabilityService.deleteDisability(otherNo));
+        Throwable recommendations = catchThrowable(() -> disabilityService.getDisabilityWithRecommendations(otherNo));
+
+        // then
+        assertThat(register).isInstanceOf(NotFoundException.class);
+        assertThat(read).isInstanceOf(NotFoundException.class);
+        assertThat(update).isInstanceOf(NotFoundException.class);
+        assertThat(delete).isInstanceOf(NotFoundException.class);
+        assertThat(recommendations).isInstanceOf(NotFoundException.class);
     }
 
     @Test
     @DisplayName("전체 조회는 현재 기관 환자만 돌려준다")
     void readAllIsScoped() {
+        // given
         actAs("T001");
         disabilityService.registerDisability(register(patientA));
         actAs("T002");
         disabilityService.registerDisability(register(patientB));
-
         actAs("T001");
+
+        // when
         List<DisabilityResponse> all = disabilityService.readAllDisabilities();
 
+        // then
         assertThat(all).hasSize(1);
         assertThat(all.get(0).getPatientNo()).isEqualTo(patientA.getPatientNo().getValue());
     }
@@ -118,29 +134,43 @@ class DisabilityInstitutionScopeH2Test {
     @Test
     @DisplayName("현재 기관이 없으면 장애 정보 접근은 403 이다")
     void noInstitutionIsForbidden() {
+        // given
         actAs(null);
 
-        assertThatThrownBy(() -> disabilityService.readAllDisabilities()).isInstanceOf(ForbiddenException.class);
-        assertThatThrownBy(() -> disabilityService.readDisabilityByPatientNo(patientA.getPatientNo().getValue()))
-                .isInstanceOf(ForbiddenException.class);
+        // when
+        Throwable readAll = catchThrowable(() -> disabilityService.readAllDisabilities());
+        Throwable readOne = catchThrowable(() -> disabilityService.readDisabilityByPatientNo(patientA.getPatientNo().getValue()));
+
+        // then
+        assertThat(readAll).isInstanceOf(ForbiddenException.class);
+        assertThat(readOne).isInstanceOf(ForbiddenException.class);
     }
 
     @Test
     @DisplayName("관리자도 기관 우회 없이 현재 기관이 없으면 403 이다")
     void adminDoesNotBypass() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThatThrownBy(() -> disabilityService.readAllDisabilities()).isInstanceOf(ForbiddenException.class);
+        // when
+        Throwable thrown = catchThrowable(() -> disabilityService.readAllDisabilities());
+
+        // then
+        assertThat(thrown).isInstanceOf(ForbiddenException.class);
     }
 
     @Test
     @DisplayName("장애 정보가 없는 같은 기관 환자는 404 이다")
     void missingDisabilityIs404() {
+        // given
         actAs("T001");
 
-        assertThatThrownBy(() -> disabilityService.readDisabilityByPatientNo(patientA.getPatientNo().getValue()))
-                .isInstanceOf(NotFoundException.class);
+        // when
+        Throwable thrown = catchThrowable(() -> disabilityService.readDisabilityByPatientNo(patientA.getPatientNo().getValue()));
+
+        // then
+        assertThat(thrown).isInstanceOf(NotFoundException.class);
     }
 
     private PatientEntity patient(String institution) {

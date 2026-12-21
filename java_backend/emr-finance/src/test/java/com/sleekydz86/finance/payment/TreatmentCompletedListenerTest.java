@@ -6,6 +6,7 @@ import com.sleekydz86.finance.payment.dto.PaymentRegisterRequest;
 import com.sleekydz86.finance.payment.listener.TreatmentCompletedEventListener;
 import com.sleekydz86.finance.payment.service.PaymentService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.scheduling.annotation.Async;
@@ -33,10 +34,15 @@ class TreatmentCompletedListenerTest {
     }
 
     @Test
-    void 결제_자동_생성은_진료_완료가_커밋된_뒤에만_실행되도록_선언되어_있다() throws Exception {
+    @DisplayName("결제 자동 생성은 진료 완료가 커밋된 뒤에만 실행되도록 선언되어 있다")
+    void paymentCreationIsDeclaredToRunOnlyAfterTreatmentCompletionCommit() throws Exception {
+        // given
         Method method = TreatmentCompletedEventListener.class.getMethod("handleTreatmentCompleted", TreatmentCompletedEvent.class);
 
+        // when
         TransactionalEventListener listener = method.getAnnotation(TransactionalEventListener.class);
+
+        // then
         assertNotNull(listener);
         assertEquals(TransactionPhase.AFTER_COMMIT, listener.phase());
         assertNotNull(method.getAnnotation(Async.class));
@@ -44,7 +50,9 @@ class TreatmentCompletedListenerTest {
     }
 
     @Test
-    void 이벤트의_기관_코드로_결제를_만들고_끝나면_기관_정보를_비운다() {
+    @DisplayName("이벤트의 기관 코드로 결제를 만들고 끝나면 기관 정보를 비운다")
+    void createsPaymentWithEventTenantAndClearsTenantContextAfterwards() {
+        // given
         PaymentService paymentService = mock(PaymentService.class);
         AtomicReference<String> seen = new AtomicReference<>();
         doAnswer(call -> {
@@ -52,9 +60,11 @@ class TreatmentCompletedListenerTest {
             return null;
         }).when(paymentService).registerPayment(any());
 
+        // when
         new TreatmentCompletedEventListener(paymentService)
                 .handleTreatmentCompleted(new TreatmentCompletedEvent(5L, 1L, "OUTPATIENT", "T001"));
 
+        // then
         ArgumentCaptor<PaymentRegisterRequest> captor = ArgumentCaptor.forClass(PaymentRegisterRequest.class);
         verify(paymentService).registerPayment(captor.capture());
         assertEquals(5L, captor.getValue().getTreatmentId());
@@ -63,23 +73,31 @@ class TreatmentCompletedListenerTest {
     }
 
     @Test
-    void 결제_생성이_실패해도_기관_정보는_비워진다() {
+    @DisplayName("결제 생성이 실패해도 기관 정보는 비워진다")
+    void clearsTenantContextEvenWhenPaymentCreationFails() {
+        // given
         PaymentService paymentService = mock(PaymentService.class);
         doThrow(new IllegalStateException("실패")).when(paymentService).registerPayment(any());
 
+        // when
         assertDoesNotThrow(() -> new TreatmentCompletedEventListener(paymentService)
                 .handleTreatmentCompleted(new TreatmentCompletedEvent(5L, 1L, "OUTPATIENT", "T001")));
 
+        // then
         assertNull(TenantContext.getTenantId());
     }
 
     @Test
-    void 기관_정보가_없는_이벤트로는_결제를_만들지_않는다() {
+    @DisplayName("기관 정보가 없는 이벤트로는 결제를 만들지 않는다")
+    void doesNotCreatePaymentForEventWithoutTenant() {
+        // given
         PaymentService paymentService = mock(PaymentService.class);
 
+        // when
         new TreatmentCompletedEventListener(paymentService)
                 .handleTreatmentCompleted(new TreatmentCompletedEvent(5L, 1L, "OUTPATIENT"));
 
+        // then
         verify(paymentService, org.mockito.Mockito.never()).registerPayment(any());
         assertNull(TenantContext.getTenantId());
     }

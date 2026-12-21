@@ -16,6 +16,7 @@ import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -84,11 +86,15 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 약사는_처방만_조회하고_다른_출처는_저장소도_부르지_않는다() {
+    @DisplayName("약사는 처방만 조회하고 다른 출처는 저장소도 부르지 않는다")
+    void pharmacistSeesOnlyPrescriptionsAndOtherSourcesAreNotQueried() {
+        // given
         asRole(RoleType.PHARMACIST);
 
+        // when
         TimelinePage page = service.getTimeline(1L, 100L, null, null, null, 0, 20);
 
+        // then
         assertEquals(EnumSet.of(TimelineType.PRESCRIPTION), page.allowedTypes());
         verify(prescriptionRepository).findByPatientNoAndInttCd(anyLong(), anyString(), any());
         verify(paymentRepository, never()).findByPatientNoAndInttCd(anyLong(), anyString(), any());
@@ -97,50 +103,77 @@ class TimelineServiceTest {
     }
 
     @Test
-    void 허용되지_않은_종류를_요청해도_조회하지_않고_건수에도_넣지_않는다() {
+    @DisplayName("허용되지 않은 종류를 요청해도 조회하지 않고 건수에도 넣지 않는다")
+    void requestedTypeNotAllowedIsNeitherQueriedNorCounted() {
+        // given
         asRole(RoleType.NURSE);
 
+        // when
         TimelinePage page = service.getTimeline(1L, 100L, null, null, Set.of(TimelineType.PAYMENT), 0, 20);
 
+        // then
         assertEquals(0, page.total());
         verify(paymentRepository, never()).findByPatientNoAndInttCd(anyLong(), anyString(), any());
         assertTrue(!page.allowedTypes().contains(TimelineType.PAYMENT));
     }
 
     @Test
-    void 환자가_현재_기관에_없으면_404이고_어떤_이력도_조회하지_않는다() {
+    @DisplayName("환자가 현재 기관에 없으면 404이고 어떤 이력도 조회하지 않는다")
+    void throwsNotFoundAndQueriesNoHistoryWhenPatientNotInCurrentTenant() {
+        // given
         asRole(RoleType.DOCTOR);
         when(patientService.getPatientInInstitution(100L)).thenThrow(new NotFoundException("환자를 찾을 수 없습니다."));
 
-        assertThrows(NotFoundException.class, () -> service.getTimeline(1L, 100L, null, null, null, 0, 20));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.getTimeline(1L, 100L, null, null, null, 0, 20));
+
+        // then
+        assertNotNull(thrown);
         verify(treatmentRepository, never()).findByPatientNoAndInttCd(anyLong(), anyString(), any());
         verify(auditService, never()).logRead(any(), any(), any(), any());
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_403이다() {
+    @DisplayName("현재 기관이 없으면 관리자도 403이다")
+    void throwsForbiddenForAdminWithoutCurrentTenant() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.getTimeline(1L, 100L, null, null, null, 0, 20));
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> service.getTimeline(1L, 100L, null, null, null, 0, 20));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 조회는_현재_기관_코드로만_하고_조회_감사_기록을_남긴다() {
+    @DisplayName("조회는 현재 기관 코드로만 하고 조회 감사 기록을 남긴다")
+    void queriesOnlyByCurrentTenantCodeAndWritesReadAuditLog() {
+        // given
         asRole(RoleType.STAFF);
 
+        // when
         service.getTimeline(1L, 100L, null, null, null, 0, 20);
 
+        // then
         verify(checkInRepository).findByPatientNoAndInttCd(100L, "T001");
         verify(paymentRepository).findByPatientNoAndInttCd(anyLong(), org.mockito.ArgumentMatchers.eq("T001"), any());
         verify(auditService).logRead(1L, "PatientTimeline", "patient:100", null);
     }
 
     @Test
-    void 쪽_크기는_100으로_제한된다() {
+    @DisplayName("쪽 크기는 100으로 제한된다")
+    void pageSizeIsCappedAtOneHundred() {
+        // given
         asRole(RoleType.STAFF);
 
-        assertEquals(100, service.getTimeline(1L, 100L, null, null, null, -3, 9999).size());
-        assertEquals(0, service.getTimeline(1L, 100L, null, null, null, -3, 20).page());
+        // when
+        int cappedSize = service.getTimeline(1L, 100L, null, null, null, -3, 9999).size();
+        int normalizedPage = service.getTimeline(1L, 100L, null, null, null, -3, 20).page();
+
+        // then
+        assertEquals(100, cappedSize);
+        assertEquals(0, normalizedPage);
     }
 }

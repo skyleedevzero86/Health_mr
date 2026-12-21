@@ -11,11 +11,13 @@ import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.type.RoleType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -62,7 +64,9 @@ class OrgChartServiceTest {
     }
 
     @Test
-    void 현재_기관_직원만_부서별로_묶어_보여준다() {
+    @DisplayName("현재 기관 직원만 부서별로 묶어 보여준다")
+    void groupsCurrentInstitutionStaffByDepartment() {
+        // given
         DepartmentEntity internal = department(1, "내과");
         DepartmentEntity admin = department(2, "원무과");
         when(departmentRepository.findAllByOrderByNameAsc()).thenReturn(List.of(internal, admin));
@@ -71,8 +75,10 @@ class OrgChartServiceTest {
                 user(11, "나간호", RoleType.NURSE, internal),
                 user(12, "다원무", RoleType.STAFF, admin)));
 
+        // when
         OrgChartResponse chart = service.getOrgChart();
 
+        // then
         assertEquals("H001", chart.institutionCode());
         assertEquals(2, chart.departments().size());
         assertEquals(2, chart.departments().get(0).memberCount());
@@ -82,31 +88,47 @@ class OrgChartServiceTest {
     }
 
     @Test
-    void 직원이_없는_부서도_빈_목록으로_보인다() {
+    @DisplayName("직원이 없는 부서도 빈 목록으로 보인다")
+    void showsDepartmentWithoutStaffAsEmpty() {
+        // given
         when(departmentRepository.findAllByOrderByNameAsc()).thenReturn(List.of(department(1, "내과")));
         when(userRepository.findActiveWithDepartmentByInstitution("H001")).thenReturn(List.of());
 
-        assertEquals(0, service.getOrgChart().departments().get(0).memberCount());
+        // when
+        OrgChartResponse chart = service.getOrgChart();
+
+        // then
+        assertEquals(0, chart.departments().get(0).memberCount());
     }
 
     @Test
-    void 다른_기관으로_바꾸면_그_기관_직원만_조회한다() {
+    @DisplayName("다른 기관으로 바꾸면 그 기관 직원만 조회한다")
+    void queriesOnlyStaffOfSwitchedInstitution() {
+        // given
         TenantContext.setTenantIds(List.of("H002"));
         TenantContext.setTenantId("H002");
         when(departmentRepository.findAllByOrderByNameAsc()).thenReturn(List.of());
 
+        // when
         service.getOrgChart();
 
+        // then
         verify(userRepository).findActiveWithDepartmentByInstitution("H002");
         verify(userRepository, never()).findActiveWithDepartmentByInstitution("H001");
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_403이고_조회하지_않는다() {
+    @DisplayName("현재 기관이 없으면 관리자도 403이고 조회하지 않는다")
+    void forbidsAdminWithoutCurrentInstitutionAndSkipsQuery() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.getOrgChart());
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> service.getOrgChart());
+
+        // then
+        assertNotNull(thrown);
         verify(userRepository, never()).findActiveWithDepartmentByInstitution(anyString());
     }
 }

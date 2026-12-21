@@ -9,6 +9,7 @@ import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.emrclinical.prescription.service.PrescriptionService;
 import com.sleekydz86.emrclinical.treatment.service.TreatmentService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -19,6 +20,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -56,41 +58,75 @@ class DoctorAssignmentTest {
     }
 
     @Test
-    void 같은_기관의_활성_의사는_그대로_지정된다() throws Exception {
+    @DisplayName("같은 기관의 활성 의사는 그대로 지정된다")
+    void activeDoctorOfSameInstitutionIsAssignedAsIs() throws Exception {
+        // given
         UserEntity doctor = user(RoleType.DOCTOR, AccountStatus.ACTIVE);
         when(userService.getUserInInstitution(5L)).thenReturn(doctor);
 
-        assertSame(doctor, resolve(treatmentService, 5L));
-        assertSame(doctor, resolve(prescriptionService, 5L));
+        // when
+        Object resolvedForTreatment = resolve(treatmentService, 5L);
+        Object resolvedForPrescription = resolve(prescriptionService, 5L);
+
+        // then
+        assertSame(doctor, resolvedForTreatment);
+        assertSame(doctor, resolvedForPrescription);
     }
 
     @Test
-    void 의사가_아닌_직원을_지정하면_다른_의사로_바꾸지_않고_400이다() throws Exception {
-        when(userService.getUserInInstitution(6L)).thenReturn(user(RoleType.NURSE, null));
+    @DisplayName("의사가 아닌 직원을 지정하면 다른 의사로 바꾸지 않고 400이다")
+    void assignRejectsNonDoctorWithBadRequestWithoutSubstitutingAnotherDoctor() throws Exception {
+        // given
+        UserEntity nurse = user(RoleType.NURSE, null);
+        when(userService.getUserInInstitution(6L)).thenReturn(nurse);
 
-        assertThrows(BusinessException.class, () -> resolve(treatmentService, 6L));
-        assertThrows(BusinessException.class, () -> resolve(prescriptionService, 6L));
+        // when
+        BusinessException treatmentThrown = assertThrows(BusinessException.class, () -> resolve(treatmentService, 6L));
+        BusinessException prescriptionThrown = assertThrows(BusinessException.class, () -> resolve(prescriptionService, 6L));
+
+        // then
+        assertNotNull(treatmentThrown);
+        assertNotNull(prescriptionThrown);
         verify(userService, never()).getUsersByRole(RoleType.DOCTOR);
         verify(userService, never()).getUsersByRoleInInstitution(RoleType.DOCTOR);
     }
 
     @Test
-    void 지정하지_않으면_첫_의사로_채우지_않고_400이다() {
-        assertThrows(BusinessException.class, () -> resolve(treatmentService, null));
-        assertThrows(BusinessException.class, () -> resolve(prescriptionService, null));
+    @DisplayName("지정하지 않으면 첫 의사로 채우지 않고 400이다")
+    void missingDoctorIsRejectedWithBadRequestInsteadOfPickingFirstDoctor() {
+        // when
+        BusinessException treatmentThrown = assertThrows(BusinessException.class, () -> resolve(treatmentService, null));
+        BusinessException prescriptionThrown = assertThrows(BusinessException.class, () -> resolve(prescriptionService, null));
+
+        // then
+        assertNotNull(treatmentThrown);
+        assertNotNull(prescriptionThrown);
     }
 
     @Test
-    void 비활성_계정의_의사는_지정할_수_없다() throws Exception {
-        when(userService.getUserInInstitution(7L)).thenReturn(user(RoleType.DOCTOR, AccountStatus.SUSPENDED));
+    @DisplayName("비활성 계정의 의사는 지정할 수 없다")
+    void assignRejectsDoctorWithInactiveAccount() throws Exception {
+        // given
+        UserEntity suspendedDoctor = user(RoleType.DOCTOR, AccountStatus.SUSPENDED);
+        when(userService.getUserInInstitution(7L)).thenReturn(suspendedDoctor);
 
-        assertThrows(BusinessException.class, () -> resolve(treatmentService, 7L));
+        // when
+        BusinessException thrown = assertThrows(BusinessException.class, () -> resolve(treatmentService, 7L));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 다른_기관_의사는_없는_사용자와_같은_404로_막힌다() {
+    @DisplayName("다른 기관 의사는 없는 사용자와 같은 404로 막힌다")
+    void doctorOfOtherInstitutionIsBlockedWithSameNotFoundAsMissingUser() {
+        // given
         when(userService.getUserInInstitution(8L)).thenThrow(new NotFoundException("사용자를 찾을 수 없습니다."));
 
-        assertThrows(NotFoundException.class, () -> resolve(prescriptionService, 8L));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> resolve(prescriptionService, 8L));
+
+        // then
+        assertNotNull(thrown);
     }
 }

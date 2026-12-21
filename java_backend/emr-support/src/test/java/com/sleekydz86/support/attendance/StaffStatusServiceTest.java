@@ -16,6 +16,7 @@ import com.sleekydz86.support.attendance.type.AttendanceType;
 import com.sleekydz86.support.attendance.valueobject.AttendanceTime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -23,6 +24,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -80,42 +82,74 @@ class StaffStatusServiceTest {
     }
 
     @Test
-    void 기록이_없으면_출근_전이고_업무_가능이_아니다() {
-        assertEquals(StaffAvailability.NOT_STARTED, StaffAvailability.from(null, now));
+    @DisplayName("기록이 없으면 출근 전이고 업무 가능이 아니다")
+    void noRecordMeansNotStartedAndUnavailable() {
+        // given
+        AttendanceEntity noRecord = null;
+
+        // when
+        StaffAvailability availability = StaffAvailability.from(noRecord, now);
+
+        // then
+        assertEquals(StaffAvailability.NOT_STARTED, availability);
         assertFalse(StaffAvailability.NOT_STARTED.available());
     }
 
     @Test
-    void 마지막_기록_종류에_따라_상태가_정해진다() {
+    @DisplayName("마지막 기록 종류에 따라 상태가 정해진다")
+    void statusFollowsLatestRecordType() {
+        // given
         UserEntity u = user(1, "가");
-        assertEquals(StaffAvailability.WORKING, StaffAvailability.from(record(u, AttendanceType.CHECK_IN, now, null, null, null), now));
-        assertEquals(StaffAvailability.OFF_DUTY, StaffAvailability.from(record(u, AttendanceType.CHECK_OUT, now, null, null, null), now));
-        assertEquals(StaffAvailability.AWAY, StaffAvailability.from(record(u, AttendanceType.AWAY, now, null, null, null), now));
-        assertEquals(StaffAvailability.MEAL, StaffAvailability.from(record(u, AttendanceType.MEAL, now, null, null, null), now));
-        assertEquals(StaffAvailability.EDUCATION, StaffAvailability.from(record(u, AttendanceType.EDUCATION, now, null, null, null), now));
-        assertEquals(StaffAvailability.FIELD_WORK, StaffAvailability.from(record(u, AttendanceType.FIELD_WORK, now, null, null, null), now));
+
+        // when
+        StaffAvailability checkIn = StaffAvailability.from(record(u, AttendanceType.CHECK_IN, now, null, null, null), now);
+        StaffAvailability checkOut = StaffAvailability.from(record(u, AttendanceType.CHECK_OUT, now, null, null, null), now);
+        StaffAvailability away = StaffAvailability.from(record(u, AttendanceType.AWAY, now, null, null, null), now);
+        StaffAvailability meal = StaffAvailability.from(record(u, AttendanceType.MEAL, now, null, null, null), now);
+        StaffAvailability education = StaffAvailability.from(record(u, AttendanceType.EDUCATION, now, null, null, null), now);
+        StaffAvailability fieldWork = StaffAvailability.from(record(u, AttendanceType.FIELD_WORK, now, null, null, null), now);
+
+        // then
+        assertEquals(StaffAvailability.WORKING, checkIn);
+        assertEquals(StaffAvailability.OFF_DUTY, checkOut);
+        assertEquals(StaffAvailability.AWAY, away);
+        assertEquals(StaffAvailability.MEAL, meal);
+        assertEquals(StaffAvailability.EDUCATION, education);
+        assertEquals(StaffAvailability.FIELD_WORK, fieldWork);
     }
 
     @Test
-    void 자리비움과_식사가_끝났으면_다시_근무_중이다() {
+    @DisplayName("자리비움과 식사가 끝났으면 다시 근무 중이다")
+    void returnsToWorkingWhenAwayOrMealHasEnded() {
+        // given
         UserEntity u = user(1, "가");
-        assertEquals(StaffAvailability.WORKING,
-                StaffAvailability.from(record(u, AttendanceType.MEAL, now.minusHours(1), now.minusMinutes(10), null, null), now));
-        assertEquals(StaffAvailability.MEAL,
-                StaffAvailability.from(record(u, AttendanceType.MEAL, now.minusMinutes(10), now.plusMinutes(20), null, null), now));
+
+        // when
+        StaffAvailability ended = StaffAvailability.from(
+                record(u, AttendanceType.MEAL, now.minusHours(1), now.minusMinutes(10), null, null), now);
+        StaffAvailability ongoing = StaffAvailability.from(
+                record(u, AttendanceType.MEAL, now.minusMinutes(10), now.plusMinutes(20), null, null), now);
+
+        // then
+        assertEquals(StaffAvailability.WORKING, ended);
+        assertEquals(StaffAvailability.MEAL, ongoing);
     }
 
     @Test
-    void 같은_기관만_조회하고_본인에게만_상세_사유를_보여준다() {
+    @DisplayName("같은 기관만 조회하고 본인에게만 상세 사유를 보여준다")
+    void queriesSameInstitutionAndShowsDetailOnlyToSelf() {
+        // given
         UserEntity me = user(1, "나");
         UserEntity other = user(2, "다");
         when(userRepository.findActiveByInstitution("H001")).thenReturn(List.of(me, other));
-        when(attendanceRepository.findByInstitutionAndPeriod(anyString(), any(), any())).thenReturn(List.of(
-                record(me, AttendanceType.EDUCATION, now, now.plusHours(2), "교육장", "감염관리 교육"),
-                record(other, AttendanceType.AWAY, now, null, "병원 밖", "개인 사유")));
+        AttendanceEntity educationRecord = record(me, AttendanceType.EDUCATION, LocalDateTime.now().minusMinutes(5), LocalDateTime.now().plusHours(2), "교육장", "감염관리 교육");
+        AttendanceEntity awayRecord = record(other, AttendanceType.AWAY, LocalDateTime.now().minusMinutes(5), null, "병원 밖", "개인 사유");
+        when(attendanceRepository.findByInstitutionAndPeriod(anyString(), any(), any())).thenReturn(List.of(educationRecord, awayRecord));
 
+        // when
         List<StaffStatusResponse> result = service.getTodayStatuses(1L);
 
+        // then
         verify(attendanceRepository).findByInstitutionAndPeriod(anyString(), any(), any());
         assertEquals("교육 중", result.get(0).statusLabel());
         assertEquals("교육장 감염관리 교육", result.get(0).detail());
@@ -126,65 +160,100 @@ class StaffStatusServiceTest {
     }
 
     @Test
-    void 같은_사람의_기록_여러_개_중_마지막이_현재_상태다() {
+    @DisplayName("같은 사람의 기록 여러 개 중 마지막이 현재 상태다")
+    void latestRecordAmongManyIsCurrentStatus() {
+        // given
         UserEntity me = user(1, "나");
         when(userRepository.findActiveByInstitution("H001")).thenReturn(List.of(me));
-        when(attendanceRepository.findByInstitutionAndPeriod(anyString(), any(), any())).thenReturn(List.of(
-                record(me, AttendanceType.CHECK_IN, now.minusHours(5), null, null, null),
-                record(me, AttendanceType.CHECK_OUT, now.minusHours(1), null, null, null)));
+        AttendanceEntity checkIn = record(me, AttendanceType.CHECK_IN, now.minusHours(5), null, null, null);
+        AttendanceEntity checkOut = record(me, AttendanceType.CHECK_OUT, now.minusHours(1), null, null, null);
+        when(attendanceRepository.findByInstitutionAndPeriod(anyString(), any(), any())).thenReturn(List.of(checkIn, checkOut));
 
-        assertEquals("퇴근", service.getTodayStatuses(1L).get(0).statusLabel());
+        // when
+        List<StaffStatusResponse> result = service.getTodayStatuses(1L);
+
+        // then
+        assertEquals("퇴근", result.get(0).statusLabel());
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_403이고_조회하지_않는다() {
+    @DisplayName("현재 기관이 없으면 관리자도 403이고 조회하지 않는다")
+    void forbidsAdminWithoutCurrentInstitutionAndSkipsQuery() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.getTodayStatuses(1L));
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> service.getTodayStatuses(1L));
+
+        // then
+        assertNotNull(thrown);
         verify(userRepository, never()).findActiveByInstitution(anyString());
     }
 
     @Test
-    void 진행_중_진료가_있는_의사는_근무_중이어도_진료_중으로_보인다() {
+    @DisplayName("진행 중 진료가 있는 의사는 근무 중이어도 진료 중으로 보인다")
+    void doctorWithOngoingTreatmentShowsAsInTreatment() {
+        // given
         UserEntity doctor = user(1, "의사");
         when(userRepository.findActiveByInstitution("H001")).thenReturn(List.of(doctor));
-        when(attendanceRepository.findByInstitutionAndPeriod(anyString(), any(), any())).thenReturn(List.of(
-                record(doctor, AttendanceType.CHECK_IN, now.minusHours(4), null, null, null)));
+        AttendanceEntity doctorCheckIn = record(doctor, AttendanceType.CHECK_IN, now.minusHours(4), null, null, null);
+        when(attendanceRepository.findByInstitutionAndPeriod(anyString(), any(), any())).thenReturn(List.of(doctorCheckIn));
         when(treatmentRepository.findInProgressDoctorIds(anyString(), any(), any())).thenReturn(List.of(1L));
 
+        // when
         StaffStatusResponse status = service.getTodayStatuses(2L).get(0);
 
+        // then
         assertEquals("진료 중", status.statusLabel());
         assertFalse(status.available());
     }
 
     @Test
-    void 퇴근한_직원은_진행_중_진료가_있어도_퇴근으로_보인다() {
+    @DisplayName("퇴근한 직원은 진행 중 진료가 있어도 퇴근으로 보인다")
+    void checkedOutStaffShowsAsOffDutyDespiteOngoingTreatment() {
+        // given
         UserEntity doctor = user(1, "의사");
         when(userRepository.findActiveByInstitution("H001")).thenReturn(List.of(doctor));
-        when(attendanceRepository.findByInstitutionAndPeriod(anyString(), any(), any())).thenReturn(List.of(
-                record(doctor, AttendanceType.CHECK_OUT, now.minusHours(1), null, null, null)));
+        AttendanceEntity doctorCheckOut = record(doctor, AttendanceType.CHECK_OUT, now.minusHours(1), null, null, null);
+        when(attendanceRepository.findByInstitutionAndPeriod(anyString(), any(), any())).thenReturn(List.of(doctorCheckOut));
         when(treatmentRepository.findInProgressDoctorIds(anyString(), any(), any())).thenReturn(List.of(1L));
 
-        assertEquals("퇴근", service.getTodayStatuses(2L).get(0).statusLabel());
+        // when
+        List<StaffStatusResponse> result = service.getTodayStatuses(2L);
+
+        // then
+        assertEquals("퇴근", result.get(0).statusLabel());
     }
 
     @Test
-    void 진료_조회는_현재_기관으로만_한다() {
+    @DisplayName("진료 조회는 현재 기관으로만 한다")
+    void queriesTreatmentsOnlyForCurrentInstitution() {
+        // given
         when(userRepository.findActiveByInstitution("H001")).thenReturn(List.of());
 
+        // when
         service.getTodayStatuses(1L);
 
+        // then
         verify(treatmentRepository).findInProgressDoctorIds(eq("H001"), any(), any());
     }
 
     @Test
-    void 내_상태는_본인_줄만_돌려주고_없으면_404다() {
+    @DisplayName("내 상태는 본인 줄만 돌려주고 없으면 404다")
+    void myStatusReturnsOwnRowOrNotFound() {
+        // given
         UserEntity me = user(1, "나");
-        when(userRepository.findActiveByInstitution("H001")).thenReturn(List.of(me, user(2, "다")));
+        var stub1 = user(2, "다");
+        when(userRepository.findActiveByInstitution("H001")).thenReturn(List.of(me, stub1));
 
-        assertEquals(1L, service.getMyStatus(1L).userId());
-        assertThrows(com.sleekydz86.core.common.exception.custom.NotFoundException.class, () -> service.getMyStatus(99L));
+        // when
+        long ownUserId = service.getMyStatus(1L).userId();
+        com.sleekydz86.core.common.exception.custom.NotFoundException thrown = assertThrows(
+                com.sleekydz86.core.common.exception.custom.NotFoundException.class, () -> service.getMyStatus(99L));
+
+        // then
+        assertEquals(1L, ownUserId);
+        assertNotNull(thrown);
     }
 }

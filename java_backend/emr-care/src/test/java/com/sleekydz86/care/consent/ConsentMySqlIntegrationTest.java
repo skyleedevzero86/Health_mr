@@ -165,7 +165,7 @@ class ConsentMySqlIntegrationTest {
                 .thenAnswer(invocation -> {
                     byte[] content = invocation.getArgument(4);
                     storedPdfs.add(content);
-                    MedicalDocumentEntity document = MedicalDocumentEntity.create(PATIENT_NO, null, "CONSENT_FORM", DOCTOR);
+                    MedicalDocumentEntity document = MedicalDocumentEntity.create("T001", PATIENT_NO, null, "CONSENT_FORM", DOCTOR);
                     ReflectionTestUtils.setField(document, "documentId", 500L + documentSequence.incrementAndGet());
                     return DocumentVersionEntity.of(document, 1, sha256(content), "key", "application/pdf",
                             content.length, DOCTOR);
@@ -174,7 +174,7 @@ class ConsentMySqlIntegrationTest {
                 .thenAnswer(invocation -> {
                     byte[] content = invocation.getArgument(2);
                     storedPdfs.add(content);
-                    MedicalDocumentEntity document = MedicalDocumentEntity.create(PATIENT_NO, null, "CONSENT_FORM", DOCTOR);
+                    MedicalDocumentEntity document = MedicalDocumentEntity.create("T001", PATIENT_NO, null, "CONSENT_FORM", DOCTOR);
                     ReflectionTestUtils.setField(document, "documentId", invocation.getArgument(0));
                     return DocumentVersionEntity.of(document, 2, sha256(content), "key2", "application/pdf",
                             content.length, DOCTOR);
@@ -738,7 +738,7 @@ class ConsentMySqlIntegrationTest {
                 .doAnswer(invocation -> {
                     byte[] content = invocation.getArgument(4);
                     storedPdfs.add(content);
-                    MedicalDocumentEntity document = MedicalDocumentEntity.create(PATIENT_NO, null, "CONSENT_FORM", DOCTOR);
+                    MedicalDocumentEntity document = MedicalDocumentEntity.create("T001", PATIENT_NO, null, "CONSENT_FORM", DOCTOR);
                     ReflectionTestUtils.setField(document, "documentId", 900L);
                     return DocumentVersionEntity.of(document, 1, sha256(content), "key", "application/pdf",
                             content.length, DOCTOR);

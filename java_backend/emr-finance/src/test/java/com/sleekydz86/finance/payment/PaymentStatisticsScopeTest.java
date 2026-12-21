@@ -7,11 +7,13 @@ import com.sleekydz86.finance.payment.service.PaymentStatisticsService;
 import com.sleekydz86.finance.type.PaymentStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -40,14 +42,18 @@ class PaymentStatisticsScopeTest {
     }
 
     @Test
-    void 일별_기간_미수_통계는_현재_기관_결제만_쓴다() {
+    @DisplayName("일별 기간 미수 통계는 현재 기관 결제만 쓴다")
+    void dailyPeriodAndUnpaidStatisticsUseOnlyCurrentTenantPayments() {
+        // given
         when(paymentRepository.findByPeriodAndInttCd(any(), any(), eq("T001"))).thenReturn(List.of());
         when(paymentRepository.findByStatusAndInttCd(any(PaymentStatus.class), eq("T001"))).thenReturn(new java.util.ArrayList<>());
 
+        // when
         service.getDailyStatistics(LocalDate.now());
         service.getPeriodStatistics(LocalDate.now().minusDays(3), LocalDate.now());
         service.getUnpaidStatistics();
 
+        // then
         verify(paymentRepository, org.mockito.Mockito.times(2)).findByPeriodAndInttCd(any(), any(), eq("T001"));
         verify(paymentRepository, org.mockito.Mockito.times(2)).findByStatusAndInttCd(any(PaymentStatus.class), eq("T001"));
         verify(paymentRepository, never()).findByPaymentDateBetween(any(), any());
@@ -55,12 +61,19 @@ class PaymentStatisticsScopeTest {
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_403이고_저장소를_부르지_않는다() {
+    @DisplayName("현재 기관이 없으면 관리자도 403이고 저장소를 부르지 않는다")
+    void throwsForbiddenForAdminWithoutCurrentTenantAndDoesNotCallRepository() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.getDailyStatistics(LocalDate.now()));
-        assertThrows(ForbiddenException.class, () -> service.getUnpaidStatistics());
+        // when
+        ForbiddenException dailyThrown = assertThrows(ForbiddenException.class, () -> service.getDailyStatistics(LocalDate.now()));
+        ForbiddenException unpaidThrown = assertThrows(ForbiddenException.class, () -> service.getUnpaidStatistics());
+
+        // then
+        assertNotNull(dailyThrown);
+        assertNotNull(unpaidThrown);
         verify(paymentRepository, never()).findByPaymentDateBetween(any(), any());
     }
 }

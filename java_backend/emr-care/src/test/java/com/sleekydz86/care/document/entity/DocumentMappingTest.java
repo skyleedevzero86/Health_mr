@@ -42,7 +42,7 @@ class DocumentMappingTest {
     void documentAndVersionsArePersisted() {
         // given
         Long documentId = sessionFactory.fromTransaction(session -> {
-            MedicalDocumentEntity document = MedicalDocumentEntity.create(100L, 7L, "SCAN", 5L);
+            MedicalDocumentEntity document = MedicalDocumentEntity.create("T001", 100L, 7L, "SCAN", 5L);
             session.persist(document);
             session.persist(DocumentVersionEntity.of(document, 1, "a".repeat(64), "key-1", "application/pdf", 10L, 5L));
             document.moveToVersion(1);
@@ -62,7 +62,7 @@ class DocumentMappingTest {
     @DisplayName("같은 문서에 같은 버전 번호를 두 번 저장할 수 없다")
     void duplicateVersionNumberIsRejected() {
         // given
-        MedicalDocumentEntity document = MedicalDocumentEntity.create(100L, null, "SCAN", 5L);
+        MedicalDocumentEntity document = MedicalDocumentEntity.create("T001", 100L, null, "SCAN", 5L);
         sessionFactory.inTransaction(session -> {
             session.persist(document);
             session.persist(DocumentVersionEntity.of(document, 1, "a".repeat(64), "key-1", "application/pdf", 10L, 5L));

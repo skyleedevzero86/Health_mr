@@ -11,6 +11,7 @@ import com.sleekydz86.emrclinical.reservation.service.ReservationService;
 import com.sleekydz86.emrclinical.types.ReservationStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -22,6 +23,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -51,12 +53,16 @@ class ReservationCheckInScopeTest {
     }
 
     @Test
-    void 예약_목록은_모두_현재_기관_조건을_쓴다() {
+    @DisplayName("예약 목록은 모두 현재 기관 조건을 쓴다")
+    void reservationListsUseCurrentInstitutionScope() {
+        // given
+        // when
         reservationService.getReservationsByStatus(ReservationStatus.PENDING, PageRequest.of(0, 10));
         reservationService.getAllReservations(PageRequest.of(0, 10));
         reservationService.getTodayReservations();
         reservationService.getReservationsByDateRange(LocalDate.now().minusDays(2), LocalDate.now());
 
+        // then
         verify(reservationRepository).findByStatusAndInttCd(eq(ReservationStatus.PENDING), eq("T001"), any());
         verify(reservationRepository).findAllByInttCd(eq("T001"), any());
         verify(reservationRepository, org.mockito.Mockito.times(2)).findByPeriodAndInttCd(any(), any(), eq("T001"));
@@ -65,39 +71,61 @@ class ReservationCheckInScopeTest {
     }
 
     @Test
-    void 환자별_예약은_환자의_기관을_먼저_확인하고_기관_조건으로_조회한다() {
+    @DisplayName("환자별 예약은 환자의 기관을 먼저 확인하고 기관 조건으로 조회한다")
+    void reservationsByPatientVerifyPatientInstitutionThenQueryWithInstitutionScope() {
+        // given
+        // when
         reservationService.getReservationsByPatientNo(100L, PageRequest.of(0, 10));
 
+        // then
         verify(patientService).getPatientInInstitution(100L);
         verify(reservationRepository).findByPatientNoAndInttCd(eq(100L), eq("T001"), any());
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_예약_목록이_403이다() {
+    @DisplayName("현재 기관이 없으면 관리자도 예약 목록이 403이다")
+    void reservationListIsForbiddenWithoutCurrentInstitutionEvenForAdmin() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> reservationService.getAllReservations(PageRequest.of(0, 10)));
+        // when
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> reservationService.getAllReservations(PageRequest.of(0, 10)));
+
+        // then
+        assertNotNull(thrown);
         verify(reservationRepository, never()).findAllByInttCd(any(), any());
     }
 
     @Test
-    void 접수_상세는_기관_조건으로만_찾고_다른_기관_접수는_404다() {
+    @DisplayName("접수 상세는 기관 조건으로만 찾고 다른 기관 접수는 404다")
+    void checkInDetailIsFoundOnlyWithInstitutionScopeAndOtherInstitutionIsNotFound() {
+        // given
         when(checkInRepository.findDetailByIdAndInttCd(9L, "T001")).thenReturn(Optional.empty());
         when(checkInRepository.findByCheckInIdAndInttCd(9L, "T001")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> checkInService.getCheckInById(9L));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> checkInService.getCheckInById(9L));
+
+        // then
+        assertNotNull(thrown);
         verify(checkInRepository, never()).findDetailById(any());
         verify(checkInRepository, never()).findByCheckInId(any());
     }
 
     @Test
-    void 접수_환자별_목록과_상태변경_잠금_조회도_기관_조건을_쓴다() {
+    @DisplayName("접수 환자별 목록과 상태변경 잠금 조회도 기관 조건을 쓴다")
+    void checkInsByPatientAndStatusChangeLockQueryUseInstitutionScope() {
+        // given
+        when(checkInRepository.findByCheckInIdAndInttCdForUpdate(9L, "T001")).thenReturn(Optional.empty());
+
+        // when
         checkInService.getCheckInsByPatientNo(100L);
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> checkInService.completeCheckIn(9L));
+
+        // then
+        assertNotNull(thrown);
         verify(patientService).getPatientInInstitution(100L);
         verify(checkInRepository).findByPatientNoAndInttCd(100L, "T001");
-
-        when(checkInRepository.findByCheckInIdAndInttCdForUpdate(9L, "T001")).thenReturn(Optional.empty());
-        assertThrows(NotFoundException.class, () -> checkInService.completeCheckIn(9L));
     }
 }

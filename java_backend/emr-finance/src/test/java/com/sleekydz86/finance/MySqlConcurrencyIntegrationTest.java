@@ -7,6 +7,7 @@ import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.lock.service.DistributedLockService;
 import com.sleekydz86.core.lock.service.IdempotencyService;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.valueobject.Email;
 import com.sleekydz86.domain.common.valueobject.LoginId;
 import com.sleekydz86.domain.common.valueobject.Password;
@@ -16,9 +17,13 @@ import com.sleekydz86.domain.common.valueobject.ResidentRegistrationNumber;
 import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.department.repository.DepartmentRepository;
 import com.sleekydz86.domain.department.type.DepartmentType;
+import com.sleekydz86.domain.institution.entity.InstitutionEntity;
+import com.sleekydz86.domain.institution.repository.InstitutionRepository;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.entity.UserEntity;
+import com.sleekydz86.domain.user.entity.UserInstitution;
+import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
 import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.type.AccountStatus;
 import com.sleekydz86.domain.user.type.Gender;
@@ -56,6 +61,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -68,9 +74,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -95,26 +98,15 @@ import static org.mockito.Mockito.when;
 
 @SpringBootTest(classes = EmrFinanceApplicationTests.TestApp.class)
 @ActiveProfiles("test")
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledIf("com.sleekydz86.finance.MySqlTestTarget#available")
 class MySqlConcurrencyIntegrationTest {
 
     private static final AtomicLong SEQUENCE = new AtomicLong(9100001);
-
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
-            .withDatabaseName("health_mr_test")
-            .withUsername("test")
-            .withPassword("test");
+    private static final String TEST_INSTITUTION = "T001";
 
     @DynamicPropertySource
     static void mysqlProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.mysql.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.mysql.jdbc-url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.mysql.username", MYSQL::getUsername);
-        registry.add("spring.datasource.mysql.password", MYSQL::getPassword);
-        registry.add("spring.datasource.mysql.driver-class-name", MYSQL::getDriverClassName);
-        registry.add("spring.jpa.properties.hibernate.dialect", () -> "org.hibernate.dialect.MySQLDialect");
-        registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
+        MySqlTestTarget.register(registry);
     }
 
     @MockitoBean
@@ -168,8 +160,15 @@ class MySqlConcurrencyIntegrationTest {
     @Autowired
     private AuditService auditService;
 
+    @Autowired
+    private InstitutionRepository institutionRepository;
+
+    @Autowired
+    private UserInstitutionRepository userInstitutionRepository;
+
     @BeforeEach
     void simulateUnavailableRedis() {
+        enterTenant();
         when(distributedLockService.tryLock(anyString(), anyLong(), anyLong()))
                 .thenThrow(new DataAccessResourceFailureException("redis unavailable"));
         when(idempotencyService.getPreviousResult(anyString(), any()))
@@ -185,6 +184,24 @@ class MySqlConcurrencyIntegrationTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+        TenantContext.clear();
+    }
+
+    private static void enterTenant() {
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of(TEST_INSTITUTION));
+        TenantContext.setTenantId(TEST_INSTITUTION);
+    }
+
+    private static ExecutorService tenantExecutor() {
+        return Executors.newFixedThreadPool(2, task -> new Thread(() -> {
+            enterTenant();
+            try {
+                task.run();
+            } finally {
+                TenantContext.clear();
+            }
+        }));
     }
 
     @Test
@@ -199,7 +216,7 @@ class MySqlConcurrencyIntegrationTest {
 
         // when
         List<PaymentResponse> responses;
-        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+        try (ExecutorService executor = tenantExecutor()) {
             Future<PaymentResponse> first = executor.submit(() -> completeTogether(payment.getPaymentId(), request, ready, start));
             Future<PaymentResponse> second = executor.submit(() -> completeTogether(payment.getPaymentId(), request, ready, start));
             ready.await();
@@ -230,7 +247,7 @@ class MySqlConcurrencyIntegrationTest {
         int duplicate = 0;
 
         // when
-        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+        try (ExecutorService executor = tenantExecutor()) {
             Future<TreatmentEntity> first = executor.submit(() -> createTreatmentTogether(request, ready, start));
             Future<TreatmentEntity> second = executor.submit(() -> createTreatmentTogether(request, ready, start));
             ready.await();
@@ -395,7 +412,7 @@ class MySqlConcurrencyIntegrationTest {
         List<Throwable> failures = new ArrayList<>();
 
         // when
-        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+        try (ExecutorService executor = tenantExecutor()) {
             Future<CheckInEntity> first = executor.submit(() -> createCheckInTogether(
                     patient.getPatientNoValue(), doctor.getId(), department.getId(), ready, start));
             Future<CheckInEntity> second = executor.submit(() -> createCheckInTogether(
@@ -436,7 +453,7 @@ class MySqlConcurrencyIntegrationTest {
             CountDownLatch start = new CountDownLatch(1);
             boolean completed;
             boolean cancelled;
-            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            try (ExecutorService executor = tenantExecutor()) {
                 Future<PaymentResponse> complete = executor.submit(
                         () -> completeTogether(paymentId, completeRequest(), ready, start));
                 Future<PaymentResponse> cancel = executor.submit(
@@ -477,7 +494,7 @@ class MySqlConcurrencyIntegrationTest {
             CountDownLatch start = new CountDownLatch(1);
             boolean completed;
             boolean cancelled;
-            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            try (ExecutorService executor = tenantExecutor()) {
                 Future<CheckInEntity> complete = executor.submit(() -> {
                     ready.countDown();
                     start.await();
@@ -523,7 +540,7 @@ class MySqlConcurrencyIntegrationTest {
             CountDownLatch start = new CountDownLatch(1);
             boolean partiallyPaid;
             boolean cancelled;
-            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            try (ExecutorService executor = tenantExecutor()) {
                 Future<PaymentResponse> partial = executor.submit(() -> {
                     ready.countDown();
                     start.await();
@@ -704,6 +721,21 @@ class MySqlConcurrencyIntegrationTest {
     }
 
     private UserEntity saveDoctor(DepartmentEntity department) {
+        UserEntity doctor = newDoctor(department);
+        InstitutionEntity institution = institutionRepository.findByInstitutionCode(TEST_INSTITUTION)
+                .orElseGet(() -> institutionRepository.saveAndFlush(InstitutionEntity.builder()
+                        .institutionCode(TEST_INSTITUTION)
+                        .institutionName("test-institution")
+                        .build()));
+        userInstitutionRepository.saveAndFlush(UserInstitution.builder()
+                .user(doctor)
+                .institution(institution)
+                .isPrimary(true)
+                .build());
+        return doctor;
+    }
+
+    private UserEntity newDoctor(DepartmentEntity department) {
         long sequence = SEQUENCE.getAndIncrement();
         return userRepository.saveAndFlush(UserEntity.builder()
                 .role(RoleType.DOCTOR)

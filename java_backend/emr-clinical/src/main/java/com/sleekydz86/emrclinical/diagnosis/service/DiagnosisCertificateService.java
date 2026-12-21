@@ -35,6 +35,9 @@ public class DiagnosisCertificateService {
 
     private final DiagnosisCertificateNumberIssuer numberIssuer;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.sleekydz86.core.event.publisher.EventPublisher eventPublisher;
+
     @Transactional
     public DiagnosisCertificateEntity issue(Long userId, DiagnosisCertificateCreateRequest request) {
         String institution = TenantContext.requireTenantId();
@@ -116,7 +119,16 @@ public class DiagnosisCertificateService {
 
     @Transactional
     public void revoke(Long certificateId) {
-        DiagnosisCertificateEntity certificate = findById(certificateId);
+        DiagnosisCertificateEntity certificate = certificateRepository
+                .findByIdAndInttCdForUpdate(certificateId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다: " + certificateId));
+        if (certificate.getStatus() == DiagnosisCertificateEntity.CertificateStatus.REVOKED) {
+            return;
+        }
         certificate.revoke();
+        if (eventPublisher != null) {
+            eventPublisher.publish(new com.sleekydz86.core.event.domain.DiagnosisCertificateRevokedEvent(
+                    certificate.getInttCd(), certificate.getCertificateId(), certificate.getCertificateNumber()));
+        }
     }
 }

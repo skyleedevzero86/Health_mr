@@ -9,6 +9,7 @@ import com.sleekydz86.emrclinical.prescription.service.PrescriptionService;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -20,6 +21,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -47,37 +49,54 @@ class PrescriptionListScopeTest {
     }
 
     @Test
-    void 진료번호와_기간과_오늘_조회는_현재_기관_조건을_쓴다() {
+    @DisplayName("진료번호와 기간과 오늘 조회는 현재 기관 조건을 쓴다")
+    void lookupByTreatmentIdPeriodAndTodayUsesCurrentInstitutionScope() {
+        // given
         when(prescriptionRepository.findByTreatmentIdAndInttCd(3L, "T001")).thenReturn(Optional.empty());
         when(prescriptionRepository.findByPeriodAndInttCd(any(), any(), eq("T001"))).thenReturn(List.of());
 
-        assertThrows(NotFoundException.class, () -> prescriptionService.getPrescriptionByTreatmentId(3L));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> prescriptionService.getPrescriptionByTreatmentId(3L));
         prescriptionService.getPrescriptionsByDateRange(LocalDate.now().minusDays(1), LocalDate.now());
         prescriptionService.getTodayPrescriptions();
 
+        // then
+        assertNotNull(thrown);
         verify(prescriptionRepository, org.mockito.Mockito.times(2)).findByPeriodAndInttCd(any(), any(), eq("T001"));
         verify(prescriptionRepository, never()).findByTreatmentEntity_TreatmentId(any());
         verify(prescriptionRepository, never()).findByPrescriptionDateBetween(any(), any());
     }
 
     @Test
-    void 상태별과_전체_목록은_현재_기관_조건을_쓴다() {
+    @DisplayName("상태별과 전체 목록은 현재 기관 조건을 쓴다")
+    void listByStatusAndAllUsesCurrentInstitutionScope() {
+        // given
+        // when
         prescriptionService.getPrescriptionsByStatus(PrescriptionStatus.PRESCRIBED, PageRequest.of(0, 10));
         prescriptionService.getAllPrescriptions(PageRequest.of(0, 10));
 
+        // then
         verify(prescriptionRepository).findByPrescriptionStatusAndInttCd(eq(PrescriptionStatus.PRESCRIBED), eq("T001"), any());
         verify(prescriptionRepository).findByInttCd(eq("T001"), any());
         verify(prescriptionRepository, never()).findAll(any(org.springframework.data.domain.Pageable.class));
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_목록이_403이고_저장소를_부르지_않는다() {
+    @DisplayName("현재 기관이 없으면 관리자도 목록이 403이고 저장소를 부르지 않는다")
+    void listIsForbiddenWithoutCurrentInstitutionEvenForAdminAndSkipsRepository() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> prescriptionService.getAllPrescriptions(PageRequest.of(0, 10)));
-        assertThrows(ForbiddenException.class, () -> prescriptionService.getTodayPrescriptions());
-        assertThrows(ForbiddenException.class, () -> prescriptionService.getPrescriptionByTreatmentId(3L));
+        // when
+        ForbiddenException all = assertThrows(ForbiddenException.class, () -> prescriptionService.getAllPrescriptions(PageRequest.of(0, 10)));
+        ForbiddenException today = assertThrows(ForbiddenException.class, () -> prescriptionService.getTodayPrescriptions());
+        ForbiddenException byTreatment = assertThrows(ForbiddenException.class, () -> prescriptionService.getPrescriptionByTreatmentId(3L));
+
+        // then
+        assertNotNull(all);
+        assertNotNull(today);
+        assertNotNull(byTreatment);
         verify(prescriptionRepository, never()).findAll(any(org.springframework.data.domain.Pageable.class));
     }
 }

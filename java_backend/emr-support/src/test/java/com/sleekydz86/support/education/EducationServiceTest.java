@@ -15,6 +15,7 @@ import com.sleekydz86.support.education.service.EducationService;
 import com.sleekydz86.support.education.type.EducationStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -66,132 +68,231 @@ class EducationServiceTest {
     }
 
     @Test
-    void 처음_제출하면_제출_상태로_저장한다() {
-        when(courseRepository.findByIdAndInstitution(1L, "H001")).thenReturn(Optional.of(course(1)));
+    @DisplayName("첫 제출은 제출 상태로 저장한다")
+    void submitFirstTimeSavesAsSubmitted() {
+        // given
+        var stub1 = course(1);
+        when(courseRepository.findByIdAndInstitution(1L, "H001")).thenReturn(Optional.of(stub1));
         when(recordRepository.findByCourseAndUser(1L, 7L, "H001")).thenReturn(Optional.empty());
         when(recordRepository.save(any())).thenAnswer(i -> i.getArgument(0));
 
+        // when
         var response = service.submit(7L, new SubmitRequest(1L, LocalDate.now(), "감염관리"));
 
+        // then
         assertEquals("SUBMITTED", response.status());
     }
 
     @Test
-    void 다른_기관의_과정에는_제출할_수_없다() {
+    @DisplayName("다른 기관의 과정에는 제출할 수 없다")
+    void submitToCourseOfOtherInstitutionIsNotFound() {
+        // given
         when(courseRepository.findByIdAndInstitution(9L, "H001")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> service.submit(7L, new SubmitRequest(9L, LocalDate.now(), null)));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.submit(7L, new SubmitRequest(9L, LocalDate.now(), null)));
+
+        // then
+        assertNotNull(thrown);
         verify(recordRepository, never()).save(any());
     }
 
     @Test
-    void 미래_이수일과_빈_요청은_거부한다() {
-        assertThrows(ValidationException.class, () -> service.submit(7L, new SubmitRequest(1L, LocalDate.now().plusDays(1), null)));
-        assertThrows(ValidationException.class, () -> service.submit(7L, new SubmitRequest(null, LocalDate.now(), null)));
-        assertThrows(ValidationException.class, () -> service.submit(7L, null));
+    @DisplayName("미래 이수일과 빈 요청은 거부한다")
+    void submitRejectsFutureCompletionDateAndEmptyRequest() {
+        // given
+        LocalDate tomorrow = LocalDate.now().plusDays(1);
+
+        // when
+        ValidationException futureDate = assertThrows(ValidationException.class, () -> service.submit(7L, new SubmitRequest(1L, tomorrow, null)));
+        ValidationException missingCourse = assertThrows(ValidationException.class, () -> service.submit(7L, new SubmitRequest(null, LocalDate.now(), null)));
+        ValidationException nullRequest = assertThrows(ValidationException.class, () -> service.submit(7L, null));
+
+        // then
+        assertNotNull(futureDate);
+        assertNotNull(missingCourse);
+        assertNotNull(nullRequest);
     }
 
     @Test
-    void 제출했거나_확인된_기록은_다시_제출할_수_없다() {
-        when(courseRepository.findByIdAndInstitution(1L, "H001")).thenReturn(Optional.of(course(1)));
+    @DisplayName("제출했거나 확인된 기록은 다시 제출할 수 없다")
+    void submitRejectsRecordsAlreadySubmittedOrConfirmed() {
+        // given
+        var stub2 = course(1);
+        when(courseRepository.findByIdAndInstitution(1L, "H001")).thenReturn(Optional.of(stub2));
+
+        // when
+        // then
         for (EducationStatus status : List.of(EducationStatus.SUBMITTED, EducationStatus.CONFIRMED)) {
-            when(recordRepository.findByCourseAndUser(1L, 7L, "H001")).thenReturn(Optional.of(record(status)));
+            var stub3 = record(status);
+            when(recordRepository.findByCourseAndUser(1L, 7L, "H001")).thenReturn(Optional.of(stub3));
             assertThrows(BusinessException.class, () -> service.submit(7L, new SubmitRequest(1L, LocalDate.now(), null)));
         }
         verify(recordRepository, never()).save(any());
     }
 
     @Test
-    void 반려된_기록은_다시_제출하면_제출_상태가_된다() {
+    @DisplayName("반려된 기록은 다시 제출하면 제출 상태가 된다")
+    void submitRejectedRecordResubmitsIt() {
+        // given
         EducationRecordEntity rejected = record(EducationStatus.REJECTED);
-        when(courseRepository.findByIdAndInstitution(1L, "H001")).thenReturn(Optional.of(course(1)));
+        var stub4 = course(1);
+        when(courseRepository.findByIdAndInstitution(1L, "H001")).thenReturn(Optional.of(stub4));
         when(recordRepository.findByCourseAndUser(1L, 7L, "H001")).thenReturn(Optional.of(rejected));
         when(recordRepository.save(any())).thenAnswer(i -> i.getArgument(0));
-        when(rejected.getCourse()).thenReturn(course(1));
+        var stub5 = course(1);
+        when(rejected.getCourse()).thenReturn(stub5);
 
+        // when
         service.submit(7L, new SubmitRequest(1L, LocalDate.now(), "보완"));
 
+        // then
         verify(rejected).resubmit(any(), eq("보완"));
     }
 
     @Test
-    void 확인은_제출_상태에서만_조건부로_바뀐다() {
-        when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.of(record(EducationStatus.SUBMITTED)));
+    @DisplayName("확인은 제출 상태에서만 조건부로 바뀐다")
+    void confirmTransitionsOnlyFromSubmittedStatus() {
+        // given
+        var stub6 = record(EducationStatus.SUBMITTED);
+        when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.of(stub6));
         when(recordRepository.transition(eq(5L), eq("H001"), eq(EducationStatus.SUBMITTED), eq(EducationStatus.CONFIRMED),
                 eq(1L), any(), any())).thenReturn(1);
 
+        // when
         service.confirm(1L, 5L);
 
+        // then
         verify(recordRepository).transition(eq(5L), eq("H001"), eq(EducationStatus.SUBMITTED), eq(EducationStatus.CONFIRMED),
                 eq(1L), any(), any());
     }
 
     @Test
-    void 이미_확인된_기록을_다시_확인해도_추가_갱신이_없다() {
-        when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.of(record(EducationStatus.CONFIRMED)));
+    @DisplayName("이미 확인된 기록을 다시 확인해도 추가 갱신이 없다")
+    void confirmAlreadyConfirmedRecordDoesNotUpdateAgain() {
+        // given
+        var stub7 = record(EducationStatus.CONFIRMED);
+        when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.of(stub7));
 
+        // when
         service.confirm(1L, 5L);
 
+        // then
         verify(recordRepository, never()).transition(anyLong(), anyString(), any(), any(), any(), any(), any());
     }
 
     @Test
-    void 반려된_기록은_확인할_수_없다() {
-        when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.of(record(EducationStatus.REJECTED)));
+    @DisplayName("반려된 기록은 확인할 수 없다")
+    void confirmRejectedRecordFails() {
+        // given
+        var stub8 = record(EducationStatus.REJECTED);
+        when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.of(stub8));
         when(recordRepository.transition(anyLong(), anyString(), any(), any(), any(), any(), any())).thenReturn(0);
 
-        assertThrows(BusinessException.class, () -> service.confirm(1L, 5L));
+        // when
+        BusinessException thrown = assertThrows(BusinessException.class, () -> service.confirm(1L, 5L));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 확인한_기록은_반려할_수_없다() {
-        when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.of(record(EducationStatus.CONFIRMED)));
+    @DisplayName("확인한 기록은 반려할 수 없다")
+    void rejectConfirmedRecordFails() {
+        // given
+        var stub9 = record(EducationStatus.CONFIRMED);
+        when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.of(stub9));
         when(recordRepository.transition(anyLong(), anyString(), any(), any(), any(), any(), any())).thenReturn(0);
 
-        assertThrows(BusinessException.class, () -> service.reject(1L, 5L, "사유"));
+        // when
+        BusinessException thrown = assertThrows(BusinessException.class, () -> service.reject(1L, 5L, "사유"));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 반려는_사유가_필요하고_길이를_제한한다() {
-        assertThrows(ValidationException.class, () -> service.reject(1L, 5L, " "));
-        assertThrows(ValidationException.class, () -> service.reject(1L, 5L, "가".repeat(501)));
+    @DisplayName("반려는 사유가 필요하고 길이를 제한한다")
+    void rejectRequiresReasonWithinLengthLimit() {
+        // given
+        String tooLongReason = "가".repeat(501);
+
+        // when
+        ValidationException blankReason = assertThrows(ValidationException.class, () -> service.reject(1L, 5L, " "));
+        ValidationException longReason = assertThrows(ValidationException.class, () -> service.reject(1L, 5L, tooLongReason));
+
+        // then
+        assertNotNull(blankReason);
+        assertNotNull(longReason);
         verify(recordRepository, never()).findForUpdate(anyLong(), anyString());
     }
 
     @Test
-    void 다른_기관_기록은_확인할_수_없다() {
+    @DisplayName("다른 기관 기록은 확인할 수 없다")
+    void confirmRecordOfOtherInstitutionIsNotFound() {
+        // given
         when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> service.confirm(1L, 5L));
+        // when
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.confirm(1L, 5L));
+
+        // then
+        assertNotNull(thrown);
     }
 
     @Test
-    void 현재_기관이_없으면_관리자도_모든_작업이_403이다() {
+    @DisplayName("현재 기관이 없으면 관리자도 모든 작업이 403이다")
+    void allOperationsAreForbiddenWithoutCurrentInstitutionEvenForAdmin() {
+        // given
         TenantContext.clear();
         TenantContext.setAdmin(true);
 
-        assertThrows(ForbiddenException.class, () -> service.listCourses());
-        assertThrows(ForbiddenException.class, () -> service.createCourse(new CourseRequest("교육", true, null)));
-        assertThrows(ForbiddenException.class, () -> service.listPending());
-        assertThrows(ForbiddenException.class, () -> service.confirm(1L, 5L));
-        assertThrows(ForbiddenException.class, () -> service.reject(1L, 5L, "사유"));
+        // when
+        ForbiddenException list = assertThrows(ForbiddenException.class, () -> service.listCourses());
+        ForbiddenException create = assertThrows(ForbiddenException.class, () -> service.createCourse(new CourseRequest("교육", true, null)));
+        ForbiddenException pending = assertThrows(ForbiddenException.class, () -> service.listPending());
+        ForbiddenException confirm = assertThrows(ForbiddenException.class, () -> service.confirm(1L, 5L));
+        ForbiddenException reject = assertThrows(ForbiddenException.class, () -> service.reject(1L, 5L, "사유"));
+
+        // then
+        assertNotNull(list);
+        assertNotNull(create);
+        assertNotNull(pending);
+        assertNotNull(confirm);
+        assertNotNull(reject);
     }
 
     @Test
-    void 과정_이름은_필수이고_200자_이하다() {
-        assertThrows(ValidationException.class, () -> service.createCourse(new CourseRequest(" ", false, null)));
-        assertThrows(ValidationException.class, () -> service.createCourse(new CourseRequest("가".repeat(201), false, null)));
+    @DisplayName("과정 이름은 필수이고 200자 이하다")
+    void createCourseRequiresNameWithinLengthLimit() {
+        // given
+        String tooLongName = "가".repeat(201);
+
+        // when
+        ValidationException blankName = assertThrows(ValidationException.class, () -> service.createCourse(new CourseRequest(" ", false, null)));
+        ValidationException longName = assertThrows(ValidationException.class, () -> service.createCourse(new CourseRequest(tooLongName, false, null)));
+
+        // then
+        assertNotNull(blankName);
+        assertNotNull(longName);
         verify(courseRepository, never()).save(any());
     }
 
     @Test
-    void 본인이_제출한_기록은_확인도_반려도_할_수_없다() {
+    @DisplayName("본인이 제출한 기록은 확인도 반려도 할 수 없다")
+    void ownSubmittedRecordCannotBeConfirmedNorRejected() {
+        // given
         EducationRecordEntity own = record(EducationStatus.SUBMITTED);
         when(own.getUserId()).thenReturn(1L);
         when(recordRepository.findForUpdate(5L, "H001")).thenReturn(Optional.of(own));
 
-        assertThrows(ForbiddenException.class, () -> service.confirm(1L, 5L));
-        assertThrows(ForbiddenException.class, () -> service.reject(1L, 5L, "사유"));
+        // when
+        ForbiddenException confirm = assertThrows(ForbiddenException.class, () -> service.confirm(1L, 5L));
+        ForbiddenException reject = assertThrows(ForbiddenException.class, () -> service.reject(1L, 5L, "사유"));
+
+        // then
+        assertNotNull(confirm);
+        assertNotNull(reject);
         verify(recordRepository, never()).transition(anyLong(), anyString(), any(), any(), any(), any(), any());
     }
 }
