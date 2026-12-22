@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
@@ -15,7 +16,8 @@ import java.time.LocalDateTime;
 
 @Entity(name = "ParkingIncident")
 @Table(name = "parking_exemption_incident", uniqueConstraints = @UniqueConstraint(
-        name = "uk_parking_incident_pass_type", columnNames = {"pass_id", "incident_type"}))
+        name = "uk_parking_incident_pass_type", columnNames = {"pass_id", "incident_type"}),
+        indexes = @Index(name = "idx_parking_incident_institution", columnList = "intt_cd, created_at"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ParkingIncidentEntity {

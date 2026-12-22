@@ -9,6 +9,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
@@ -23,6 +24,10 @@ import java.time.LocalDateTime;
         @UniqueConstraint(name = "uk_pass_source_once", columnNames = {"source_once_key"}),
         @UniqueConstraint(name = "uk_pass_patient_day", columnNames = {"active_patient_day_key"}),
         @UniqueConstraint(name = "uk_pass_vehicle_day", columnNames = {"active_vehicle_day_key"})
+}, indexes = {
+        @Index(name = "idx_pass_institution_date", columnList = "intt_cd, pass_date, pass_id"),
+        @Index(name = "idx_pass_certificate", columnList = "intt_cd, certificate_id"),
+        @Index(name = "idx_pass_status_closed", columnList = "status, closed_at")
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

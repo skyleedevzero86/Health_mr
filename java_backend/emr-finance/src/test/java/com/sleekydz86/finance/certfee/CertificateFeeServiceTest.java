@@ -53,6 +53,8 @@ class CertificateFeeServiceTest {
     private AuditService auditService;
     private ApplicationEventPublisher eventPublisher;
     private CertificateFeeService service;
+    private io.micrometer.core.instrument.simple.SimpleMeterRegistry meterRegistry;
+    private CertificateFeeConflictMetrics conflictMetrics;
     private DiagnosisCertificateEntity certificate;
 
     @BeforeEach
@@ -68,8 +70,11 @@ class CertificateFeeServiceTest {
         eventPublisher = mock(ApplicationEventPublisher.class);
         BusinessClock clock = new BusinessClock(Clock.fixed(Instant.parse("2026-12-21T05:00:00Z"), ZoneId.of("UTC")),
                 ZoneId.of("Asia/Seoul"));
+        meterRegistry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        conflictMetrics = new CertificateFeeConflictMetrics(new org.springframework.beans.factory.support.StaticListableBeanFactory(
+                java.util.Map.of("meterRegistry", meterRegistry)).getBeanProvider(io.micrometer.core.instrument.MeterRegistry.class));
         service = new CertificateFeeService(feeRepository, paymentRepository, certificateRepository, amountProvider, permissionPolicy,
-                auditService, eventPublisher, clock);
+                auditService, eventPublisher, clock, conflictMetrics);
 
         certificate = mock(DiagnosisCertificateEntity.class);
         PatientEntity patient = mock(PatientEntity.class);
@@ -664,5 +669,101 @@ class CertificateFeeServiceTest {
         // then
         assertThat(thrown).isInstanceOf(DuplicateException.class);
         assertThat(thrown.getMessage()).contains("이미 수수료가 청구된");
+    }
+
+    @Test
+    @DisplayName("진단서 잠금 읽기에서 대기 초과가 나면 원인을 보존한 충돌 응답으로 바꾸고 저장과 감사는 하지 않으며 읽기 단계 대기 초과로 센다")
+    void billConvertsReadStageLockWaitTimeoutToConflictAndCountsIt() {
+        // given
+        CannotAcquireLockException timeout = new CannotAcquireLockException("Lock wait timeout exceeded",
+                new java.sql.SQLException("Lock wait timeout exceeded", "HY000", 1205));
+        when(certificateRepository.findByIdAndInttCdForUpdate(7L, "T001")).thenThrow(timeout);
+
+        // when
+        Throwable thrown = catchThrowable(() -> service.bill(5L, 7L));
+
+        // then
+        assertThat(thrown).isInstanceOf(DuplicateException.class);
+        assertThat(thrown.getCause()).isSameAs(timeout);
+        verify(feeRepository, never()).saveAndFlush(any());
+        verify(auditService, never()).logAuditRequired(anyLong(), anyString(), anyString(), anyString(), any(),
+                anyString(), any(), any());
+        assertThat(conflictMetrics.count("lock_wait_timeout", "read")).isEqualTo(1.0);
+        assertThat(conflictMetrics.count("deadlock", "read")).isZero();
+    }
+
+    @Test
+    @DisplayName("진단서 잠금 읽기에서 교착이 나면 교착으로 세고 대기 초과와 구분한다")
+    void billCountsReadStageDeadlockSeparatelyFromTimeout() {
+        // given
+        when(certificateRepository.findByIdAndInttCdForUpdate(7L, "T001"))
+                .thenThrow(new CannotAcquireLockException("Deadlock found", new java.sql.SQLException("Deadlock", "40001", 1213)));
+
+        // when
+        Throwable thrown = catchThrowable(() -> service.bill(5L, 7L));
+
+        // then
+        assertThat(thrown).isInstanceOf(DuplicateException.class);
+        assertThat(conflictMetrics.count("deadlock", "read")).isEqualTo(1.0);
+        assertThat(conflictMetrics.count("lock_wait_timeout", "read")).isZero();
+    }
+
+    @Test
+    @DisplayName("저장 단계 교착은 쓰기 단계 교착으로 센다")
+    void billCountsWriteStageDeadlock() {
+        // given
+        doThrow(new DeadlockLoserDataAccessException("Deadlock found", null)).when(feeRepository).saveAndFlush(any());
+
+        // when
+        Throwable thrown = catchThrowable(() -> service.bill(5L, 7L));
+
+        // then
+        assertThat(thrown).isInstanceOf(DuplicateException.class);
+        assertThat(conflictMetrics.count("deadlock", "write")).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("이미 유효한 청구가 있으면 중복 청구로 세고 잠금 실패로는 세지 않는다")
+    void billCountsActiveDuplicateSeparatelyFromLockFailure() {
+        // given
+        CertificateFeeEntity active = existingFee(CertificateFeeStatus.UNPAID, 0L);
+        when(feeRepository.findByCertificate("T001", "DIAGNOSIS", 7L)).thenReturn(Optional.of(active));
+
+        // when
+        Throwable thrown = catchThrowable(() -> service.bill(5L, 7L));
+
+        // then
+        assertThat(thrown).isInstanceOf(DuplicateException.class);
+        assertThat(conflictMetrics.count("duplicate_active", "write")).isEqualTo(1.0);
+        assertThat(conflictMetrics.count("deadlock", "write")).isZero();
+        assertThat(conflictMetrics.count("lock_wait_timeout", "read")).isZero();
+    }
+
+    @Test
+    @DisplayName("진단서 잠금 읽기의 예상하지 못한 예외는 충돌로 바꾸지 않는다")
+    void billDoesNotConvertUnexpectedReadFailure() {
+        // given
+        IllegalStateException unexpected = new IllegalStateException("unexpected");
+        when(certificateRepository.findByIdAndInttCdForUpdate(7L, "T001")).thenThrow(unexpected);
+
+        // when
+        Throwable thrown = catchThrowable(() -> service.bill(5L, 7L));
+
+        // then
+        assertThat(thrown).isSameAs(unexpected);
+    }
+
+    @Test
+    @DisplayName("잠금 실패가 아닌 데이터 접근 예외는 충돌로 바꾸지 않는다")
+    void billDoesNotConvertNonLockDataAccessFailure() {
+        // given
+        org.springframework.dao.QueryTimeoutException other = new org.springframework.dao.QueryTimeoutException("query timeout");
+        doThrow(other).when(feeRepository).saveAndFlush(any());
+
+        // when
+        Throwable thrown = catchThrowable(() -> service.bill(5L, 7L));
+
+        // then
+        assertThat(thrown).isSameAs(other);
     }
 }

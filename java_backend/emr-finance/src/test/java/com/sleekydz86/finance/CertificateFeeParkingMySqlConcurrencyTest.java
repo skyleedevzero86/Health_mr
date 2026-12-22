@@ -117,6 +117,9 @@ class CertificateFeeParkingMySqlConcurrencyTest {
     private CertificateFeeService feeService;
 
     @Autowired
+    private com.sleekydz86.finance.certfee.CertificateFeeConflictMetrics conflictMetrics;
+
+    @Autowired
     private CertificateFeeRepository feeRepository;
 
     @Autowired
@@ -151,14 +154,14 @@ class CertificateFeeParkingMySqlConcurrencyTest {
         try (java.sql.Connection connection = dataSource.getConnection();
              java.sql.Statement statement = connection.createStatement()) {
             DirectMySqlTestSupport.requireAllowedConnection(connection);
-            boolean indexed;
-            try (java.sql.ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM information_schema.statistics "
+            boolean migrationSchema;
+            try (java.sql.ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM information_schema.tables "
                     + "WHERE table_schema = DATABASE() AND table_name = 'certificate_fee' "
-                    + "AND index_name = 'idx_certificate_fee_certificate'")) {
+                    + "AND table_comment = '제증명 수수료'")) {
                 rs.next();
-                indexed = rs.getInt(1) > 0;
+                migrationSchema = rs.getInt(1) > 0;
             }
-            if (!indexed) {
+            if (!migrationSchema) {
                 statement.execute("DROP TABLE IF EXISTS parking_exemption_incident");
                 statement.execute("DROP TABLE IF EXISTS parking_exemption_pass");
                 statement.execute("DROP TABLE IF EXISTS certificate_fee");
@@ -985,6 +988,137 @@ class CertificateFeeParkingMySqlConcurrencyTest {
             try (java.sql.ResultSet rs = statement.executeQuery()) {
                 rs.next();
             }
+        }
+    }
+
+    @Test
+    @DisplayName("진단서 잠금 읽기에서 대기 초과가 나면 청구와 감사는 남지 않고 원인을 보존한 409 가 되며 대기 초과로 센다")
+    void certificateReadLockWaitTimeoutLeavesNoFeeAndBecomesConflict() throws Exception {
+        // given
+        DiagnosisCertificateEntity certificate = saveCertificate();
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService holder = java.util.concurrent.Executors.newSingleThreadExecutor();
+        long timeoutsBefore = serverLockTimeouts();
+        double countedBefore = conflictMetrics.count("lock_wait_timeout", "read");
+        Throwable thrown;
+        try {
+            java.util.concurrent.Future<String> holding = holder.submit(() -> {
+                enterTenant();
+                try {
+                    return transactionTemplate.execute(status -> {
+                        certificateRepository.findByIdAndInttCdForUpdate(certificate.getCertificateId(), INSTITUTION)
+                                .orElseThrow();
+                        held.countDown();
+                        awaitRelease(release);
+                        return "held";
+                    });
+                } finally {
+                    TenantContext.clear();
+                }
+            });
+            assertThat(held.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+
+            // when
+            thrown = org.assertj.core.api.Assertions.catchThrowable(() -> transactionTemplate.execute(status -> {
+                jdbc.execute("SET SESSION innodb_lock_wait_timeout = 2");
+                try {
+                    return feeService.bill(doctor.getId(), certificate.getCertificateId());
+                } finally {
+                    jdbc.execute("SET SESSION innodb_lock_wait_timeout = 50");
+                }
+            }));
+            release.countDown();
+            assertThat(holding.get(10, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo("held");
+        } finally {
+            release.countDown();
+            holder.shutdownNow();
+        }
+
+        // then
+        java.sql.SQLException rootSql = null;
+        for (Throwable cause = thrown; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql) {
+                rootSql = sql;
+            }
+        }
+        System.out.println("STRESS_NOTE read_lock_wait_timeout_sql errorCode=" + (rootSql == null ? "none" : rootSql.getErrorCode())
+                + " sqlState=" + (rootSql == null ? "none" : rootSql.getSQLState()));
+        System.out.println("STRESS_NOTE read_lock_wait_timeout thrown=" + thrown.getClass().getName()
+                + " server_lock_timeouts_delta=" + (serverLockTimeouts() - timeoutsBefore));
+        assertThat(thrown).isInstanceOf(DuplicateException.class);
+        assertThat(thrown.getCause()).isInstanceOf(org.springframework.dao.PessimisticLockingFailureException.class);
+        assertThat(com.sleekydz86.finance.certfee.LockFailureKind.of(thrown))
+                .isEqualTo(com.sleekydz86.finance.certfee.LockFailureKind.LOCK_WAIT_TIMEOUT);
+        assertThat(conflictMetrics.count("lock_wait_timeout", "read") - countedBefore).isEqualTo(1.0);
+        assertThat(conflictMetrics.count("deadlock", "read")).isZero();
+        assertThat(feesOf(certificate.getCertificateId())).isEmpty();
+        assertThat(auditRepository.findAll().stream().filter(a -> "CERT_FEE_BILL".equals(a.getActionType())
+                && a.getAfterData() != null && a.getAfterData().contains(certificate.getCertificateNumber()))).isEmpty();
+        org.springframework.http.ResponseEntity<?> response = new com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler(
+                new org.springframework.mock.env.MockEnvironment())
+                .handleBaseException((com.sleekydz86.core.common.exception.custom.BaseException) thrown,
+                        new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/test"));
+        assertThat(response.getStatusCode().value()).isEqualTo(409);
+    }
+
+    @Test
+    @DisplayName("JPA 경로에서 서로 반대 순서로 수수료 행을 잠그면 실제 교착이 나고 오류 코드 기준으로 교착으로 분류된다")
+    void jpaOppositeOrderDeadlockIsClassifiedAsDeadlock() throws Exception {
+        // given
+        DiagnosisCertificateEntity first = saveCertificate();
+        DiagnosisCertificateEntity second = saveCertificate();
+        feeService.bill(doctor.getId(), first.getCertificateId());
+        feeService.bill(doctor.getId(), second.getCertificateId());
+        java.util.concurrent.CyclicBarrier barrier = new java.util.concurrent.CyclicBarrier(2);
+        long deadlocksBefore = serverDeadlocks();
+
+        // when
+        List<Object> outcomes = race(List.of(
+                () -> transactionTemplate.execute(status -> {
+                    lockFee(first);
+                    awaitBoth(barrier);
+                    lockFee(second);
+                    return "first-order";
+                }),
+                () -> transactionTemplate.execute(status -> {
+                    lockFee(second);
+                    awaitBoth(barrier);
+                    lockFee(first);
+                    return "second-order";
+                })));
+
+        // then
+        List<Object> failures = outcomes.stream().filter(o -> !(o instanceof String)).toList();
+        assertThat(failures).as(describe(outcomes)).hasSize(1);
+        assertThat(failures.get(0)).isInstanceOf(org.springframework.dao.PessimisticLockingFailureException.class);
+        java.sql.SQLException deadlockSql = null;
+        for (Throwable cause = (Throwable) failures.get(0); cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql) {
+                deadlockSql = sql;
+            }
+        }
+        System.out.println("STRESS_NOTE deadlock_sql errorCode=" + (deadlockSql == null ? "none" : deadlockSql.getErrorCode())
+                + " sqlState=" + (deadlockSql == null ? "none" : deadlockSql.getSQLState()));
+        assertThat(com.sleekydz86.finance.certfee.LockFailureKind.of((Throwable) failures.get(0)))
+                .isEqualTo(com.sleekydz86.finance.certfee.LockFailureKind.DEADLOCK);
+        assertThat(serverDeadlocks() - deadlocksBefore).isEqualTo(1);
+    }
+
+    private static void awaitBoth(java.util.concurrent.CyclicBarrier barrier) {
+        try {
+            barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void awaitRelease(java.util.concurrent.CountDownLatch release) {
+        try {
+            release.await(20, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

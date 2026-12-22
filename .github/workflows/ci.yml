@@ -20,6 +20,9 @@ jobs:
       - run: chmod +x gradlew
       - name: Regular regression tests
         run: ./gradlew test --no-daemon
+      - name: Test counts (skipped is not passed)
+        if: ${{ !cancelled() }}
+        run: python3 -I ci/test-counts.py .
       - name: Performance tests
         if: ${{ !cancelled() }}
         run: ./gradlew performanceTest --no-daemon

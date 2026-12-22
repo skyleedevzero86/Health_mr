@@ -14,6 +14,7 @@ import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.permission.FinancePermissionPolicy;
 import com.sleekydz86.finance.type.PaymentMethod;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CertificateFeeService {
@@ -41,6 +43,7 @@ public class CertificateFeeService {
     private final AuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
     private final BusinessClock clock;
+    private final CertificateFeeConflictMetrics conflictMetrics;
 
     @Transactional
     public CertificateFeeEntity bill(Long userId, Long certificateId) {
@@ -48,13 +51,19 @@ public class CertificateFeeService {
         if (certificateId == null) {
             throw new ValidationException("진단서 번호가 필요합니다.");
         }
-        DiagnosisCertificateEntity certificate = certificateRepository.findByIdAndInttCdForUpdate(certificateId, inttCd)
-                .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다."));
+        DiagnosisCertificateEntity certificate;
+        try {
+            certificate = certificateRepository.findByIdAndInttCdForUpdate(certificateId, inttCd)
+                    .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다."));
+        } catch (PessimisticLockingFailureException e) {
+            throw lockConflict(e, CertificateFeeConflictMetrics.STAGE_READ);
+        }
         requireValidCertificate(certificate);
         FeeAmountProvider.FeeAmount amount = amountProvider.amountFor(inttCd, DOC_DIAGNOSIS)
                 .orElseThrow(() -> new BusinessException("제증명 수수료 금액이 설정되지 않아 청구할 수 없습니다."));
         CertificateFeeEntity latest = feeRepository.findByCertificate(inttCd, DOC_DIAGNOSIS, certificateId).orElse(null);
         if (latest != null && latest.getStatus() != CertificateFeeStatus.CANCELLED) {
+            conflictMetrics.record(CertificateFeeConflictMetrics.KIND_DUPLICATE_ACTIVE, CertificateFeeConflictMetrics.STAGE_WRITE);
             throw new DuplicateException("이미 유효한 수수료 청구가 있는 진단서입니다.");
         }
         CertificateFeeEntity fee = CertificateFeeEntity.bill(inttCd, DOC_DIAGNOSIS, certificateId,
@@ -63,13 +72,21 @@ public class CertificateFeeService {
         try {
             fee = feeRepository.saveAndFlush(fee);
         } catch (DataIntegrityViolationException e) {
+            conflictMetrics.record(CertificateFeeConflictMetrics.KIND_DUPLICATE_KEY, CertificateFeeConflictMetrics.STAGE_WRITE);
             throw new DuplicateException("이미 수수료가 청구된 진단서입니다.");
         } catch (PessimisticLockingFailureException e) {
-            throw new DuplicateException("다른 요청과 동시에 처리되어 청구하지 못했습니다. 새로 고친 뒤 다시 시도해 주세요.", e);
+            throw lockConflict(e, CertificateFeeConflictMetrics.STAGE_WRITE);
         }
         audit(userId, "CERT_FEE_BILL", fee.getFeeId(), "certificateNo=" + fee.getCertificateNumber()
                 + " amount=" + fee.getBilledAmount());
         return fee;
+    }
+
+    private DuplicateException lockConflict(PessimisticLockingFailureException e, String stage) {
+        LockFailureKind kind = LockFailureKind.of(e);
+        conflictMetrics.record(kind.metricValue(), stage);
+        log.warn("제증명 수수료 청구 잠금 충돌 kind={} stage={}", kind.metricValue(), stage);
+        return new DuplicateException("다른 요청과 동시에 처리되어 청구하지 못했습니다. 새로 고친 뒤 다시 시도해 주세요.", e);
     }
 
     @Transactional(readOnly = true)

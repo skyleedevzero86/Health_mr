@@ -8,6 +8,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
@@ -19,7 +20,11 @@ import java.time.LocalDateTime;
 @Entity(name = "CertificateFee")
 @Table(name = "certificate_fee", uniqueConstraints = {
         @UniqueConstraint(name = "uk_certificate_fee_active", columnNames = {"active_key"}),
-        @UniqueConstraint(name = "uk_certificate_fee_approval", columnNames = {"approval_key"})})
+        @UniqueConstraint(name = "uk_certificate_fee_approval", columnNames = {"approval_key"})},
+        indexes = {
+                @Index(name = "idx_certificate_fee_certificate", columnList = "intt_cd, doc_type, certificate_id"),
+                @Index(name = "idx_certificate_fee_patient", columnList = "intt_cd, patient_no"),
+                @Index(name = "idx_certificate_fee_refund", columnList = "intt_cd, status, refund_required")})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CertificateFeeEntity {
