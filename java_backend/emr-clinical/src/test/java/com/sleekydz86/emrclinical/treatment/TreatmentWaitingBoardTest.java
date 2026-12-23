@@ -54,10 +54,10 @@ class TreatmentWaitingBoardTest {
 
     private TreatmentEntity treatment(long id, TreatmentStatus status, long doctorId, String patientName) {
         UserEntity doctor = mock(UserEntity.class);
-        when(doctor.getId()).thenReturn(doctorId);
-        when(doctor.getName()).thenReturn("의사" + doctorId);
+        org.mockito.Mockito.lenient().when(doctor.getId()).thenReturn(doctorId);
+        org.mockito.Mockito.lenient().when(doctor.getName()).thenReturn("의사" + doctorId);
         PatientEntity patient = mock(PatientEntity.class);
-        when(patient.getPatientName()).thenReturn(patientName);
+        org.mockito.Mockito.lenient().when(patient.getPatientName()).thenReturn(patientName);
         TreatmentEntity t = TreatmentEntity.builder()
                 .treatmentId(id).treatmentType(TreatmentType.OUTPATIENT).treatmentStatus(status)
                 .treatmentDoc(doctor).patientEntity(patient).treatmentDept("내과")
@@ -69,8 +69,7 @@ class TreatmentWaitingBoardTest {
     @DisplayName("현재 기관만 조회하고 환자 이름은 가려서 보여준다")
     void waitingBoardShowsCurrentInstitutionWithMaskedPatientName() {
         // given
-        when(treatmentRepository.findWaitingByInstitution(eq("H001"), any(), any(), any()))
-                .thenReturn(List.of(treatment(1, TreatmentStatus.PENDING, 7, "홍길동")));
+        org.mockito.Mockito.doReturn(List.of(treatment(1, TreatmentStatus.PENDING, 7, "홍길동"))).when(treatmentRepository).findWaitingByInstitution(eq("H001"), any(), any(), any());
 
         // when
         List<TreatmentWaitingResponse> board = treatmentService.getWaitingBoard();
@@ -85,11 +84,11 @@ class TreatmentWaitingBoardTest {
     @DisplayName("대기 순번은 의사별로 접수 순서대로 매기고 진료 중은 순번이 없다")
     void waitingOrderIsAssignedPerDoctorAndInProgressHasNoOrder() {
         // given
-        when(treatmentRepository.findWaitingByInstitution(eq("H001"), any(), any(), any())).thenReturn(List.of(
+        org.mockito.Mockito.doReturn(List.of(
                 treatment(1, TreatmentStatus.IN_PROGRESS, 7, "김가나"),
                 treatment(2, TreatmentStatus.PENDING, 7, "이다라"),
                 treatment(3, TreatmentStatus.PENDING, 8, "박마바"),
-                treatment(4, TreatmentStatus.PENDING, 7, "최사아")));
+                treatment(4, TreatmentStatus.PENDING, 7, "최사아"))).when(treatmentRepository).findWaitingByInstitution(eq("H001"), any(), any(), any());
 
         // when
         List<TreatmentWaitingResponse> board = treatmentService.getWaitingBoard();

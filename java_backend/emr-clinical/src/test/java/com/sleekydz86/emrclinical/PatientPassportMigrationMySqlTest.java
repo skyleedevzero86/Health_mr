@@ -1,11 +1,10 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,7 +17,7 @@ import java.sql.Statement;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class PatientPassportMigrationMySqlTest {
 
     private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
@@ -26,8 +25,7 @@ class PatientPassportMigrationMySqlTest {
     private static final String V26 = "V26__Add_patient_passport_enc_version_column.sql";
     private static final String V27 = "V27__Create_encryption_key_check_table.sql";
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("passport_migration")
             .withUsername("test")
             .withPassword("test");

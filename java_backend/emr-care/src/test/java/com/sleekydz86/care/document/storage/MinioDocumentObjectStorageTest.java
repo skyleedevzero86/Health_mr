@@ -1,5 +1,6 @@
 package com.sleekydz86.care.document.storage;
 
+import com.sleekydz86.core.testsupport.EnabledWhenContainersAllowed;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
@@ -19,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@EnabledWhenContainersAllowed
 @Testcontainers(disabledWithoutDocker = true)
 class MinioDocumentObjectStorageTest {
 

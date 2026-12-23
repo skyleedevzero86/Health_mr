@@ -13,7 +13,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 
 @Service
@@ -26,29 +28,46 @@ public class PaymentCalculationService {
     private final QualificationService qualificationService;
     private final ContractRelayRepository contractRelayRepository;
 
+    public record Rates(double selfPayRate, long discountRate) {
+    }
+
     public PaymentCalculationResult calculatePaymentAmount(TreatmentEntity treatment, PatientEntity patient) {
-
-        Long totalMedicalFee = calculateTotalMedicalFee(treatment.getTreatmentId());
-
         AllQualificationsResponse qualifications = qualificationService.getAllQualifications(patient.getPatientNoValue())
                 .block();
+        Rates rates = new Rates(calculateSelfPayRate(qualifications),
+                findContractDiscountRate(patient.getPatientNoValue()));
+        return calculate(currentTotal(treatment.getTreatmentId()), rates);
+    }
 
-        double selfPayRate = calculateSelfPayRate(qualifications);
+    public Rates verifiedRates(PatientEntity patient) {
+        AllQualificationsResponse qualifications = qualificationService
+                .getVerifiedQualifications(patient.getPatientNoValue())
+                .block(Duration.ofSeconds(10));
+        return new Rates(calculateSelfPayRate(qualifications),
+                findContractDiscountRate(patient.getPatientNoValue()));
+    }
 
-        Long selfPay = Math.round(totalMedicalFee * selfPayRate);
-
-        Long insuranceMoney = totalMedicalFee - selfPay;
-
-        Long discountAmount = calculateContractDiscount(patient.getPatientNoValue(), selfPay);
-
-        Long finalSelfPay = selfPay - discountAmount;
-        if (finalSelfPay < 0) {
-            finalSelfPay = 0L;
+    public Optional<Rates> tryVerifiedRates(PatientEntity patient) {
+        try {
+            return Optional.of(verifiedRates(patient));
+        } catch (RuntimeException exception) {
+            log.warn("자격 정보를 확인하지 못했습니다", exception);
+            return Optional.empty();
         }
+    }
+
+    public Long currentTotal(Long treatmentId) {
+        return calculateTotalMedicalFee(treatmentId);
+    }
+
+    public PaymentCalculationResult calculate(Long totalMedicalFee, Rates rates) {
+        long selfPay = Math.round(totalMedicalFee * rates.selfPayRate());
+        long insuranceMoney = totalMedicalFee - selfPay;
+        long discountAmount = Math.min(Math.round(selfPay * rates.discountRate() / 100.0), selfPay);
 
         return PaymentCalculationResult.builder()
                 .totalAmount(totalMedicalFee)
-                .selfPay(finalSelfPay)
+                .selfPay(selfPay - discountAmount)
                 .insuranceMoney(insuranceMoney)
                 .discountAmount(discountAmount)
                 .build();
@@ -94,7 +113,7 @@ public class PaymentCalculationService {
         return 1.0;
     }
 
-    private Long calculateContractDiscount(Long patientNo, Long selfPay) {
+    private long findContractDiscountRate(Long patientNo) {
         List<ContractRelayEntity> activeContracts = contractRelayRepository
                 .findActiveContractRelaysByPatientNo(patientNo);
 
@@ -104,12 +123,7 @@ public class PaymentCalculationService {
 
         ContractEntity contract = activeContracts.get(0).getContractEntity();
         Long discountRate = contract.getContractDiscount();
-
-        if (discountRate == null || discountRate == 0) {
-            return 0L;
-        }
-
-        return Math.round(selfPay * discountRate / 100.0);
+        return discountRate != null ? discountRate : 0L;
     }
 }
 

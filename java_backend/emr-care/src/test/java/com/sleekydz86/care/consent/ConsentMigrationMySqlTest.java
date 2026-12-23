@@ -1,5 +1,7 @@
 package com.sleekydz86.care.consent;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.care.consent.repository.ConsentInstanceRepository;
 import com.sleekydz86.care.consent.repository.ConsentSignatureRepository;
 import com.sleekydz86.care.consent.repository.ConsentTemplateRepository;
@@ -13,9 +15,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,13 +23,12 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = ConsentMigrationMySqlTest.Config.class)
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class ConsentMigrationMySqlTest {
 
     private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("consent_migration")
             .withUsername("test")
             .withPassword("test");

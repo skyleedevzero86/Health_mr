@@ -67,6 +67,7 @@ public class DiagnosisCertificateService {
                 .purpose(request.getPurpose())
                 .issuedAt(LocalDateTime.now())
                 .build();
+        certificate.setInttCd(institution);
 
         return certificateRepository.save(certificate);
     }

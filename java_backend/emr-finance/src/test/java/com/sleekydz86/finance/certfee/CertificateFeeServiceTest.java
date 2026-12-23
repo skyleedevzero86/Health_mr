@@ -73,7 +73,7 @@ class CertificateFeeServiceTest {
         meterRegistry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
         conflictMetrics = new CertificateFeeConflictMetrics(new org.springframework.beans.factory.support.StaticListableBeanFactory(
                 java.util.Map.of("meterRegistry", meterRegistry)).getBeanProvider(io.micrometer.core.instrument.MeterRegistry.class));
-        service = new CertificateFeeService(feeRepository, paymentRepository, certificateRepository, amountProvider, permissionPolicy,
+        service = new CertificateFeeService(feeRepository, paymentRepository, new com.sleekydz86.emrclinical.diagnosis.service.DiagnosisCertificateQuery(certificateRepository), amountProvider, permissionPolicy,
                 auditService, eventPublisher, clock, conflictMetrics);
 
         certificate = mock(DiagnosisCertificateEntity.class);

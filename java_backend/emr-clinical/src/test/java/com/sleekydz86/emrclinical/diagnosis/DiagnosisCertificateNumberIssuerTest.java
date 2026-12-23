@@ -145,6 +145,28 @@ class DiagnosisCertificateNumberIssuerTest {
     }
 
     @Test
+    @DisplayName("하루 한도는 4자리 순번의 최댓값 9999 이고 9999번째 번호는 4자리이며 다음은 거부되고 값은 그대로다")
+    void dailyLimitIsNineNineNineNineAndLastNumberHasFourDigits() {
+        // given
+        assertEquals(9999, DiagnosisCertificateCounterEntity.MAX_VALUE);
+        DiagnosisCertificateCounterEntity counter = DiagnosisCertificateCounterEntity.start("T001|20261221");
+        for (int i = 0; i < DiagnosisCertificateCounterEntity.MAX_VALUE - 1; i++) {
+            counter.issueNext();
+        }
+        rows.put("T001|20261221", counter);
+
+        // when
+        String last = issuer.issue("T001", day);
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> issuer.issue("T001", day));
+
+        // then
+        assertEquals("DC-20261221-9999", last);
+        assertEquals(16, last.length());
+        assertNotNull(thrown);
+        assertEquals(9999, rows.get("T001|20261221").getCurrentValue());
+    }
+
+    @Test
     @DisplayName("여러 번 발급해도 번호는 모두 다르다")
     void issuedNumbersAreAllDistinct() {
         // given

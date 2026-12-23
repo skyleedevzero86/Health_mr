@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.user.service;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -9,6 +10,8 @@ import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.domain.common.valueobject.Email;
 import com.sleekydz86.domain.common.valueobject.Password;
 import com.sleekydz86.domain.common.valueobject.PhoneNumber;
+import com.sleekydz86.core.audit.service.AuditService;
+import java.util.Map;
 import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.department.repository.DepartmentRepository;
 import com.sleekydz86.domain.institution.entity.InstitutionEntity;
@@ -52,6 +55,7 @@ public class UserService implements BaseService<UserEntity, Long> {
     private final RefreshTokenService refreshTokenService;
     private final TokenBlacklistService tokenBlacklistService;
     private final EmploymentHistoryRepository employmentHistoryRepository;
+    private final AuditService auditService;
 
     public UserEntity getUserById(Long userId) {
         return validateExists(userRepository, userId, "사용자를 찾을 수 없습니다. ID: " + userId);
@@ -61,6 +65,10 @@ public class UserService implements BaseService<UserEntity, Long> {
         if (TenantContext.isAdmin()) {
             return getUserById(userId);
         }
+        return getMemberOfCurrentInstitution(userId);
+    }
+
+    public UserEntity getMemberOfCurrentInstitution(Long userId) {
         String institution = TenantContext.requireTenantId();
         UserEntity user = getUserById(userId);
         if (userInstitutionRepository.findByUserIdAndInstitutionCode(userId, institution).isEmpty()) {
@@ -194,6 +202,23 @@ public class UserService implements BaseService<UserEntity, Long> {
 
 
         return userRepository.save(user);
+    }
+
+    @Transactional
+    public UserEntity changeDepartment(Long actorId, Long userId, Long departmentId) {
+        UserEntity user = getUserById(userId);
+        DepartmentEntity department = departmentRepository.findById(departmentId)
+                .orElseThrow(() -> new NotFoundException("부서를 찾을 수 없습니다."));
+        Map<String, Object> before = departmentSnapshot(user.getDepartment());
+        user.changeDepartment(department);
+        UserEntity saved = userRepository.save(user);
+        auditService.logAuditRequired(actorId, "UPDATE", "UserDepartment", String.valueOf(userId),
+                before, departmentSnapshot(department), null, null);
+        return saved;
+    }
+
+    private Map<String, Object> departmentSnapshot(DepartmentEntity department) {
+        return department == null ? Map.of() : Map.of("departmentId", department.getId());
     }
 
     @Transactional
@@ -340,10 +365,13 @@ public class UserService implements BaseService<UserEntity, Long> {
         if (!user.isWaitingApproval()) {
             throw new IllegalStateException("승인 대기 상태의 사용자만 승인할 수 있습니다.");
         }
+        boolean hasInstitution = request.getInstitutionCodes() != null && !request.getInstitutionCodes().isEmpty();
+        if (request.getRole() == RoleType.ADMIN && !hasInstitution) {
+            throw new BusinessException("관리자를 승인할 때는 소속 기관을 지정해야 합니다.");
+        }
         user.approve(request.getRole(), eventPublisher);
 
-        if (request.getInstitutionCodes() != null && !request.getInstitutionCodes().isEmpty()
-                && !request.getRole().equals(RoleType.ADMIN)) {
+        if (hasInstitution) {
 
             if (request.getInstitutionCodes().size() > 3) {
                 throw new IllegalArgumentException("병원은 최대 3개까지 지정할 수 있습니다.");

@@ -38,6 +38,9 @@ public class PaymentResponse {
 
     private String cardCompany;
     private boolean alreadyProcessed;
+    private boolean amountCheckRequired;
+    private long refundDueAmount;
+    private long refundableAmount;
 
     public static PaymentResponse from(PaymentEntity entity) {
         return from(entity, false);
@@ -63,6 +66,9 @@ public class PaymentResponse {
         response.setApprovalDate(entity.getApprovalDate());
         response.setCardCompany(entity.getCardCompany());
         response.setAlreadyProcessed(alreadyProcessed);
+        response.setAmountCheckRequired(entity.isAmountCheckRequired());
+        response.setRefundDueAmount(entity.getRefundDueAmount());
+        response.setRefundableAmount(entity.getRefundableAmount());
         return response;
     }
 }

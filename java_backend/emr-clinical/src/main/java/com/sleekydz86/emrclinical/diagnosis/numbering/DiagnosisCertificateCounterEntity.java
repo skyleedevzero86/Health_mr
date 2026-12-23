@@ -16,7 +16,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class DiagnosisCertificateCounterEntity {
 
-    public static final int MAX_VALUE = 99_999;
+    public static final int MAX_VALUE = 9_999;
 
     @Id
     @Column(name = "counter_key", length = 40)

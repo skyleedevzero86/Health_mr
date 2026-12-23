@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.core.security.encryption.EncryptionService;
 import com.sleekydz86.core.security.keycheck.KeyIntegrityException;
 import com.sleekydz86.core.security.keycheck.KeyIntegrityGuard;
@@ -20,9 +22,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -37,32 +36,25 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 @org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class KeyIntegrityStartupMySqlTest {
 
     private static final String DATABASE = "key_startup";
     private static final String OTHER_HMAC_KEY = "synthetic-other-hmac-key-for-startup-test";
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName(DATABASE)
             .withUsername("test")
             .withPassword("test");
 
     @BeforeEach
     void resetDatabase() throws SQLException {
-        rootExecute("DROP DATABASE IF EXISTS " + DATABASE);
-        rootExecute("CREATE DATABASE " + DATABASE);
-        rootExecute("GRANT ALL PRIVILEGES ON " + DATABASE + ".* TO 'test'@'%'");
-    }
-
-    private String serverUrl() {
-        return "jdbc:mysql://" + MYSQL.getHost() + ":" + MYSQL.getMappedPort(MySQLContainer.MYSQL_PORT) + "/";
+        MYSQL.recreateDatabase();
     }
 
     private void rootExecute(String sql) throws SQLException {
-        try (Connection connection = DriverManager.getConnection(serverUrl(), "root", MYSQL.getPassword());
+        try (Connection connection = MYSQL.adminConnection();
              Statement statement = connection.createStatement()) {
             statement.execute(sql);
         }
@@ -70,10 +62,10 @@ class KeyIntegrityStartupMySqlTest {
 
     private List<Map<String, String>> keyCheckRows() throws SQLException {
         List<Map<String, String>> rows = new ArrayList<>();
-        try (Connection connection = DriverManager.getConnection(serverUrl(), "root", MYSQL.getPassword());
+        try (Connection connection = MYSQL.adminConnection();
              Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery(
-                     "SELECT check_name, encrypted_label, label_hmac FROM " + DATABASE + ".encryption_key_check")) {
+                     "SELECT check_name, encrypted_label, label_hmac FROM encryption_key_check")) {
             while (result.next()) {
                 rows.add(Map.of("name", result.getString(1), "label", result.getString(2), "hmac", result.getString(3)));
             }
@@ -134,10 +126,10 @@ class KeyIntegrityStartupMySqlTest {
     }
 
     private Map<String, Object> passportRow() throws SQLException {
-        try (Connection connection = DriverManager.getConnection(serverUrl(), "root", MYSQL.getPassword());
+        try (Connection connection = MYSQL.adminConnection();
              Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery(
-                     "SELECT patient_passport, passport_enc_version FROM " + DATABASE + ".patient")) {
+                     "SELECT patient_passport, passport_enc_version FROM patient")) {
             result.next();
             java.util.HashMap<String, Object> row = new java.util.HashMap<>();
             row.put("passport", result.getString(1));
@@ -209,7 +201,7 @@ class KeyIntegrityStartupMySqlTest {
     void missingRowWithExistingDataFailsStartup() throws SQLException {
         // given
         seedPatientAndUser();
-        rootExecute("DELETE FROM " + DATABASE + ".encryption_key_check");
+        rootExecute("DELETE FROM encryption_key_check");
 
         // when
         Throwable thrown = catchThrowable(() -> start().close());
@@ -224,7 +216,7 @@ class KeyIntegrityStartupMySqlTest {
     void corruptedRowFailsStartupAndIsNotOverwritten() throws SQLException {
         // given
         seedPatientAndUser();
-        rootExecute("UPDATE " + DATABASE + ".encryption_key_check SET encrypted_label = 'corrupted', label_hmac = REPEAT('0', 64)");
+        rootExecute("UPDATE encryption_key_check SET encrypted_label = 'corrupted', label_hmac = REPEAT('0', 64)");
         List<Map<String, String>> before = keyCheckRows();
 
         // when
@@ -242,7 +234,7 @@ class KeyIntegrityStartupMySqlTest {
         try (ConfigurableApplicationContext context = start()) {
             saveUser(context, 2);
         }
-        rootExecute("DELETE FROM " + DATABASE + ".encryption_key_check");
+        rootExecute("DELETE FROM encryption_key_check");
 
         // when
         Throwable thrown = catchThrowable(() -> start("--encryption.secret-key=" + EncryptionService.generateSecretKey()).close());
@@ -257,7 +249,7 @@ class KeyIntegrityStartupMySqlTest {
     void explicitInitializationWithCorrectKeysStarts() throws SQLException {
         // given
         seedPatientAndUser();
-        rootExecute("DELETE FROM " + DATABASE + ".encryption_key_check");
+        rootExecute("DELETE FROM encryption_key_check");
 
         // when
         KeyIntegrityState state;
@@ -275,8 +267,8 @@ class KeyIntegrityStartupMySqlTest {
     void legacyPlaintextPassportDatabaseInitializesAndMigrates() throws SQLException {
         // given
         seedForeignPatient("M7654321");
-        rootExecute("UPDATE " + DATABASE + ".patient SET patient_passport = 'M7654321', passport_enc_version = NULL");
-        rootExecute("DELETE FROM " + DATABASE + ".encryption_key_check");
+        rootExecute("UPDATE patient SET patient_passport = 'M7654321', passport_enc_version = NULL");
+        rootExecute("DELETE FROM encryption_key_check");
 
         // when
         KeyIntegrityState state;
@@ -303,8 +295,8 @@ class KeyIntegrityStartupMySqlTest {
     void damagedVersionedPassportRefusesExplicitInitialization() throws SQLException {
         // given
         seedForeignPatient("M7654322");
-        rootExecute("UPDATE " + DATABASE + ".patient SET patient_passport = 'corrupted-ciphertext'");
-        rootExecute("DELETE FROM " + DATABASE + ".encryption_key_check");
+        rootExecute("UPDATE patient SET patient_passport = 'corrupted-ciphertext'");
+        rootExecute("DELETE FROM encryption_key_check");
 
         // when
         Throwable thrown = catchThrowable(() -> start("--encryption.key-check.initialize-existing=true").close());

@@ -48,18 +48,18 @@ class OrgChartServiceTest {
 
     private DepartmentEntity department(long id, String name) {
         DepartmentEntity department = mock(DepartmentEntity.class);
-        when(department.getId()).thenReturn(id);
-        when(department.getCode()).thenReturn("D" + id);
-        when(department.getName()).thenReturn(name);
+        org.mockito.Mockito.lenient().when(department.getId()).thenReturn(id);
+        org.mockito.Mockito.lenient().when(department.getCode()).thenReturn("D" + id);
+        org.mockito.Mockito.lenient().when(department.getName()).thenReturn(name);
         return department;
     }
 
     private UserEntity user(long id, String name, RoleType role, DepartmentEntity department) {
         UserEntity user = mock(UserEntity.class);
-        when(user.getId()).thenReturn(id);
-        when(user.getName()).thenReturn(name);
-        when(user.getRole()).thenReturn(role);
-        when(user.getDepartment()).thenReturn(department);
+        org.mockito.Mockito.lenient().when(user.getId()).thenReturn(id);
+        org.mockito.Mockito.lenient().when(user.getName()).thenReturn(name);
+        org.mockito.Mockito.lenient().when(user.getRole()).thenReturn(role);
+        org.mockito.Mockito.lenient().when(user.getDepartment()).thenReturn(department);
         return user;
     }
 
@@ -70,10 +70,10 @@ class OrgChartServiceTest {
         DepartmentEntity internal = department(1, "내과");
         DepartmentEntity admin = department(2, "원무과");
         when(departmentRepository.findAllByOrderByNameAsc()).thenReturn(List.of(internal, admin));
-        when(userRepository.findActiveWithDepartmentByInstitution("H001")).thenReturn(List.of(
+        org.mockito.Mockito.doReturn(List.of(
                 user(10, "가의사", RoleType.DOCTOR, internal),
                 user(11, "나간호", RoleType.NURSE, internal),
-                user(12, "다원무", RoleType.STAFF, admin)));
+                user(12, "다원무", RoleType.STAFF, admin))).when(userRepository).findActiveWithDepartmentByInstitution("H001");
 
         // when
         OrgChartResponse chart = service.getOrgChart();
@@ -91,7 +91,7 @@ class OrgChartServiceTest {
     @DisplayName("직원이 없는 부서도 빈 목록으로 보인다")
     void showsDepartmentWithoutStaffAsEmpty() {
         // given
-        when(departmentRepository.findAllByOrderByNameAsc()).thenReturn(List.of(department(1, "내과")));
+        org.mockito.Mockito.doReturn(List.of(department(1, "내과"))).when(departmentRepository).findAllByOrderByNameAsc();
         when(userRepository.findActiveWithDepartmentByInstitution("H001")).thenReturn(List.of());
 
         // when

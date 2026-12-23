@@ -9,7 +9,7 @@ import com.sleekydz86.core.common.exception.custom.ValidationException;
 import com.sleekydz86.core.security.encryption.BlindIndexService;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.diagnosis.entity.DiagnosisCertificateEntity;
-import com.sleekydz86.emrclinical.diagnosis.repository.DiagnosisCertificateRepository;
+import com.sleekydz86.emrclinical.diagnosis.service.DiagnosisCertificateQuery;
 import com.sleekydz86.finance.certfee.CertificateFeeEntity;
 import com.sleekydz86.finance.certfee.CertificateFeeRepository;
 import com.sleekydz86.finance.certfee.CertificateFeeService;
@@ -36,7 +36,7 @@ public class ParkingPassService {
 
     private final ParkingPassRepository passRepository;
     private final ParkingIncidentRepository incidentRepository;
-    private final DiagnosisCertificateRepository certificateRepository;
+    private final DiagnosisCertificateQuery certificateQuery;
     private final CertificateFeeRepository feeRepository;
     private final BlindIndexService blindIndexService;
     private final AuditService auditService;
@@ -49,7 +49,7 @@ public class ParkingPassService {
         if (certificateId == null) {
             throw new ValidationException("진단서 번호가 필요합니다.");
         }
-        DiagnosisCertificateEntity certificate = certificateRepository.findByIdAndInttCdForShare(certificateId, inttCd)
+        DiagnosisCertificateEntity certificate = certificateQuery.findByIdAndInttCdForShare(certificateId, inttCd)
                 .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다."));
         if (certificate.getStatus() == DiagnosisCertificateEntity.CertificateStatus.REVOKED) {
             throw new BusinessException("취소된 진단서로는 주차 면제권을 발급할 수 없습니다.");
@@ -94,7 +94,7 @@ public class ParkingPassService {
         }
         Long certificateId = passRepository.findCertificateId(passId, inttCd)
                 .orElseThrow(() -> new NotFoundException("주차 면제권을 찾을 수 없습니다."));
-        DiagnosisCertificateEntity certificate = certificateRepository
+        DiagnosisCertificateEntity certificate = certificateQuery
                 .findByIdAndInttCdForShare(certificateId, inttCd).orElse(null);
         CertificateFeeEntity fee = feeRepository
                 .findByCertificateForShare(inttCd, CertificateFeeService.DOC_DIAGNOSIS, certificateId)
@@ -243,7 +243,7 @@ public class ParkingPassService {
                 }
                 continue;
             }
-            DiagnosisCertificateEntity certificate = certificateRepository
+            DiagnosisCertificateEntity certificate = certificateQuery
                     .findByIdAndInttCd(pass.getCertificateId(), inttCd).orElse(null);
             CertificateFeeEntity fee = feeRepository
                     .findByCertificate(inttCd, CertificateFeeService.DOC_DIAGNOSIS, pass.getCertificateId()).orElse(null);

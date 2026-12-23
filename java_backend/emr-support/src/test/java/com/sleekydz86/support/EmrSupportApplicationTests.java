@@ -18,7 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = EmrSupportApplicationTests.TestApp.class)
 @ActiveProfiles("test")
-class EmrSupportApplicationTests {
+public class EmrSupportApplicationTests {
 
     @Autowired
     private ApplicationContext applicationContext;
@@ -27,7 +27,7 @@ class EmrSupportApplicationTests {
     private Environment environment;
 
     @SpringBootApplication(scanBasePackages = "com.sleekydz86")
-    static class TestApp {
+    public static class TestApp {
         @Bean
         RedisConnectionFactory redisConnectionFactory() {
             return Mockito.mock(RedisConnectionFactory.class);

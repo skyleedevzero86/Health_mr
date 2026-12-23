@@ -56,7 +56,9 @@ class PaymentUpdateAfterCommitTest {
                 mock(EventPublisher.class),
                 mock(PaymentNotificationService.class),
                 redisTemplate,
-                mock(AuditService.class));
+                mock(AuditService.class),
+                mock(com.sleekydz86.finance.payment.repository.PaymentTransactionRepository.class),
+                mock(com.sleekydz86.finance.payment.service.PaymentRecalculationIssueService.class));
         com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T001"));
         com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
         TransactionSynchronizationManager.initSynchronization();
@@ -85,7 +87,7 @@ class PaymentUpdateAfterCommitTest {
         assertThat(response).isNotNull();
         verify(redisTemplate, never()).delete(anyString());
         commit();
-        verify(redisTemplate).delete("payment:1");
+        verify(redisTemplate).delete("payment:T001:1");
     }
 
     @Test
@@ -119,7 +121,7 @@ class PaymentUpdateAfterCommitTest {
         service.updatePayment(1L, new PaymentUpdateRequest(3000L, PaymentMethod.CARD));
 
         // then
-        verify(redisTemplate).delete("payment:1");
+        verify(redisTemplate).delete("payment:T001:1");
     }
 
     private void commit() {

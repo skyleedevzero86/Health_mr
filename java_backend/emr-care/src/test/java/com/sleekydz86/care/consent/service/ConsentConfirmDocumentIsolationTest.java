@@ -170,7 +170,7 @@ class ConsentConfirmDocumentIsolationTest {
     }
 
     @Test
-    @DisplayName("다른 기관 환자의 동의서 확정은 막히고 확정 상태가 되돌려지며 문서도 파일도 남지 않는다")
+    @DisplayName("다른 기관 환자의 동의서 확정은 상태를 바꾸기 전에 막히고 문서도 파일도 남지 않는다")
     void confirmIsBlockedForOtherInstitutionPatient() {
         // given
         TenantContext.setTenantId("T002");
@@ -180,14 +180,15 @@ class ConsentConfirmDocumentIsolationTest {
 
         // then
         assertThat(thrown).isInstanceOf(NotFoundException.class);
-        verify(instanceRepository).revertConfirm(CONSENT_ID);
+        verify(instanceRepository, never()).markConfirmed(anyLong(), anyLong(), any());
+        verify(instanceRepository, never()).reclaimStaleConfirm(anyLong(), anyLong(), any(), any());
         verify(instanceRepository, never()).attachDocument(anyLong(), anyLong(), anyInt(), anyString());
         assertThat(files).isEmpty();
         assertThat(documents).isEmpty();
     }
 
     @Test
-    @DisplayName("시스템 관리자는 현재 기관이 없어 동의서 확정이 막히고 확정 상태가 되돌려진다")
+    @DisplayName("시스템 관리자는 현재 기관이 없어 상태를 바꾸기 전에 동의서 확정이 막힌다")
     void confirmIsBlockedForSystemAdmin() {
         // given
         TenantContext.clear();
@@ -198,13 +199,14 @@ class ConsentConfirmDocumentIsolationTest {
 
         // then
         assertThat(thrown).isInstanceOf(ForbiddenException.class);
-        verify(instanceRepository).revertConfirm(CONSENT_ID);
+        verify(instanceRepository, never()).markConfirmed(anyLong(), anyLong(), any());
+        verify(instanceRepository, never()).reclaimStaleConfirm(anyLong(), anyLong(), any(), any());
         assertThat(files).isEmpty();
         assertThat(documents).isEmpty();
     }
 
     @Test
-    @DisplayName("현재 기관이 없는 사용자는 동의서 확정이 막힌다")
+    @DisplayName("현재 기관이 없는 사용자는 상태를 바꾸기 전에 동의서 확정이 막힌다")
     void confirmIsBlockedWithoutCurrentInstitution() {
         // given
         TenantContext.clear();
@@ -214,7 +216,8 @@ class ConsentConfirmDocumentIsolationTest {
 
         // then
         assertThat(thrown).isInstanceOf(ForbiddenException.class);
-        verify(instanceRepository).revertConfirm(CONSENT_ID);
+        verify(instanceRepository, never()).markConfirmed(anyLong(), anyLong(), any());
+        verify(instanceRepository, never()).reclaimStaleConfirm(anyLong(), anyLong(), any(), any());
         assertThat(files).isEmpty();
     }
 

@@ -1,5 +1,7 @@
 package com.sleekydz86.care.consent;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.care.consent.dto.CheckDef;
 import com.sleekydz86.care.consent.dto.ConsentResponse;
 import com.sleekydz86.care.consent.dto.ExplanationRequest;
@@ -47,9 +49,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -81,7 +80,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(classes = ConsentMySqlIntegrationTest.Config.class)
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class ConsentMySqlIntegrationTest {
 
     private static final long PATIENT_NO = 1001L;
@@ -89,8 +88,7 @@ class ConsentMySqlIntegrationTest {
     private static final long DOCTOR = 2L;
     private static final long NURSE = 3L;
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("consent_test")
             .withUsername("test")
             .withPassword("test");
@@ -157,7 +155,9 @@ class ConsentMySqlIntegrationTest {
         documentSequence.set(0);
         PatientEntity patient = mock(PatientEntity.class);
         when(patient.getPatientName()).thenReturn("홍길동");
+        enterInstitution();
         when(patientRepository.findByPatientNo(PATIENT_NO)).thenReturn(Optional.of(patient));
+        when(patientRepository.findByPatientNoAndInttCd(PATIENT_NO, "T001")).thenReturn(Optional.of(patient));
         UserEntity doctor = mock(UserEntity.class);
         when(doctor.getName()).thenReturn("김의사");
         when(userRepository.findById(anyLong())).thenReturn(Optional.of(doctor));
@@ -181,8 +181,15 @@ class ConsentMySqlIntegrationTest {
                 });
     }
 
+    private static void enterInstitution() {
+        com.sleekydz86.core.tenant.TenantContext.clear();
+        com.sleekydz86.core.tenant.TenantContext.setTenantIds(List.of("T001"));
+        com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
+    }
+
     @AfterEach
     void tearDown() {
+        com.sleekydz86.core.tenant.TenantContext.clear();
         signatureRepository.deleteAll();
         instanceRepository.deleteAll();
         templateRepository.deleteAll();
@@ -320,6 +327,7 @@ class ConsentMySqlIntegrationTest {
         // when
         for (int i = 0; i < threads; i++) {
             results.add(pool.submit(() -> {
+                enterInstitution();
                 start.await();
                 try {
                     consentService.confirm(DOCTOR, signed.consentId());
@@ -360,6 +368,7 @@ class ConsentMySqlIntegrationTest {
         // when
         for (int i = 0; i < threads; i++) {
             results.add(pool.submit(() -> {
+                enterInstitution();
                 start.await();
                 try {
                     consentService.sign(NURSE, issued.consentId(), signRequest("SELF", null, true));
@@ -596,6 +605,7 @@ class ConsentMySqlIntegrationTest {
         // when
         for (int i = 0; i < threads; i++) {
             results.add(pool.submit(() -> {
+                enterInstitution();
                 start.await();
                 try {
                     consentService.cancelCorrection(DOCTOR, correction.consentId(), "동시 취소");
@@ -634,6 +644,7 @@ class ConsentMySqlIntegrationTest {
 
         // when
         Future<Boolean> cancel = pool.submit(() -> {
+            enterInstitution();
             start.await();
             try {
                 consentService.cancelCorrection(DOCTOR, correction.consentId(), "경쟁 취소");
@@ -643,6 +654,7 @@ class ConsentMySqlIntegrationTest {
             }
         });
         Future<Boolean> confirm = pool.submit(() -> {
+            enterInstitution();
             start.await();
             try {
                 consentService.confirm(DOCTOR, correction.consentId());
@@ -706,6 +718,7 @@ class ConsentMySqlIntegrationTest {
         // when
         for (int i = 0; i < threads; i++) {
             results.add(pool.submit(() -> {
+                enterInstitution();
                 start.await();
                 try {
                     consentService.correct(DOCTOR, original.consentId(), "동시 정정");

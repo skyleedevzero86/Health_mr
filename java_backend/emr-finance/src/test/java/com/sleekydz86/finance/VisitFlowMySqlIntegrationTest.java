@@ -1,20 +1,18 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest(classes = EmrFinanceApplicationTests.TestApp.class)
 @ActiveProfiles("test")
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class VisitFlowMySqlIntegrationTest extends VisitFlowScenarios {
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("visit_flow")
             .withUsername("test")
             .withPassword("test");

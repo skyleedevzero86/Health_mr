@@ -39,6 +39,11 @@ public interface ReservationRepository extends BaseRepository<ReservationEntity,
     @Query("SELECT r FROM Reservation r WHERE r.reservationDate BETWEEN :start AND :end AND r.inttCd = :inttCd ORDER BY r.reservationDate ASC")
     List<ReservationEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("inttCd") String inttCd);
 
+    @Query("SELECT COUNT(r) FROM Reservation r WHERE r.reservationDate BETWEEN :start AND :end AND r.inttCd = :inttCd "
+            + "AND r.reservationStatus <> :excluded")
+    long countByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
+                                @Param("inttCd") String inttCd, @Param("excluded") ReservationStatus excluded);
+
     @Query("SELECT r FROM Reservation r WHERE r.reservationStatus = :status AND r.inttCd = :inttCd")
     Page<ReservationEntity> findByStatusAndInttCd(@Param("status") ReservationStatus status, @Param("inttCd") String inttCd, Pageable pageable);
 

@@ -60,4 +60,9 @@ public interface WorkTaskRepository extends JpaRepository<WorkTaskEntity, Long> 
             + "WHERE t.taskId = :taskId AND t.inttCd = :inttCd AND t.version = :version AND t.status <> 'DONE'")
     int changePriority(@Param("taskId") Long taskId, @Param("inttCd") String inttCd, @Param("version") Long version,
                        @Param("priority") String priority, @Param("now") LocalDateTime now);
+
+    @Query("SELECT t FROM WorkTask t WHERE t.inttCd = :inttCd AND ((t.createdAt >= :from AND t.createdAt < :to) "
+            + "OR (t.completedAt >= :from AND t.completedAt < :to))")
+    List<WorkTaskEntity> findActiveBetween(@Param("inttCd") String inttCd, @Param("from") LocalDateTime from,
+                                           @Param("to") LocalDateTime to, Pageable pageable);
 }

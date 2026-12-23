@@ -17,6 +17,7 @@ import com.sleekydz86.domain.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -64,6 +65,7 @@ public class MessageService implements BaseService<MessageEntity, Long> {
         return MessageResponse.from(saved);
     }
 
+    @Transactional
     public MessageResponse getMessage(Long messageId, Long userId) {
         MessageEntity message = messageRepository.findByMessageId(messageId)
                 .orElseThrow(() -> new NotFoundException("메시지를 찾을 수 없습니다."));
@@ -76,10 +78,14 @@ public class MessageService implements BaseService<MessageEntity, Long> {
             throw new NotFoundException("삭제된 메시지입니다.");
         }
 
+        boolean firstRead = false;
         if (message.isReceivedBy(userId) && !message.isRead()) {
-            message.markAsRead();
-            messageRepository.save(message);
+            firstRead = messageRepository.markRead(messageId, LocalDateTime.now()) == 1;
+            message = messageRepository.findByMessageId(messageId)
+                    .orElseThrow(() -> new NotFoundException("메시지를 찾을 수 없습니다."));
+        }
 
+        if (firstRead) {
             MessageReadEntity messageRead = MessageReadEntity.builder()
                     .message(message)
                     .user(userRepository.findById(userId).orElseThrow())

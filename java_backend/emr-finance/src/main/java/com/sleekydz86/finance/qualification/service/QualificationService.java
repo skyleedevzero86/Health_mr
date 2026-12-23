@@ -158,6 +158,24 @@ public class QualificationService {
                 });
     }
 
+    public Mono<AllQualificationsResponse> getVerifiedQualifications(Long patientNo) {
+        return Mono.zip(
+                        getHealthInsuranceInfo(patientNo).onErrorReturn(NotFoundException.class,
+                                new HealthInsuranceResponse(false, null, null, null)),
+                        getMedicalAssistanceInfo(patientNo).onErrorReturn(NotFoundException.class,
+                                new MedicalAssistanceResponse(false, null, null)),
+                        getBasicLivelihoodInfo(patientNo).onErrorReturn(NotFoundException.class,
+                                new BasicLivelihoodResponse(false, null, null)))
+                .map(tuple -> {
+                    AllQualificationsResponse response = new AllQualificationsResponse();
+                    response.setPatientNo(patientNo);
+                    response.setHealthInsurance(tuple.getT1());
+                    response.setMedicalAssistance(tuple.getT2());
+                    response.setBasicLivelihood(tuple.getT3());
+                    return response;
+                });
+    }
+
     private HealthInsuranceResponse mapToHealthInsuranceResponse(Map<String, Object> map) {
         HealthInsuranceResponse response = new HealthInsuranceResponse();
         response.setEligible((Boolean) map.getOrDefault("eligible", false));

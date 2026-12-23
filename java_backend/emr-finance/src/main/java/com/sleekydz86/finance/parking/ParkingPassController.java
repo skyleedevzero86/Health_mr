@@ -1,5 +1,7 @@
 package com.sleekydz86.finance.parking;
 
+import com.sleekydz86.finance.permission.grant.FinancePermission;
+import com.sleekydz86.finance.permission.grant.FinancePermissionService;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.finance.parking.ParkingPassDtos.CancelRequest;
@@ -29,11 +31,13 @@ import java.time.LocalDate;
 @RequiredArgsConstructor
 public class ParkingPassController {
 
+    private final FinancePermissionService financePermissionService;
     private final ParkingPassService service;
 
     @PostMapping
     @AuthRole({"STAFF"})
     public ResponseEntity<PassResponse> issue(@AuthUser Long userId, @RequestBody IssueRequest request) {
+        financePermissionService.require(userId, FinancePermission.PARKING_ISSUE);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(PassResponse.of(service.issue(userId, request.certificateId(), request.vehicleNo())));
     }
@@ -57,6 +61,7 @@ public class ParkingPassController {
     @AuthRole({"STAFF"})
     public ResponseEntity<PassResponse> use(@AuthUser Long userId, @PathVariable("passId") Long passId,
                                             @RequestBody VersionRequest request) {
+        financePermissionService.require(userId, FinancePermission.PARKING_USE);
         return ResponseEntity.ok(PassResponse.of(service.use(userId, passId, request.version())));
     }
 
@@ -64,6 +69,7 @@ public class ParkingPassController {
     @AuthRole({"STAFF"})
     public ResponseEntity<PassResponse> cancel(@AuthUser Long userId, @PathVariable("passId") Long passId,
                                                @RequestBody CancelRequest request) {
+        financePermissionService.require(userId, FinancePermission.PARKING_CANCEL);
         return ResponseEntity.ok(PassResponse.of(service.cancel(userId, passId, request.version(), request.reason())));
     }
 
@@ -71,6 +77,7 @@ public class ParkingPassController {
     @AuthRole({"STAFF"})
     public ResponseEntity<PassResponse> correctVehicle(@AuthUser Long userId, @PathVariable("passId") Long passId,
                                                        @RequestBody CorrectVehicleRequest request) {
+        financePermissionService.require(userId, FinancePermission.PARKING_CORRECT);
         return ResponseEntity.ok(PassResponse.of(service.correctVehicle(userId, passId, request.version(),
                 request.vehicleNo(), request.reason())));
     }

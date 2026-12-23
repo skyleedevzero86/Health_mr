@@ -60,6 +60,14 @@ public class UserController {
         return ResponseEntity.ok(UserResponse.from(user));
     }
 
+    @PutMapping("/{userId}/department")
+    @AuthRole(roles = {"ADMIN"})
+    public ResponseEntity<UserResponse> changeDepartment(@AuthUser Long actorId,
+                                                         @PathVariable Long userId,
+                                                         @Valid @RequestBody UserDepartmentRequest request) {
+        return ResponseEntity.ok(UserResponse.from(userService.changeDepartment(actorId, userId, request.departmentId())));
+    }
+
     @DeleteMapping("/{userId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> deleteUser(@PathVariable Long userId) {

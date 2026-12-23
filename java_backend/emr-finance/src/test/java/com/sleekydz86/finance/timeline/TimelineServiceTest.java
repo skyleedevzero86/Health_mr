@@ -61,8 +61,8 @@ class TimelineServiceTest {
         prescriptionRepository = mock(PrescriptionRepository.class);
         paymentRepository = mock(PaymentRepository.class);
         certificateRepository = mock(DiagnosisCertificateRepository.class);
-        service = new TimelineService(patientService, userService, auditService, checkInRepository, reservationRepository,
-                treatmentRepository, prescriptionRepository, paymentRepository, certificateRepository);
+        service = new TimelineService(patientService, userService, auditService, new com.sleekydz86.emrclinical.history.PatientHistoryQuery(checkInRepository, reservationRepository,
+                treatmentRepository, prescriptionRepository), paymentRepository, new com.sleekydz86.emrclinical.diagnosis.service.DiagnosisCertificateQuery(certificateRepository));
         TenantContext.clear();
         TenantContext.setTenantIds(List.of("T001"));
         TenantContext.setTenantId("T001");
@@ -100,6 +100,25 @@ class TimelineServiceTest {
         verify(paymentRepository, never()).findByPatientNoAndInttCd(anyLong(), anyString(), any());
         verify(treatmentRepository, never()).findByPatientNoAndInttCd(anyLong(), anyString(), any());
         verify(certificateRepository, never()).findByPatient_IdAndInttCd(anyLong(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("의무기록은 진료 처방 증명서만 현재 기관 코드로 조회하고 접수 예약 수납은 부르지 않는다")
+    void medicalRecordsSeesTreatmentPrescriptionCertificateOnly() {
+        // given
+        asRole(RoleType.MEDICAL_RECORDS);
+
+        // when
+        TimelinePage page = service.getTimeline(1L, 100L, null, null, null, 0, 20);
+
+        // then
+        assertEquals(EnumSet.of(TimelineType.TREATMENT, TimelineType.PRESCRIPTION, TimelineType.CERTIFICATE), page.allowedTypes());
+        verify(treatmentRepository).findByPatientNoAndInttCd(anyLong(), org.mockito.ArgumentMatchers.eq("T001"), any());
+        verify(prescriptionRepository).findByPatientNoAndInttCd(anyLong(), org.mockito.ArgumentMatchers.eq("T001"), any());
+        verify(certificateRepository).findByPatient_IdAndInttCd(anyLong(), org.mockito.ArgumentMatchers.eq("T001"), any());
+        verify(checkInRepository, never()).findByPatientNoAndInttCd(anyLong(), anyString());
+        verify(reservationRepository, never()).findByPatientNoAndInttCd(anyLong(), anyString(), any());
+        verify(paymentRepository, never()).findByPatientNoAndInttCd(anyLong(), anyString(), any());
     }
 
     @Test

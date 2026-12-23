@@ -410,14 +410,17 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     }
 
     @Transactional
-    public void dispensePrescription(Long prescriptionId) {
+    public void dispensePrescription(Long actorId, Long prescriptionId) {
         PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
+        String previousStatus = String.valueOf(prescription.getPrescriptionStatus());
         try {
             prescription.dispense();
         } catch (IllegalStateException e) {
             throw new BusinessException(e.getMessage());
         }
         prescriptionRepository.save(prescription);
+        auditService.logAuditRequired(actorId, "UPDATE", "Prescription", String.valueOf(prescriptionId),
+                "조제 전 상태 " + previousStatus, "조제 완료", null, null);
     }
 
     @Transactional

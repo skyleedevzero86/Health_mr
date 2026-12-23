@@ -8,7 +8,7 @@ import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.diagnosis.entity.DiagnosisCertificateEntity;
-import com.sleekydz86.emrclinical.diagnosis.repository.DiagnosisCertificateRepository;
+import com.sleekydz86.emrclinical.diagnosis.service.DiagnosisCertificateQuery;
 import com.sleekydz86.finance.common.BusinessClock;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.permission.FinancePermissionPolicy;
@@ -37,7 +37,7 @@ public class CertificateFeeService {
 
     private final CertificateFeeRepository feeRepository;
     private final PaymentRepository paymentRepository;
-    private final DiagnosisCertificateRepository certificateRepository;
+    private final DiagnosisCertificateQuery certificateQuery;
     private final FeeAmountProvider amountProvider;
     private final FinancePermissionPolicy permissionPolicy;
     private final AuditService auditService;
@@ -53,7 +53,7 @@ public class CertificateFeeService {
         }
         DiagnosisCertificateEntity certificate;
         try {
-            certificate = certificateRepository.findByIdAndInttCdForUpdate(certificateId, inttCd)
+            certificate = certificateQuery.findByIdAndInttCdForUpdate(certificateId, inttCd)
                     .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다."));
         } catch (PessimisticLockingFailureException e) {
             throw lockConflict(e, CertificateFeeConflictMetrics.STAGE_READ);
@@ -113,7 +113,7 @@ public class CertificateFeeService {
         if (!paidAmount.equals(fee.getBilledAmount())) {
             throw new ValidationException("수납 금액이 청구 금액과 다릅니다.");
         }
-        DiagnosisCertificateEntity certificate = certificateRepository
+        DiagnosisCertificateEntity certificate = certificateQuery
                 .findByIdAndInttCd(fee.getCertificateId(), inttCd)
                 .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다."));
         requireValidCertificate(certificate);

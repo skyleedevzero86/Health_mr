@@ -92,6 +92,18 @@ public class PaymentEntity extends BaseEntity {
     @Column(name = "card_company", length = 50)
     private String cardCompany;
 
+    @Column(name = "received_checked", nullable = false)
+    private boolean receivedChecked;
+
+    @Column(name = "self_pay_rate")
+    private Double selfPayRate;
+
+    @Column(name = "contract_discount_rate")
+    private Long contractDiscountRate;
+
+    @Column(name = "completion_notified_at")
+    private LocalDateTime completionNotifiedAt;
+
     @Builder
     private PaymentEntity(
             Long paymentId,
@@ -135,20 +147,28 @@ public class PaymentEntity extends BaseEntity {
         this.cardCompany = cardCompany;
     }
 
-    public void initialize(Money totalAmount, Money selfPay, Money insuranceMoney) {
-        if (totalAmount == null || selfPay == null || insuranceMoney == null) {
+    public void initialize(Money totalAmount, Money selfPay, Money insuranceMoney, Money discountAmount) {
+        if (totalAmount == null || selfPay == null || insuranceMoney == null || discountAmount == null) {
             throw new IllegalArgumentException("금액 정보는 모두 필수입니다.");
         }
-        if (!totalAmount.equals(selfPay.add(insuranceMoney))) {
-            throw new IllegalArgumentException("총 금액은 본인 부담금과 보험 지원금의 합과 일치해야 합니다.");
+        if (!totalAmount.equals(selfPay.add(insuranceMoney).add(discountAmount))) {
+            throw new IllegalArgumentException("총 금액은 본인 부담금과 보험 지원금과 할인액의 합과 일치해야 합니다.");
         }
 
         this.paymentTotalAmount = totalAmount;
         this.paymentSelfPay = selfPay;
         this.paymentInsuranceMoney = insuranceMoney;
-        this.paymentCurrentMoney = Money.zero();
-        this.paymentRemainMoney = totalAmount;
-        this.paymentStatus = PaymentStatus.UNPAID;
+        Money received = this.paymentCurrentMoney != null ? this.paymentCurrentMoney : Money.zero();
+        this.paymentCurrentMoney = received;
+        this.receivedChecked = true;
+        boolean alreadySettled = this.paymentStatus == PaymentStatus.PAID;
+        if ((alreadySettled || !received.isZero()) && received.isGreaterThanOrEqual(selfPay)) {
+            this.paymentRemainMoney = Money.zero();
+            this.paymentStatus = PaymentStatus.PAID;
+            return;
+        }
+        this.paymentRemainMoney = selfPay.subtract(received);
+        this.paymentStatus = received.isZero() ? PaymentStatus.UNPAID : PaymentStatus.PARTIAL;
     }
 
     public void complete(PaymentMethod method, String approvalNumber, String cardCompany) {
@@ -160,8 +180,9 @@ public class PaymentEntity extends BaseEntity {
         this.approvalNumber = approvalNumber;
         this.approvalDate = LocalDateTime.now();
         this.cardCompany = cardCompany;
-        this.paymentCurrentMoney = this.paymentTotalAmount;
+        this.paymentCurrentMoney = this.paymentSelfPay;
         this.paymentRemainMoney = Money.zero();
+        this.receivedChecked = true;
     }
 
     public void updatePaymentMethod(PaymentMethod method) {
@@ -182,6 +203,7 @@ public class PaymentEntity extends BaseEntity {
             throw new IllegalArgumentException("결제 금액이 남은 금액보다 크거나 같습니다.");
         }
 
+        this.receivedChecked = true;
         this.paymentCurrentMoney = this.paymentCurrentMoney.add(amount);
         this.paymentRemainMoney = this.paymentRemainMoney.subtract(amount);
         this.paymentDate = LocalDateTime.now();
@@ -209,19 +231,76 @@ public class PaymentEntity extends BaseEntity {
         if (amount == null || amount.isZero()) {
             throw new IllegalArgumentException("환불 금액은 0보다 커야 합니다.");
         }
-        if (this.paymentCurrentMoney == null || amount.isGreaterThan(this.paymentCurrentMoney)) {
-            throw new IllegalArgumentException("환불 금액이 결제된 금액보다 큽니다.");
+        long refundable = getRefundableAmount();
+        if (refundable <= 0) {
+            throw new IllegalStateException("환불할 수 있는 금액이 없거나 받은 금액 확인이 필요한 수납입니다.");
         }
-        if (this.paymentStatus != PaymentStatus.PAID && this.paymentStatus != PaymentStatus.PARTIAL) {
-            throw new IllegalStateException("결제 완료 또는 부분 결제 상태에서만 환불할 수 있습니다.");
+        if (amount.getValue() > refundable) {
+            throw new IllegalArgumentException("환불 가능한 금액을 넘었습니다.");
         }
-
-        this.paymentStatus = PaymentStatus.REFUNDED;
-        this.refundAmount = amount;
+        boolean excessRefund = getRefundDueAmount() > 0;
+        this.refundAmount = this.refundAmount != null ? this.refundAmount.add(amount) : amount;
         this.refundMethod = method;
         this.refundDate = LocalDateTime.now();
         this.paymentCurrentMoney = this.paymentCurrentMoney.subtract(amount);
-        this.paymentRemainMoney = this.paymentRemainMoney.add(amount);
+        if (!excessRefund) {
+            this.paymentStatus = PaymentStatus.REFUNDED;
+            this.paymentRemainMoney = this.paymentRemainMoney.add(amount);
+        }
+    }
+
+    public long getRefundableAmount() {
+        Long current = getPaymentCurrentMoneyValue();
+        if (current == null || isAmountCheckRequired()) {
+            return 0L;
+        }
+        if (this.paymentStatus == PaymentStatus.REFUNDED) {
+            return this.receivedChecked ? current : 0L;
+        }
+        if (this.paymentStatus != PaymentStatus.PAID && this.paymentStatus != PaymentStatus.PARTIAL) {
+            return 0L;
+        }
+        long excess = getRefundDueAmount();
+        return excess > 0 ? excess : current;
+    }
+
+    public void recordCalculationBasis(double selfPayRate, long contractDiscountRate) {
+        if (hasCalculationBasis()) {
+            throw new IllegalStateException("결제 당시 계산 기준은 바꿀 수 없습니다.");
+        }
+        this.selfPayRate = selfPayRate;
+        this.contractDiscountRate = contractDiscountRate;
+    }
+
+    public boolean hasCalculationBasis() {
+        return this.selfPayRate != null && this.contractDiscountRate != null;
+    }
+
+    public boolean markCompletionNotified() {
+        if (this.completionNotifiedAt != null) {
+            return false;
+        }
+        this.completionNotifiedAt = LocalDateTime.now();
+        return true;
+    }
+
+    public boolean isAmountCheckRequired() {
+        Long total = getPaymentTotalAmountValue();
+        Long selfPay = getPaymentSelfPayValue();
+        Long current = getPaymentCurrentMoneyValue();
+        return !this.receivedChecked
+                && this.paymentStatus != PaymentStatus.REFUNDED
+                && total != null && selfPay != null && current != null
+                && selfPay < total && current.longValue() == total.longValue();
+    }
+
+    public long getRefundDueAmount() {
+        Long selfPay = getPaymentSelfPayValue();
+        Long current = getPaymentCurrentMoneyValue();
+        if (this.paymentStatus != PaymentStatus.PAID || selfPay == null || current == null || isAmountCheckRequired()) {
+            return 0L;
+        }
+        return Math.max(current - selfPay, 0L);
     }
 
     private void validateCanComplete() {

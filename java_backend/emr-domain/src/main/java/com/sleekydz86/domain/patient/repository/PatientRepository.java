@@ -23,6 +23,9 @@ public interface PatientRepository extends JpaRepository<PatientEntity, Long>, P
 
     List<PatientEntity> findByPatientNameAndInttCd(String patientName, String inttCd);
 
+    @Query("SELECT p FROM Patient p WHERE p.telHmac = :telHmac AND p.inttCd = :inttCd")
+    List<PatientEntity> findByTelHmacAndInttCd(@Param("telHmac") String telHmac, @Param("inttCd") String inttCd);
+
     Page<PatientEntity> findByInttCd(String inttCd, Pageable pageable);
 
     @Query("SELECT p FROM Patient p WHERE p.patientLastVisit >= :since AND p.inttCd = :inttCd")

@@ -47,13 +47,6 @@ public class PaymentValidationService {
         }
     }
 
-    public void validateCanRefund(PaymentEntity payment) {
-        if (payment.getPaymentStatus() != PaymentStatus.PAID &&
-                payment.getPaymentStatus() != PaymentStatus.PARTIAL) {
-            throw new BusinessException("결제 완료 또는 부분 결제된 경우에만 환불할 수 있습니다.");
-        }
-    }
-
     public void validateRefundAmount(Long refundAmount, Long paidAmount) {
         if (refundAmount == null || refundAmount <= 0) {
             throw new ValidationException("환불 금액은 0 이상이어야 합니다.");

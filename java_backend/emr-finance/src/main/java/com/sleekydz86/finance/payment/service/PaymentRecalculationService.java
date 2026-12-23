@@ -1,0 +1,110 @@
+package com.sleekydz86.finance.payment.service;
+
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.finance.common.valueobject.Money;
+import com.sleekydz86.finance.payment.dto.PaymentCalculationResult;
+import com.sleekydz86.finance.payment.entity.PaymentEntity;
+import com.sleekydz86.finance.payment.entity.RecalculationIssueReason;
+import com.sleekydz86.finance.payment.repository.PaymentRepository;
+import com.sleekydz86.finance.type.PaymentStatus;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Optional;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class PaymentRecalculationService {
+
+    private final PaymentRepository paymentRepository;
+    private final PaymentCalculationService paymentCalculationService;
+    private final PaymentService paymentService;
+    private final PaymentRecalculationIssueService issueService;
+    private final EntityManager entityManager;
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    public void recalculate(Long treatmentId) {
+        PaymentEntity payment = paymentRepository.findByTreatmentEntity_TreatmentId(treatmentId).orElse(null);
+        if (payment == null || !isOpenToRecalculation(payment)) {
+            return;
+        }
+        if (payment.getInttCd() == null || payment.getInttCd().equals(TenantContext.getTenantId())) {
+            apply(payment, treatmentId);
+            return;
+        }
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of(payment.getInttCd()));
+        TenantContext.setTenantId(payment.getInttCd());
+        try {
+            apply(payment, treatmentId);
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private void apply(PaymentEntity payment, Long treatmentId) {
+        Optional<PaymentCalculationService.Rates> late = Optional.empty();
+        if (!payment.hasCalculationBasis() && canStillDecideBasis(payment)) {
+            late = paymentCalculationService.tryVerifiedRates(payment.getPatientEntity());
+            if (late.isEmpty()) {
+                issueService.record(payment, RecalculationIssueReason.QUALIFICATION_FAILED);
+                return;
+            }
+        }
+
+        entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
+        if (!isOpenToRecalculation(payment)) {
+            return;
+        }
+        if (payment.isAmountCheckRequired()) {
+            issueService.record(payment, RecalculationIssueReason.AMOUNT_CHECK_REQUIRED);
+            return;
+        }
+        if (late.isPresent() && canStillDecideBasis(payment)) {
+            payment.recordCalculationBasis(late.get().selfPayRate(), late.get().discountRate());
+        }
+        if (!payment.hasCalculationBasis()) {
+            issueService.record(payment, RecalculationIssueReason.BASIS_UNKNOWN);
+            return;
+        }
+
+        PaymentCalculationResult result = paymentCalculationService.calculate(
+                paymentCalculationService.currentTotal(treatmentId),
+                new PaymentCalculationService.Rates(payment.getSelfPayRate(), payment.getContractDiscountRate()));
+
+        PaymentStatus previousStatus = payment.getPaymentStatus();
+        payment.initialize(Money.of(result.getTotalAmount()), Money.of(result.getSelfPay()),
+                Money.of(result.getInsuranceMoney()), Money.of(result.getDiscountAmount()));
+        paymentRepository.save(payment);
+
+        boolean completed = false;
+        if (previousStatus == PaymentStatus.PAID) {
+            payment.markCompletionNotified();
+        } else if (payment.getPaymentStatus() == PaymentStatus.PAID && result.getSelfPay() > 0) {
+            completed = payment.markCompletionNotified();
+        }
+        issueService.resolve(payment.getPaymentId());
+        paymentService.afterRecalculation(payment, completed);
+        log.info("결제 금액 재계산 완료: PaymentId={}, TreatmentId={}", payment.getPaymentId(), treatmentId);
+    }
+
+    private boolean canStillDecideBasis(PaymentEntity payment) {
+        return payment.getPaymentStatus() == PaymentStatus.UNPAID
+                && payment.getRefundAmountValue() == null
+                && (payment.getPaymentCurrentMoneyValue() == null || payment.getPaymentCurrentMoneyValue() == 0L)
+                && issueService.isWaitingForQualification(payment.getPaymentId());
+    }
+
+    private static boolean isOpenToRecalculation(PaymentEntity payment) {
+        PaymentStatus status = payment.getPaymentStatus();
+        return status == PaymentStatus.UNPAID || status == PaymentStatus.PARTIAL || status == PaymentStatus.PAID;
+    }
+}

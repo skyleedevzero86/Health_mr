@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.checkin.dto;
 
+import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
 import com.sleekydz86.emrclinical.types.CheckInStatus;
 import lombok.Builder;
@@ -16,6 +17,7 @@ public class CheckInResponse {
     private String patientName;
     private Long userId;
     private String userName;
+    private boolean waitingDoctor;
     private Long departmentId;
     private String departmentName;
     private LocalDateTime checkInDate;
@@ -31,6 +33,7 @@ public class CheckInResponse {
                 .patientName(entity.getPatientEntity().getPatientName())
                 .userId(entity.getUserEntity() != null ? entity.getUserEntity().getId() : null)
                 .userName(entity.getUserEntity() != null ? entity.getUserEntity().getName() : null)
+                .waitingDoctor(entity.getUserEntity() == null || entity.getUserEntity().getRole() != RoleType.DOCTOR)
                 .departmentId(entity.getDepartmentEntity() != null ? entity.getDepartmentEntity().getId() : null)
                 .departmentName(entity.getDepartmentEntity() != null ? entity.getDepartmentEntity().getName() : null)
                 .checkInDate(entity.getCheckInDate())

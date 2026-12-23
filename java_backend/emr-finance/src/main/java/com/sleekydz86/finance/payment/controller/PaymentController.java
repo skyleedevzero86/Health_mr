@@ -17,7 +17,11 @@ import com.sleekydz86.finance.payment.dto.PeriodPaymentStatistics;
 import com.sleekydz86.finance.payment.dto.UnpaidPaymentStatistics;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
+import com.sleekydz86.finance.payment.service.PaymentRegistrationService;
 import com.sleekydz86.finance.payment.service.PaymentService;
+import com.sleekydz86.finance.payment.service.PaymentBasisGate;
+import com.sleekydz86.finance.permission.grant.FinancePermission;
+import com.sleekydz86.finance.permission.grant.FinancePermissionService;
 import com.sleekydz86.finance.payment.service.PaymentStatisticsService;
 import com.sleekydz86.finance.type.PaymentStatus;
 import jakarta.servlet.http.HttpServletResponse;
@@ -33,6 +37,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -54,13 +59,17 @@ public class PaymentController {
     private final PaymentStatisticsService paymentStatisticsService;
     private final ExcelExportService excelExportService;
     private final PaymentRepository paymentRepository;
+    private final PaymentRegistrationService paymentRegistrationService;
+    private final FinancePermissionService financePermissionService;
+    private final PaymentBasisGate paymentBasisGate;
 
     @PostMapping("/register")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> registerPayment(
             @Valid @RequestBody PaymentRegisterRequest request,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String requestKey,
             @AuthUser Long userId) {
-        PaymentResponse response = paymentService.registerPayment(request);
+        PaymentResponse response = paymentRegistrationService.register(userId, requestKey, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "message", "결제 등록이 완료되었습니다.",
                 "data", response));
@@ -173,7 +182,10 @@ public class PaymentController {
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updatePayment(
             @PathVariable Long paymentId,
-            @Valid @RequestBody PaymentUpdateRequest request) {
+            @Valid @RequestBody PaymentUpdateRequest request,
+            @AuthUser Long userId) {
+        financePermissionService.require(userId, FinancePermission.CASH_COLLECT);
+        paymentBasisGate.requireDecidedBasis(paymentId);
         PaymentResponse response = paymentService.updatePayment(paymentId, request);
         return ResponseEntity.ok(Map.of(
                 "message", "결제 정보를 수정했습니다.",
@@ -184,7 +196,10 @@ public class PaymentController {
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> completePayment(
             @PathVariable Long paymentId,
-            @Valid @RequestBody PaymentCompleteRequest request) {
+            @Valid @RequestBody PaymentCompleteRequest request,
+            @AuthUser Long userId) {
+        financePermissionService.require(userId, FinancePermission.PAYMENT_COMPLETE);
+        paymentBasisGate.requireDecidedBasis(paymentId);
         PaymentResponse response = paymentService.completePayment(paymentId, request);
         String message = response.isAlreadyProcessed() ? "이미 처리된 수납입니다." : "결제 완료 처리를 마쳤습니다.";
         return ResponseEntity.ok(Map.of(
@@ -196,7 +211,9 @@ public class PaymentController {
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> cancelPayment(
             @PathVariable Long paymentId,
-            @Valid @RequestBody PaymentCancelRequest request) {
+            @Valid @RequestBody PaymentCancelRequest request,
+            @AuthUser Long userId) {
+        financePermissionService.require(userId, FinancePermission.PAYMENT_CANCEL);
         PaymentResponse response = paymentService.cancelPayment(paymentId, request);
         return ResponseEntity.ok(Map.of(
                 "message", "결제를 취소했습니다.",
@@ -207,8 +224,11 @@ public class PaymentController {
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> refundPayment(
             @PathVariable Long paymentId,
-            @Valid @RequestBody PaymentRefundRequest request) {
-        PaymentResponse response = paymentService.refundPayment(paymentId, request);
+            @Valid @RequestBody PaymentRefundRequest request,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String requestKey,
+            @AuthUser Long userId) {
+        financePermissionService.require(userId, FinancePermission.PAYMENT_REFUND);
+        PaymentResponse response = paymentService.refundPayment(paymentId, request, requestKey);
         return ResponseEntity.ok(Map.of(
                 "message", "환불 처리를 완료했습니다.",
                 "data", response));

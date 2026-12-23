@@ -204,8 +204,8 @@ public class PrescriptionController {
 
     @PostMapping("/{prescriptionId}/dispense")
     @AuthRole({"PHARMACIST", "ADMIN"})
-    public ResponseEntity<Void> dispensePrescription(@PathVariable Long prescriptionId) {
-        prescriptionService.dispensePrescription(prescriptionId);
+    public ResponseEntity<Void> dispensePrescription(@AuthUser Long userId, @PathVariable Long prescriptionId) {
+        prescriptionService.dispensePrescription(userId, prescriptionId);
         return ResponseEntity.ok().build();
     }
 

@@ -6,6 +6,7 @@ import com.sleekydz86.support.examination.dto.ExaminationResponse;
 import com.sleekydz86.support.examination.dto.ExaminationUpdateRequest;
 import com.sleekydz86.support.examination.entity.ExaminationEntity;
 import com.sleekydz86.support.examination.service.ExaminationService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,7 +23,7 @@ public class ExaminationController {
 
     @PostMapping("/register")
     @AuthRole(roles = {"ADMIN", "STAFF"})
-    public ResponseEntity<Map<String, Object>> registerExamination(@RequestBody ExaminationRegisterRequest request) {
+    public ResponseEntity<Map<String, Object>> registerExamination(@Valid @RequestBody ExaminationRegisterRequest request) {
         ExaminationEntity responseData = examinationService.registerExamination(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "message", "등록 성공",
@@ -64,7 +65,7 @@ public class ExaminationController {
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateExamination(
             @PathVariable Long examinationId,
-            @RequestBody ExaminationUpdateRequest request) {
+            @Valid @RequestBody ExaminationUpdateRequest request) {
         ExaminationEntity updatedData = examinationService.updateExamination(examinationId, request);
         return ResponseEntity.ok(Map.of(
                 "message", "수정 성공",

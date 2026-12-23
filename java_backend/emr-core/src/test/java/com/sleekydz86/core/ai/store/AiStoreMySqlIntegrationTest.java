@@ -1,5 +1,7 @@
 package com.sleekydz86.core.ai.store;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.core.ai.AiBlockReason;
 import com.sleekydz86.core.ai.AiBudgetLedger;
 import com.sleekydz86.core.ai.AiCallException;
@@ -31,9 +33,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -58,7 +57,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class AiStoreMySqlIntegrationTest {
 
     private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
@@ -69,8 +68,7 @@ class AiStoreMySqlIntegrationTest {
             "V9__Create_ai_job_run_table.sql",
             "V10__Create_ai_review_item_table.sql");
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("health_mr_ai")
             .withUsername("test")
             .withPassword("test");

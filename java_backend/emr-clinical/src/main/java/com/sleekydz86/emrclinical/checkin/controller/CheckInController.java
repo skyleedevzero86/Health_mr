@@ -7,6 +7,13 @@ import com.sleekydz86.emrclinical.checkin.dto.CheckInCreateRequest;
 import com.sleekydz86.emrclinical.checkin.dto.CheckInResponse;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
 import com.sleekydz86.emrclinical.checkin.service.CheckInService;
+import com.sleekydz86.emrclinical.checkin.service.DoctorAssigner;
+import com.sleekydz86.emrclinical.checkin.service.AssignmentService;
+import com.sleekydz86.emrclinical.checkin.service.VisitSummaryService;
+import com.sleekydz86.emrclinical.checkin.dto.VisitSummaryResponse;
+import com.sleekydz86.emrclinical.checkin.dto.AssignmentResponse;
+import com.sleekydz86.emrclinical.checkin.dto.AssignmentCandidateResponse;
+import com.sleekydz86.emrclinical.checkin.dto.AssignmentReassignRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,6 +34,9 @@ import java.util.List;
 public class CheckInController {
 
     private final CheckInService checkInService;
+    private final DoctorAssigner doctorAssigner;
+    private final AssignmentService assignmentService;
+    private final VisitSummaryService visitSummaryService;
 
     @PostMapping("/register")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
@@ -34,10 +44,50 @@ public class CheckInController {
     public ResponseEntity<CheckInResponse> registerCheckIn(
             @Valid @RequestBody CheckInCreateRequest request,
             @AuthUser Long userId) {
-        Long resolvedUserId = request.getUserId() != null ? request.getUserId() : userId;
+        Long resolvedUserId = doctorAssigner.resolve(request.getUserId(), request.getDepartmentId(), userId);
         CheckInEntity checkIn = checkInService.createCheckIn(
                 request.getPatientNo(), resolvedUserId, request.getDepartmentId());
         return ResponseEntity.status(HttpStatus.CREATED).body(CheckInResponse.from(checkIn));
+    }
+
+    @GetMapping("/assignment")
+    @AuthRole({ "DOCTOR", "NURSE" })
+    public ResponseEntity<List<AssignmentResponse>> getAssignment(@AuthUser Long userId, @RequestParam Long patientNo) {
+        return ResponseEntity.ok(assignmentService.findForPatient(userId, patientNo));
+    }
+
+    @PostMapping("/{checkInId}/reject")
+    @AuthRole({ "DOCTOR" })
+    public ResponseEntity<Void> rejectAssignment(@AuthUser Long userId, @PathVariable Long checkInId) {
+        assignmentService.reject(userId, checkInId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/assignments")
+    @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
+    public ResponseEntity<List<AssignmentResponse>> getTodayAssignments(@AuthUser Long userId) {
+        return ResponseEntity.ok(assignmentService.findToday(userId));
+    }
+
+    @GetMapping("/{checkInId}/candidates")
+    @AuthRole({ "NURSE", "ADMIN" })
+    public ResponseEntity<List<AssignmentCandidateResponse>> getCandidates(
+            @AuthUser Long userId, @PathVariable Long checkInId) {
+        return ResponseEntity.ok(assignmentService.findCandidates(userId, checkInId));
+    }
+
+    @PostMapping("/{checkInId}/reassign")
+    @AuthRole({ "NURSE", "ADMIN" })
+    public ResponseEntity<Void> reassign(@AuthUser Long userId, @PathVariable Long checkInId,
+                                         @Valid @RequestBody AssignmentReassignRequest request) {
+        assignmentService.reassign(userId, checkInId, request.doctorId(), request.reason());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/today/summary")
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE" })
+    public ResponseEntity<VisitSummaryResponse> getTodaySummary() {
+        return ResponseEntity.ok(visitSummaryService.today());
     }
 
     @GetMapping("/{checkInId}")

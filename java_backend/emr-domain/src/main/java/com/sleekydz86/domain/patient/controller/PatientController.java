@@ -32,6 +32,15 @@ public class PatientController {
         return ResponseEntity.status(HttpStatus.CREATED).body(PatientDetailResponse.from(patient));
     }
 
+    @GetMapping("/{patientNo}/duplicates")
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
+    public ResponseEntity<List<PatientDuplicateResponse>> duplicatePatients(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return ResponseEntity.ok(patientService.readDuplicateCandidates(userId, patientNo, reason));
+    }
+
     @PostMapping("/search")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientSearchResponse>> searchPatient(

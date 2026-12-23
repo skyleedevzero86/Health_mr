@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.audit.analytics;
 
+import com.sleekydz86.core.testsupport.EnabledWhenContainersAllowed;
 import com.sleekydz86.emrclinical.audit.analytics.dto.ReadAuditDailyResponse;
 import com.sleekydz86.emrclinical.audit.analytics.dto.ReadAuditUserResponse;
 import com.sleekydz86.emrclinical.audit.analytics.repository.ReadAuditAnalyticsRepository;
@@ -21,6 +22,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@EnabledWhenContainersAllowed
 @Testcontainers(disabledWithoutDocker = true)
 class ReadAuditAnalyticsClickHouseTest {
 

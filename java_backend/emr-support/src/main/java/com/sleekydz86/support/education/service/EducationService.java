@@ -1,5 +1,9 @@
 package com.sleekydz86.support.education.service;
 
+import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.domain.permission.EducationPermissionPolicy;
+import org.springframework.beans.factory.ObjectProvider;
+import java.util.function.Predicate;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -33,6 +37,8 @@ public class EducationService {
 
     private final EducationCourseRepository courseRepository;
     private final EducationRecordRepository recordRepository;
+    private final ObjectProvider<EducationPermissionPolicy> permissionPolicy;
+    private final AuditService auditService;
 
     @Transactional(readOnly = true)
     public List<CourseResponse> listCourses() {
@@ -40,8 +46,9 @@ public class EducationService {
         return courseRepository.findAllByInstitution(institution).stream().map(CourseResponse::from).toList();
     }
 
-    public CourseResponse createCourse(CourseRequest request) {
+    public CourseResponse createCourse(Long actorId, CourseRequest request) {
         TenantContext.requireTenantId();
+        require(policy -> policy.canCreateCourse(actorId), "교육 과정을 등록할 권한이 없습니다.");
         if (request == null || request.title() == null || request.title().isBlank()) {
             throw new ValidationException("교육 과정 이름은 필수입니다.");
         }
@@ -50,6 +57,8 @@ public class EducationService {
         }
         EducationCourseEntity saved = courseRepository.save(EducationCourseEntity.builder()
                 .title(request.title().trim()).mandatory(request.mandatory()).dueDate(request.dueDate()).build());
+        auditService.logAuditRequired(actorId, "CREATE", "EducationCourse", String.valueOf(saved.getCourseId()),
+                null, "교육 과정 등록", null, null);
         return CourseResponse.from(saved);
     }
 
@@ -60,8 +69,9 @@ public class EducationService {
     }
 
     @Transactional(readOnly = true)
-    public List<RecordResponse> listPending() {
+    public List<RecordResponse> listPending(Long actorId) {
         String institution = TenantContext.requireTenantId();
+        require(policy -> policy.canReview(actorId), "교육 이수를 확인할 권한이 없습니다.");
         return recordRepository.findByInstitutionAndStatus(institution, EducationStatus.SUBMITTED).stream()
                 .map(RecordResponse::from).toList();
     }
@@ -93,7 +103,7 @@ public class EducationService {
 
     public void confirm(Long reviewerId, Long recordId) {
         String institution = TenantContext.requireTenantId();
-        requireReviewer();
+        require(policy -> policy.canConfirm(reviewerId), "교육 이수를 확인할 권한이 없습니다.");
         EducationRecordEntity record = recordRepository.findForUpdate(recordId, institution)
                 .orElseThrow(() -> new NotFoundException("이수 기록을 찾을 수 없습니다."));
         requireNotOwnRecord(reviewerId, record);
@@ -101,11 +111,13 @@ public class EducationService {
             return;
         }
         applyTransition(recordId, institution, reviewerId, EducationStatus.CONFIRMED, null);
+        auditService.logAuditRequired(reviewerId, "UPDATE", "EducationRecord", String.valueOf(recordId),
+                "제출", "이수 확인", null, null);
     }
 
     public void reject(Long reviewerId, Long recordId, String reason) {
         String institution = TenantContext.requireTenantId();
-        requireReviewer();
+        require(policy -> policy.canReject(reviewerId), "교육 이수를 반려할 권한이 없습니다.");
         if (reason == null || reason.isBlank()) {
             throw new ValidationException("반려 사유는 필수입니다.");
         }
@@ -116,6 +128,8 @@ public class EducationService {
                 .orElseThrow(() -> new NotFoundException("이수 기록을 찾을 수 없습니다."));
         requireNotOwnRecord(reviewerId, record);
         applyTransition(recordId, institution, reviewerId, EducationStatus.REJECTED, reason.trim());
+        auditService.logAuditRequired(reviewerId, "UPDATE", "EducationRecord", String.valueOf(recordId),
+                "제출", "이수 반려 사유 " + reason.trim(), null, null);
     }
 
     private void applyTransition(Long recordId, String institution, Long reviewerId, EducationStatus to, String reason) {
@@ -132,9 +146,10 @@ public class EducationService {
         }
     }
 
-    private void requireReviewer() {
-        if (!EducationReviewerPolicy.canReview()) {
-            throw new ForbiddenException("교육 이수를 확인할 권한이 없습니다.");
+    private void require(Predicate<EducationPermissionPolicy> allowed, String message) {
+        EducationPermissionPolicy policy = permissionPolicy.getIfAvailable();
+        if (policy == null || !allowed.test(policy)) {
+            throw new ForbiddenException(message);
         }
     }
 }

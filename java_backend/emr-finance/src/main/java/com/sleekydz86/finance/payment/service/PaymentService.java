@@ -9,7 +9,6 @@ import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.lock.annotation.DistributedLock;
-import com.sleekydz86.core.lock.annotation.Idempotent;
 import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -25,6 +24,14 @@ import com.sleekydz86.finance.payment.event.PaymentCreatedEvent;
 import com.sleekydz86.finance.payment.event.PaymentRefundedEvent;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.type.PaymentStatus;
+import com.sleekydz86.finance.type.PaymentMethod;
+import com.sleekydz86.finance.payment.entity.PaymentTransactionEntity;
+import com.sleekydz86.finance.payment.entity.PaymentTransactionType;
+import com.sleekydz86.finance.payment.repository.PaymentTransactionRepository;
+import com.sleekydz86.core.common.exception.custom.ValidationException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -38,6 +45,7 @@ import java.util.concurrent.TimeUnit;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -55,11 +63,14 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     private final PaymentNotificationService paymentNotificationService;
     private final RedisTemplate<String, Object> redisTemplate;
     private final AuditService auditService;
+    private final PaymentTransactionRepository transactionRepository;
+    private final PaymentRecalculationIssueService recalculationIssueService;
 
     private static final String CACHE_PREFIX_PAYMENT = "payment:";
     private static final String CACHE_PREFIX_PAYMENT_PATIENT = "payment:patient:";
     private static final String CACHE_PREFIX_PAYMENT_TREATMENT = "payment:treatment:";
     private static final long CACHE_TTL_HOURS = 1;
+    private static final Pattern REFUND_KEY = Pattern.compile("[A-Za-z0-9._:-]{8,100}");
 
     @Transactional
     @AuditLog(action = AuditLog.ActionType.CREATE)
@@ -67,12 +78,6 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             key = "'payment_register:' + #request.treatmentId",
             waitTime = 3L,
             leaseTime = 10L
-    )
-    @Idempotent(
-            keyType = Idempotent.IdempotencyKeyType.HEADER,
-            headerName = "X-Idempotency-Key",
-            ttl = 3600L,
-            throwExceptionOnDuplicate = false
     )
     public PaymentResponse registerPayment(PaymentRegisterRequest request) {
 
@@ -90,8 +95,11 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         }
         PatientEntity patient = patientService.getPatientByNo(patientNo);
 
-        PaymentCalculationResult calculationResult = paymentCalculationService
-                .calculatePaymentAmount(treatment, patient);
+        Optional<PaymentCalculationService.Rates> basis = paymentCalculationService.tryVerifiedRates(patient);
+        PaymentCalculationResult calculationResult = basis.isPresent()
+                ? paymentCalculationService.calculate(
+                        paymentCalculationService.currentTotal(treatment.getTreatmentId()), basis.get())
+                : paymentCalculationService.calculatePaymentAmount(treatment, patient);
 
         PaymentEntity payment = PaymentEntity.builder()
                 .treatmentEntity(treatment)
@@ -107,11 +115,17 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 .paymentDate(LocalDateTime.now())
                 .build();
 
+        basis.ifPresent(rates -> payment.recordCalculationBasis(rates.selfPayRate(), rates.discountRate()));
+
         PaymentEntity saved;
         try {
             saved = paymentRepository.saveAndFlush(payment);
         } catch (org.springframework.dao.DataIntegrityViolationException exception) {
             throw new DuplicateException("이미 결제 정보가 등록된 진료입니다.", exception);
+        }
+
+        if (basis.isEmpty()) {
+            recalculationIssueService.record(saved, com.sleekydz86.finance.payment.entity.RecalculationIssueReason.QUALIFICATION_FAILED);
         }
 
         eventPublisher.publish(new PaymentCreatedEvent(
@@ -120,6 +134,11 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 patient.getPatientNoValue()));
 
         return PaymentResponse.from(saved);
+    }
+
+    public Optional<PaymentResponse> findRegisteredPayment(Long treatmentId) {
+        return paymentRepository.findByTreatmentIdAndInttCd(treatmentId, TenantContext.requireTenantId())
+                .map(PaymentResponse::from);
     }
 
     public PaymentResponse getPaymentById(Long paymentId) {
@@ -311,16 +330,20 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         paymentValidationService.validatePaymentAmount(request.getPaymentAmount(),
                 payment.getPaymentTotalAmountValue());
 
+        keepEarlierHistory(payment);
         payment.partialPay(Money.of(request.getPaymentAmount()));
+        boolean firstCompletion = payment.getPaymentStatus() == PaymentStatus.PAID && payment.markCompletionNotified();
         if (request.getPaymentMethod() != null) {
             payment.updatePaymentMethod(request.getPaymentMethod());
         }
 
         PaymentEntity saved = paymentRepository.save(payment);
+        recordTransaction(saved, PaymentTransactionType.COLLECT, request.getPaymentAmount(),
+                saved.getPaymentMethod(), null, null);
         PaymentResponse response = PaymentResponse.from(saved);
         runAfterCommit(() -> {
             invalidatePaymentCache(saved);
-            if (saved.getPaymentStatus() == PaymentStatus.PAID) {
+            if (firstCompletion) {
                 eventPublisher.publish(new PaymentCompletedEvent(
                         saved.getPaymentId(),
                         saved.getTreatmentEntity().getTreatmentId(),
@@ -339,12 +362,14 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             waitTime = 3L,
             leaseTime = 10L
     )
-    @Idempotent(
-            key = "'payment_complete:' + #paymentId + ':' + (#request.approvalNumber != null ? #request.approvalNumber : '')",
-            ttl = 86400L,
-            throwExceptionOnDuplicate = false
-    )
     public PaymentResponse completePayment(Long paymentId, PaymentCompleteRequest request) {
+        String institution = TenantContext.requireTenantId();
+        PaymentEntity before = paymentRepository.findByIdAndInttCdForUpdate(paymentId, institution).orElse(null);
+        Long receivedBefore = before != null ? before.getPaymentCurrentMoneyValue() : null;
+        boolean notifiedBefore = before != null && before.getCompletionNotifiedAt() != null;
+        if (before != null && before.getPaymentStatus() != PaymentStatus.PAID) {
+            keepEarlierHistory(before);
+        }
         int updated = paymentRepository.markPaidIfOpen(
                 paymentId,
                 PaymentStatus.PAID,
@@ -352,9 +377,10 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 request.getApprovalNumber(),
                 request.getCardCompany(),
                 LocalDateTime.now(),
-                List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL));
+                List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL),
+                institution);
 
-        PaymentEntity saved = paymentRepository.findDetailByIdAndInttCd(paymentId, TenantContext.requireTenantId())
+        PaymentEntity saved = paymentRepository.findDetailByIdAndInttCd(paymentId, institution)
                 .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
 
         if (updated == 0) {
@@ -364,13 +390,21 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             throw new BusinessException("취소되거나 환불된 결제는 완료할 수 없습니다.");
         }
 
-        eventPublisher.publish(new PaymentCompletedEvent(
-                saved.getPaymentId(),
-                saved.getTreatmentEntity().getTreatmentId(),
-                saved.getPatientEntity() != null ? saved.getPatientEntity().getPatientNoValue() : null));
+        long collected = (saved.getPaymentCurrentMoneyValue() != null ? saved.getPaymentCurrentMoneyValue() : 0L)
+                - (receivedBefore != null ? receivedBefore : 0L);
+        if (collected > 0) {
+            recordTransaction(saved, PaymentTransactionType.COLLECT, collected,
+                    request.getPaymentMethod(), request.getApprovalNumber(), null);
+        }
 
-        paymentNotificationService.sendPaymentCompletedNotification(saved);
-        invalidatePaymentCache(saved);
+        if (!notifiedBefore) {
+            eventPublisher.publish(new PaymentCompletedEvent(
+                    saved.getPaymentId(),
+                    saved.getTreatmentEntity().getTreatmentId(),
+                    saved.getPatientEntity() != null ? saved.getPatientEntity().getPatientNoValue() : null));
+            paymentNotificationService.sendPaymentCompletedNotification(saved);
+        }
+        runAfterCommit(() -> invalidatePaymentCache(saved));
 
         return PaymentResponse.from(saved, false);
     }
@@ -407,29 +441,116 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 saved.getTreatmentEntity().getTreatmentId(),
                 request.getCancelReason()));
 
+        runAfterCommit(() -> invalidatePaymentCache(saved));
+
         return PaymentResponse.from(saved);
     }
 
     @Transactional
     @AuditLog(action = AuditLog.ActionType.UPDATE)
-    public PaymentResponse refundPayment(Long paymentId, PaymentRefundRequest request) {
+    public PaymentResponse refundPayment(Long paymentId, PaymentRefundRequest request, String requestKey) {
+        if (requestKey == null || !REFUND_KEY.matcher(requestKey).matches()) {
+            throw new ValidationException("환불 요청 번호가 없거나 형식이 올바르지 않습니다.");
+        }
         PaymentEntity payment = getPaymentForStatusChange(paymentId);
 
-        paymentValidationService.validateCanRefund(payment);
+        PaymentTransactionEntity previous = transactionRepository
+                .findByPaymentIdAndRequestKey(paymentId, requestKey)
+                .orElse(null);
+        if (previous != null) {
+            if (!previous.getAmount().equals(request.getRefundAmount())
+                    || previous.getMethod() != request.getRefundMethod()) {
+                throw new DuplicateException("같은 요청 번호로 다른 내용의 환불을 보냈습니다.");
+            }
+            return PaymentResponse.from(payment, true);
+        }
 
-        paymentValidationService.validateRefundAmount(request.getRefundAmount(),
-                payment.getPaymentCurrentMoneyValue());
+        if (payment.isAmountCheckRequired()) {
+            throw new BusinessException("받은 금액 확인이 필요한 수납이라 환불할 수 없습니다. 실제 결제 내역을 확인해 주세요.");
+        }
+        long refundable = payment.getRefundableAmount();
+        if (refundable <= 0) {
+            throw new BusinessException("환불할 수 있는 금액이 없습니다.");
+        }
+        paymentValidationService.validateRefundAmount(request.getRefundAmount(), refundable);
 
+        keepEarlierHistory(payment);
         payment.refund(Money.of(request.getRefundAmount()), request.getRefundMethod());
 
         PaymentEntity saved = paymentRepository.save(payment);
+        recordTransaction(saved, PaymentTransactionType.REFUND, request.getRefundAmount(),
+                request.getRefundMethod(), null, requestKey);
 
         eventPublisher.publish(new PaymentRefundedEvent(
                 saved.getPaymentId(),
                 saved.getTreatmentEntity().getTreatmentId(),
                 request.getRefundAmount()));
 
+        runAfterCommit(() -> invalidatePaymentCache(saved));
+
         return PaymentResponse.from(saved);
+    }
+
+    public void afterRecalculation(PaymentEntity payment, boolean completed) {
+        Long patientNo = payment.getPatientEntity() != null ? payment.getPatientEntity().getPatientNoValue() : null;
+        Long treatmentId = payment.getTreatmentEntity().getTreatmentId();
+        runAfterCommit(() -> invalidatePaymentCache(payment));
+        if (completed) {
+            eventPublisher.publish(new PaymentCompletedEvent(payment.getPaymentId(), treatmentId, patientNo));
+            runAfterCommit(() -> paymentNotificationService.sendPaymentCompletedNotification(payment));
+        }
+    }
+
+    private void recordTransaction(PaymentEntity payment, PaymentTransactionType type, Long amount,
+                                   PaymentMethod method, String approvalNumber, String requestKey) {
+        transactionRepository.save(PaymentTransactionEntity.builder()
+                .institutionCode(payment.getInttCd())
+                .paymentId(payment.getPaymentId())
+                .type(type)
+                .amount(amount)
+                .method(method)
+                .approvalNumber(approvalNumber)
+                .requestKey(requestKey)
+                .actorId(currentUserId())
+                .build());
+    }
+
+    private void keepEarlierHistory(PaymentEntity payment) {
+        if (transactionRepository.existsByPaymentId(payment.getPaymentId())) {
+            return;
+        }
+        long refunded = payment.getRefundAmountValue() != null ? payment.getRefundAmountValue() : 0L;
+        long received = payment.getPaymentCurrentMoneyValue() != null ? payment.getPaymentCurrentMoneyValue() : 0L;
+        if (received + refunded > 0) {
+            transactionRepository.save(PaymentTransactionEntity.builder()
+                    .institutionCode(payment.getInttCd())
+                    .paymentId(payment.getPaymentId())
+                    .type(PaymentTransactionType.COLLECT)
+                    .amount(received + refunded)
+                    .method(payment.getPaymentMethod())
+                    .approvalNumber(payment.getApprovalNumber())
+                    .occurredAt(payment.getApprovalDate() != null ? payment.getApprovalDate() : payment.getPaymentDate())
+                    .build());
+        }
+        if (refunded > 0) {
+            transactionRepository.save(PaymentTransactionEntity.builder()
+                    .institutionCode(payment.getInttCd())
+                    .paymentId(payment.getPaymentId())
+                    .type(PaymentTransactionType.REFUND)
+                    .amount(refunded)
+                    .method(payment.getRefundMethod())
+                    .occurredAt(payment.getRefundDate())
+                    .build());
+        }
+    }
+
+    private static Long currentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || authentication.getPrincipal() == null) {
+            return null;
+        }
+        String principal = authentication.getPrincipal().toString();
+        return principal.matches("[0-9]+") ? Long.valueOf(principal) : null;
     }
 
     private void runAfterCommit(Runnable action) {
@@ -501,7 +622,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             }
 
             if (payment.getPatientEntity() != null) {
-                String pattern = tenantCachePrefix(CACHE_PREFIX_PAYMENT_PATIENT, institution) + payment.getPatientEntity().getPatientNo() + ":*";
+                String pattern = tenantCachePrefix(CACHE_PREFIX_PAYMENT_PATIENT, institution) + payment.getPatientEntity().getPatientNoValue() + ":*";
                 redisTemplate.delete(redisTemplate.keys(pattern));
             }
 

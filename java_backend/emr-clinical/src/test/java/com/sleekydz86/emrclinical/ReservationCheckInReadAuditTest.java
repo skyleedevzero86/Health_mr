@@ -61,7 +61,7 @@ class ReservationCheckInReadAuditTest {
     void setUp() {
         auditService = mock(AuditService.class);
         reservationService = spy(new ReservationService(null, null, null, null, null, null, auditService, null));
-        checkInService = spy(new CheckInService(null, null, null, null, auditService));
+        checkInService = spy(new CheckInService(null, null, null, null, auditService, null, null));
         reservation = mock(ReservationEntity.class);
         checkIn = mock(CheckInEntity.class);
         page = new PageImpl<>(List.of(reservation));
@@ -238,7 +238,7 @@ class ReservationCheckInReadAuditTest {
     void checkInListWithoutPatientReturnsEmpty() {
         // given
         CheckInService mockedService = mock(CheckInService.class);
-        CheckInController controller = new CheckInController(mockedService);
+        CheckInController controller = new CheckInController(mockedService, null, null, null);
 
         // when
         ResponseEntity<?> response = controller.getCheckIns(9L, null, null);

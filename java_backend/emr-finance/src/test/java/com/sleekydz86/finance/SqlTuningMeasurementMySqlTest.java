@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.EnabledWhenContainersAllowed;
 import com.sleekydz86.core.lock.service.DistributedLockService;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import com.sleekydz86.emrclinical.prescription.repository.PrescriptionRepository;
@@ -45,8 +46,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(classes = EmrFinanceApplicationTests.TestApp.class)
 @ActiveProfiles("test")
 @Tag("performance")
+@EnabledWhenContainersAllowed
 @Testcontainers(disabledWithoutDocker = true)
 class SqlTuningMeasurementMySqlTest {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SqlTuningMeasurementMySqlTest.class);
 
     private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
     private static final List<String> INDEX_MIGRATIONS = List.of(
@@ -287,7 +291,7 @@ class SqlTuningMeasurementMySqlTest {
         Path file = Path.of("build", "sql-tuning-report.md");
         Files.createDirectories(file.getParent());
         Files.writeString(file, out.toString(), StandardCharsets.UTF_8);
-        System.out.println(out);
+        log.info("표 인덱스 조정 측정 보고서\n{}", out);
     }
 
     private void loadData() throws SQLException {

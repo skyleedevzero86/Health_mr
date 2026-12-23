@@ -34,6 +34,9 @@ import static org.mockito.Mockito.when;
 class PrescriptionStateTransitionTest {
 
     @Mock PrescriptionRepository prescriptionRepository;
+    @Mock
+    private com.sleekydz86.core.audit.service.AuditService auditService;
+
     @InjectMocks PrescriptionService prescriptionService;
 
     PrescriptionEntity prescription;
@@ -111,7 +114,7 @@ class PrescriptionStateTransitionTest {
         addItem();
 
         // when
-        BusinessException thrown = assertThrows(BusinessException.class, () -> prescriptionService.dispensePrescription(1L));
+        BusinessException thrown = assertThrows(BusinessException.class, () -> prescriptionService.dispensePrescription(7L, 1L));
 
         // then
         assertNotNull(thrown);
@@ -126,9 +129,11 @@ class PrescriptionStateTransitionTest {
         prescriptionService.prescribePrescription(1L);
 
         // when
-        prescriptionService.dispensePrescription(1L);
+        prescriptionService.dispensePrescription(7L, 1L);
 
         // then
+        verify(auditService).logAuditRequired(7L, "UPDATE", "Prescription", "1",
+                "조제 전 상태 PRESCRIBED", "조제 완료", null, null);
         assertEquals(PrescriptionStatus.DISPENSED, prescription.getPrescriptionStatus());
         assertThrows(BusinessException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
         assertEquals(PrescriptionStatus.DISPENSED, prescription.getPrescriptionStatus());
@@ -143,7 +148,7 @@ class PrescriptionStateTransitionTest {
 
         // when
         BusinessException prescribe = assertThrows(BusinessException.class, () -> prescriptionService.prescribePrescription(1L));
-        BusinessException dispense = assertThrows(BusinessException.class, () -> prescriptionService.dispensePrescription(1L));
+        BusinessException dispense = assertThrows(BusinessException.class, () -> prescriptionService.dispensePrescription(7L, 1L));
 
         // then
         assertNotNull(prescribe);
@@ -159,7 +164,7 @@ class PrescriptionStateTransitionTest {
 
         // when
         prescriptionService.prescribePrescription(1L);
-        prescriptionService.dispensePrescription(1L);
+        prescriptionService.dispensePrescription(7L, 1L);
 
         // then
         verify(prescriptionRepository, org.mockito.Mockito.times(2)).findByIdAndInttCdForUpdate(1L, "T001");
@@ -174,7 +179,7 @@ class PrescriptionStateTransitionTest {
 
         // when
         NotFoundException prescribe = assertThrows(NotFoundException.class, () -> prescriptionService.prescribePrescription(99L));
-        NotFoundException dispense = assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(99L));
+        NotFoundException dispense = assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(7L, 99L));
         NotFoundException cancel = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(99L, "사유"));
 
         // then
@@ -193,7 +198,7 @@ class PrescriptionStateTransitionTest {
 
         // when
         NotFoundException prescribe = assertThrows(NotFoundException.class, () -> prescriptionService.prescribePrescription(1L));
-        NotFoundException dispense = assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(1L));
+        NotFoundException dispense = assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(7L, 1L));
         NotFoundException cancel = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
 
         // then
@@ -212,7 +217,7 @@ class PrescriptionStateTransitionTest {
 
         // when
         Exception prescribe = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.prescribePrescription(1L));
-        Exception dispense = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.dispensePrescription(1L));
+        Exception dispense = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.dispensePrescription(7L, 1L));
         Exception cancel = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
 
         // then

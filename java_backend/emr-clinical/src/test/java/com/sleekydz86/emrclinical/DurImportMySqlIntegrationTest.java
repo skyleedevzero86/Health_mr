@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.emrclinical.prescription.dur.service.DurImportResult;
 import com.sleekydz86.emrclinical.prescription.dur.service.DurImportService;
 import org.junit.jupiter.api.BeforeAll;
@@ -14,9 +16,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -29,13 +28,14 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class DurImportMySqlIntegrationTest {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DurImportMySqlIntegrationTest.class);
 
     private static final Path MIGRATION_DIR = Path.of("..", "db", "mysql", "migration");
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("health_mr_dur_test")
             .withUsername("test")
             .withPassword("test");
@@ -152,17 +152,12 @@ class DurImportMySqlIntegrationTest {
         long seconds = (System.currentTimeMillis() - started) / 1000;
         Integer contraindicationRows = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dur_contraindication", Integer.class);
         Integer mappingRows = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM drug_code_mapping", Integer.class);
-        System.out.println("DUR 실제 파일 가져오기 결과 mappingFile=" + result.getMappingFile()
-                + " mappingRowsRead=" + result.getMappingRowsRead()
-                + " mappingPairs=" + result.getMappingPairs()
-                + " skippedNoProduct=" + result.getMappingSkippedNoProductCode()
-                + " skippedInvalid=" + result.getMappingSkippedInvalid()
-                + " contraFile=" + result.getContraindicationFile()
-                + " contraRead=" + result.getContraindicationRowsRead()
-                + " contraInserted=" + result.getContraindicationInserted()
-                + " contraSkipped=" + result.getContraindicationSkippedInvalid()
-                + " padded=" + result.getPaddedCodes()
-                + " seconds=" + seconds);
+        log.info("DUR 실제 파일 가져오기 결과 대응표 파일={} 대응표 읽은 행={} 대응표 쌍={} 제품코드 없어 건너뜀={} 형식 오류로 건너뜀={} 병용금기 파일={} 병용금기 읽은 행={} 병용금기 저장={} 병용금기 건너뜀={} 0 채운 코드={} 걸린 초={}",
+                result.getMappingFile(), result.getMappingRowsRead(), result.getMappingPairs(),
+                result.getMappingSkippedNoProductCode(), result.getMappingSkippedInvalid(),
+                result.getContraindicationFile(), result.getContraindicationRowsRead(),
+                result.getContraindicationInserted(), result.getContraindicationSkippedInvalid(),
+                result.getPaddedCodes(), seconds);
 
         // then
         assertThat(contraindicationRows).isEqualTo(result.getContraindicationInserted());

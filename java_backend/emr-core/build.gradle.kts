@@ -56,4 +56,8 @@ dependencies {
     testImplementation(platform("org.testcontainers:testcontainers-bom:1.21.2"))
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:mysql")
+
+    testFixturesImplementation(platform("org.testcontainers:testcontainers-bom:1.21.2"))
+    testFixturesImplementation("org.testcontainers:mysql")
+    testFixturesImplementation("org.junit.jupiter:junit-jupiter-api")
 }

@@ -47,7 +47,9 @@ class PaymentInstitutionScopeTest {
         redisTemplate = mock(RedisTemplate.class);
         service = new PaymentService(paymentRepository, mock(TreatmentService.class), mock(PatientService.class),
                 mock(PaymentCalculationService.class), new PaymentValidationService(), mock(EventPublisher.class),
-                mock(PaymentNotificationService.class), redisTemplate, mock(AuditService.class));
+                mock(PaymentNotificationService.class), redisTemplate, mock(AuditService.class),
+                mock(com.sleekydz86.finance.payment.repository.PaymentTransactionRepository.class),
+                mock(com.sleekydz86.finance.payment.service.PaymentRecalculationIssueService.class));
         TenantContext.clear();
         TenantContext.setTenantIds(List.of("T001"));
         TenantContext.setTenantId("T001");

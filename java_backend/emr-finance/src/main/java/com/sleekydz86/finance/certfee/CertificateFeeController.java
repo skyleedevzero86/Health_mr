@@ -1,5 +1,7 @@
 package com.sleekydz86.finance.certfee;
 
+import com.sleekydz86.finance.permission.grant.FinancePermission;
+import com.sleekydz86.finance.permission.grant.FinancePermissionService;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.finance.certfee.CertificateFeeDtos.BillRequest;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class CertificateFeeController {
 
+    private final FinancePermissionService financePermissionService;
     private final CertificateFeeService service;
 
     @PostMapping
@@ -54,6 +57,7 @@ public class CertificateFeeController {
     @AuthRole({"STAFF"})
     public ResponseEntity<FeeResponse> pay(@AuthUser Long userId, @PathVariable("feeId") Long feeId,
                                            @RequestBody PayRequest request) {
+        financePermissionService.require(userId, FinancePermission.CASH_COLLECT);
         return ResponseEntity.ok(FeeResponse.of(
                 service.pay(userId, feeId, request.version(), request.paymentMethod(), request.approvalNumber(),
                         request.paidAmount())));

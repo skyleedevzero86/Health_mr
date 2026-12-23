@@ -34,6 +34,19 @@ public interface CheckInRepository extends BaseRepository<CheckInEntity, Long>, 
             @Param("day") LocalDate day,
             @Param("departmentId") Long departmentId);
 
+    @Query("SELECT c FROM CheckIn c LEFT JOIN FETCH c.patientEntity LEFT JOIN FETCH c.userEntity LEFT JOIN FETCH c.departmentEntity "
+            + "WHERE c.checkinDay = :day AND c.inttCd = :inttCd ORDER BY c.checkInDate")
+    List<CheckInEntity> findByDayAndInttCd(@Param("day") LocalDate day, @Param("inttCd") String inttCd);
+
+    @Query("SELECT c FROM CheckIn c LEFT JOIN FETCH c.patientEntity LEFT JOIN FETCH c.userEntity u LEFT JOIN FETCH c.departmentEntity "
+            + "WHERE c.checkinDay < :day AND c.inttCd = :inttCd "
+            + "AND c.checkInStatus = com.sleekydz86.emrclinical.types.CheckInStatus.PENDING "
+            + "AND (u IS NULL OR u.role <> com.sleekydz86.domain.user.type.RoleType.DOCTOR "
+            + "OR EXISTS (SELECT 1 FROM CheckInAssignmentHistory h WHERE h.checkInId = c.checkInId "
+            + "AND h.action = com.sleekydz86.emrclinical.checkin.entity.AssignmentAction.REASSIGNED)) "
+            + "ORDER BY c.checkInDate")
+    List<CheckInEntity> findCarriedOver(@Param("day") LocalDate day, @Param("inttCd") String inttCd);
+
     @Query("SELECT c FROM CheckIn c WHERE c.patientEntity.patientNo.value = :patientNo AND c.inttCd = :inttCd")
     List<CheckInEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
 

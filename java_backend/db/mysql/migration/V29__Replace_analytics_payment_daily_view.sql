@@ -4,7 +4,7 @@
 -- 기관 구분이 비어 있는 옛 결제는 어느 기관 통계에도 잡히지 않는다
 CREATE OR REPLACE VIEW analytics_payment_daily AS
 SELECT
-    DATE(COALESCE(p.payment_date, p.createdDate)) AS metric_date,
+    DATE(COALESCE(p.payment_date, p.created_date)) AS metric_date,
     COALESCE(p.payment_status, 'UNKNOWN') AS payment_status,
     COUNT(*) AS payment_count,
     COALESCE(SUM(COALESCE(p.payment_total_amount, 0)), 0) AS total_amount,
@@ -18,6 +18,6 @@ SELECT
         0
     ) AS unpaid_amount,
     p.intt_cd AS intt_cd
-FROM `Payment` p
-WHERE COALESCE(p.payment_date, p.createdDate) IS NOT NULL
-GROUP BY p.intt_cd, DATE(COALESCE(p.payment_date, p.createdDate)), COALESCE(p.payment_status, 'UNKNOWN');
+FROM `payment` p
+WHERE COALESCE(p.payment_date, p.created_date) IS NOT NULL
+GROUP BY p.intt_cd, DATE(COALESCE(p.payment_date, p.created_date)), COALESCE(p.payment_status, 'UNKNOWN');

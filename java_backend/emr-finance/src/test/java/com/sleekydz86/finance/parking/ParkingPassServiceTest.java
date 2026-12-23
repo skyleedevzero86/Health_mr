@@ -72,7 +72,7 @@ class ParkingPassServiceTest {
     }
 
     private void buildService(BusinessClock clock) {
-        service = new ParkingPassService(passRepository, incidentRepository, certificateRepository, feeRepository,
+        service = new ParkingPassService(passRepository, incidentRepository, new com.sleekydz86.emrclinical.diagnosis.service.DiagnosisCertificateQuery(certificateRepository), feeRepository,
                 blindIndex, auditService, permissionPolicy, clock);
     }
 

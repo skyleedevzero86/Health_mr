@@ -1,5 +1,9 @@
 package com.sleekydz86.app.tenant;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
+import com.sleekydz86.core.testsupport.RedisTarget;
+import com.sleekydz86.core.config.PrefixedStringRedisSerializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sleekydz86.app.EmrApplication;
@@ -19,7 +23,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
-import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,10 +32,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -59,7 +58,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {"management.server.port=0", "management.server.address=127.0.0.1", "app.scheduling.enabled=false"})
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class CrossInstitutionAccessMySqlTest {
 
     private static final String HOME = "T001";
@@ -73,14 +72,12 @@ class CrossInstitutionAccessMySqlTest {
     private static final String HOME_NAME_B = "합성나";
     private static final String OTHER_NAME = "합성다";
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("tenant_repro")
             .withUsername("test")
             .withPassword("test");
 
-    @Container
-    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+    static final RedisTarget REDIS = RedisTarget.of("redis:7-alpine");
 
     static final ExternalQualificationStub QUALIFICATION = ExternalQualificationStub.start();
 
@@ -100,12 +97,17 @@ class CrossInstitutionAccessMySqlTest {
     static class RedisWiring {
         @Bean
         RedisConnectionFactory redisConnectionFactory() {
-            return new LettuceConnectionFactory(new RedisStandaloneConfiguration(REDIS.getHost(), REDIS.getMappedPort(6379)));
+            return new LettuceConnectionFactory(REDIS.configuration());
         }
 
         @Bean
         StringRedisTemplate stringRedisTemplate(RedisConnectionFactory factory) {
-            return new StringRedisTemplate(factory);
+            StringRedisTemplate template = new StringRedisTemplate();
+            template.setKeySerializer(new PrefixedStringRedisSerializer());
+            template.setHashKeySerializer(new PrefixedStringRedisSerializer());
+            template.setConnectionFactory(factory);
+            template.afterPropertiesSet();
+            return template;
         }
     }
 
@@ -169,10 +171,7 @@ class CrossInstitutionAccessMySqlTest {
 
     @AfterEach
     void clear() {
-        redis.execute((org.springframework.data.redis.core.RedisCallback<Object>) connection -> {
-            connection.serverCommands().flushDb();
-            return null;
-        });
+        REDIS.clear(redis.getRequiredConnectionFactory());
         for (String table : List.of("audit_log", "patient", "user_institution", "`user`", "institution", "patient_number_counter")) {
             jdbc.update("DELETE FROM " + table);
         }

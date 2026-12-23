@@ -123,9 +123,11 @@ public class DisabilityService {
                         ? request.getDisabilityType()
                         : disabilityEntity.getDisabilityType())
                 .needsAssistiveDevice(needsAssistiveDevice)
-                .disabilityDeviceType(request.getDisabilityDeviceType() != null && !request.getDisabilityDeviceType().isBlank()
-                        ? request.getDisabilityDeviceType()
-                        : disabilityEntity.getDisabilityDeviceType())
+                .disabilityDeviceType(!Boolean.TRUE.equals(needsAssistiveDevice)
+                        ? null
+                        : request.getDisabilityDeviceType() != null && !request.getDisabilityDeviceType().isBlank()
+                                ? request.getDisabilityDeviceType()
+                                : disabilityEntity.getDisabilityDeviceType())
                 .build();
 
         return disabilityRepository.save(updatedEntity);

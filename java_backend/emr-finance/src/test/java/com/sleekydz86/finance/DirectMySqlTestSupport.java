@@ -11,7 +11,8 @@ final class DirectMySqlTestSupport {
     static final String ENABLE_VARIABLE = "HM_TEST_MYSQL_DIRECT";
     static final String USER_VARIABLE = "HM_TEST_MYSQL_USER";
     static final String PASSWORD_VARIABLE = "HM_TEST_MYSQL_PASSWORD";
-    static final String ALLOWED_DATABASE = "health_mr_test";
+    static final String ALLOWED_DATABASE = "health_mr_integration_test";
+    static final java.util.Set<String> PROTECTED_DATABASES = java.util.Set.of("health_mr", "health_mr_test");
     static final String ALLOWED_HOST = "localhost";
     static final int ALLOWED_PORT = 3306;
 
@@ -26,6 +27,9 @@ final class DirectMySqlTestSupport {
     static void requireAllowedTarget(String jdbcUrl) {
         URI uri = URI.create(jdbcUrl.substring("jdbc:".length()));
         String database = uri.getPath() == null ? "" : uri.getPath().replaceFirst("^/", "");
+        if (PROTECTED_DATABASES.contains(database)) {
+            throw new IllegalStateException("보호 대상 데이터베이스 " + database + " 는 시험 대상이 될 수 없다. 시험을 중단한다.");
+        }
         if (!ALLOWED_DATABASE.equals(database) || !ALLOWED_HOST.equals(uri.getHost()) || uri.getPort() != ALLOWED_PORT) {
             throw new IllegalStateException("시험 대상은 " + ALLOWED_HOST + ":" + ALLOWED_PORT + "/" + ALLOWED_DATABASE
                     + " 만 허용된다. 시험을 중단한다.");
@@ -34,6 +38,9 @@ final class DirectMySqlTestSupport {
 
     static void requireAllowedConnection(Connection connection) throws SQLException {
         String catalog = connection.getCatalog();
+        if (PROTECTED_DATABASES.contains(catalog)) {
+            throw new IllegalStateException("보호 대상 데이터베이스 " + catalog + " 에 연결됐다. 시험을 중단한다.");
+        }
         if (!ALLOWED_DATABASE.equals(catalog)) {
             throw new IllegalStateException("연결된 데이터베이스가 " + ALLOWED_DATABASE + " 가 아니다. 시험을 중단한다.");
         }

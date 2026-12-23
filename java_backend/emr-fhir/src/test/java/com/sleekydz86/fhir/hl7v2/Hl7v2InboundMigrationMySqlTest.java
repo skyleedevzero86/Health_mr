@@ -1,5 +1,7 @@
 package com.sleekydz86.fhir.hl7v2;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,9 +12,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,14 +19,13 @@ import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = Hl7v2InboundMigrationMySqlTest.Config.class)
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class Hl7v2InboundMigrationMySqlTest {
 
     private static final Path MIGRATION = Path.of("..", "db", "mysql", "migration",
             "V20__Create_hl7_inbound_message_table.sql");
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("hl7_migration")
             .withUsername("test")
             .withPassword("test");

@@ -12,6 +12,10 @@ import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.service.UserService;
+import com.sleekydz86.domain.user.type.RoleType;
+import com.sleekydz86.emrclinical.checkin.entity.AssignmentAction;
+import com.sleekydz86.emrclinical.checkin.entity.CheckInAssignmentHistoryEntity;
+import com.sleekydz86.emrclinical.checkin.repository.CheckInAssignmentHistoryRepository;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInRepository;
 import com.sleekydz86.emrclinical.reservation.entity.ReservationEntity;
@@ -37,6 +41,8 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
     private final UserService userService;
     private final DepartmentService departmentService;
     private final AuditService auditService;
+    private final AssignmentNotifier assignmentNotifier;
+    private final CheckInAssignmentHistoryRepository historyRepository;
 
     @Transactional
     public CheckInEntity readCheckInById(Long userId, Long checkInId, String reason) {
@@ -95,8 +101,8 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
         if (departmentId == null) {
             throw new BusinessException("진료과는 필수입니다.");
         }
-        PatientEntity patient = patientService.getPatientByNo(patientNo);
-        UserEntity user = userId != null ? userService.getUserById(userId) : null;
+        PatientEntity patient = patientService.getPatientInInstitution(patientNo);
+        UserEntity user = userId != null ? userService.getMemberOfCurrentInstitution(userId) : null;
         DepartmentEntity department = departmentService.getDepartmentById(departmentId);
         LocalDate day = LocalDate.now();
         if (checkInRepository.existsActiveByPatientDayAndDepartment(patientNo, day, departmentId)) {
@@ -128,6 +134,9 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
         if (checkIn.getCheckInStatus() == CheckInStatus.CANCELLED) {
             throw new BusinessException("취소된 접수는 완료할 수 없습니다.");
         }
+        if (checkIn.getUserEntity() == null || checkIn.getUserEntity().getRole() != RoleType.DOCTOR) {
+            throw new BusinessException("담당 의사가 배정되지 않은 접수는 완료할 수 없습니다.");
+        }
         checkIn.complete();
         return checkInRepository.save(checkIn);
     }
@@ -154,9 +163,24 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
         return checkIn;
     }
 
+    private void recordFirstAssignment(CheckInEntity checkIn) {
+        String institution = checkIn.getInttCd() != null ? checkIn.getInttCd() : checkIn.getPatientEntity().getInttCd();
+        if (institution == null) {
+            return;
+        }
+        Long doctorId = checkIn.getUserEntity() != null && checkIn.getUserEntity().getRole() == RoleType.DOCTOR
+                ? checkIn.getUserEntity().getId()
+                : null;
+        historyRepository.save(new CheckInAssignmentHistoryEntity(institution, checkIn.getCheckInId(), doctorId, null,
+                doctorId != null ? AssignmentAction.ASSIGNED : AssignmentAction.WAITING));
+    }
+
     private CheckInEntity saveCheckIn(CheckInEntity checkIn) {
         try {
-            return checkInRepository.saveAndFlush(checkIn);
+            CheckInEntity saved = checkInRepository.saveAndFlush(checkIn);
+            recordFirstAssignment(saved);
+            assignmentNotifier.notifyAssignment(saved);
+            return saved;
         } catch (DataIntegrityViolationException exception) {
             throw new DuplicateException("이미 같은 날 같은 진료과로 접수된 환자입니다.", exception);
         }

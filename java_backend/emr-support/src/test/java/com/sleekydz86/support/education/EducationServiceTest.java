@@ -1,5 +1,8 @@
 package com.sleekydz86.support.education;
 
+import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.domain.permission.EducationPermissionPolicy;
+import org.springframework.beans.factory.ObjectProvider;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -39,12 +42,21 @@ class EducationServiceTest {
     private EducationCourseRepository courseRepository;
     private EducationRecordRepository recordRepository;
     private EducationService service;
+    private EducationPermissionPolicy policy;
 
     @BeforeEach
     void setUp() {
         courseRepository = mock(EducationCourseRepository.class);
         recordRepository = mock(EducationRecordRepository.class);
-        service = new EducationService(courseRepository, recordRepository);
+        policy = mock(EducationPermissionPolicy.class);
+        when(policy.canReview(anyLong())).thenReturn(true);
+        when(policy.canCreateCourse(anyLong())).thenReturn(true);
+        when(policy.canConfirm(anyLong())).thenReturn(true);
+        when(policy.canReject(anyLong())).thenReturn(true);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<EducationPermissionPolicy> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(policy);
+        service = new EducationService(courseRepository, recordRepository, provider, mock(AuditService.class));
         TenantContext.clear();
         TenantContext.setTenantIds(List.of("H001"));
         TenantContext.setTenantId("H001");
@@ -249,8 +261,8 @@ class EducationServiceTest {
 
         // when
         ForbiddenException list = assertThrows(ForbiddenException.class, () -> service.listCourses());
-        ForbiddenException create = assertThrows(ForbiddenException.class, () -> service.createCourse(new CourseRequest("교육", true, null)));
-        ForbiddenException pending = assertThrows(ForbiddenException.class, () -> service.listPending());
+        ForbiddenException create = assertThrows(ForbiddenException.class, () -> service.createCourse(1L, new CourseRequest("교육", true, null)));
+        ForbiddenException pending = assertThrows(ForbiddenException.class, () -> service.listPending(1L));
         ForbiddenException confirm = assertThrows(ForbiddenException.class, () -> service.confirm(1L, 5L));
         ForbiddenException reject = assertThrows(ForbiddenException.class, () -> service.reject(1L, 5L, "사유"));
 
@@ -269,8 +281,8 @@ class EducationServiceTest {
         String tooLongName = "가".repeat(201);
 
         // when
-        ValidationException blankName = assertThrows(ValidationException.class, () -> service.createCourse(new CourseRequest(" ", false, null)));
-        ValidationException longName = assertThrows(ValidationException.class, () -> service.createCourse(new CourseRequest(tooLongName, false, null)));
+        ValidationException blankName = assertThrows(ValidationException.class, () -> service.createCourse(1L, new CourseRequest(" ", false, null)));
+        ValidationException longName = assertThrows(ValidationException.class, () -> service.createCourse(1L, new CourseRequest(tooLongName, false, null)));
 
         // then
         assertNotNull(blankName);
@@ -294,5 +306,24 @@ class EducationServiceTest {
         assertNotNull(confirm);
         assertNotNull(reject);
         verify(recordRepository, never()).transition(anyLong(), anyString(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("부여받지 않은 직원은 등록과 확인과 반려를 각각 할 수 없다")
+    void eachActionNeedsItsOwnGrant() {
+        // given
+        when(policy.canReview(2L)).thenReturn(false);
+        when(policy.canCreateCourse(2L)).thenReturn(false);
+        when(policy.canConfirm(2L)).thenReturn(false);
+        when(policy.canReject(2L)).thenReturn(false);
+
+        // when
+        // then
+        assertThrows(ForbiddenException.class, () -> service.createCourse(2L, new CourseRequest("교육", true, null)));
+        assertThrows(ForbiddenException.class, () -> service.confirm(2L, 5L));
+        assertThrows(ForbiddenException.class, () -> service.reject(2L, 5L, "사유"));
+        assertThrows(ForbiddenException.class, () -> service.listPending(2L));
+        verify(courseRepository, never()).save(any());
+        verify(recordRepository, never()).findForUpdate(anyLong(), anyString());
     }
 }

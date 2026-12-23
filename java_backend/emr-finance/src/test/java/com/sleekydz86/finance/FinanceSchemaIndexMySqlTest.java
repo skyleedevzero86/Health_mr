@@ -36,6 +36,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIfEnvironmentVariable(named = DirectMySqlTestSupport.ENABLE_VARIABLE, matches = "true")
 class FinanceSchemaIndexMySqlTest {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FinanceSchemaIndexMySqlTest.class);
+
+
     private static final Path MIGRATION_DIR = Path.of("..", "db", "mysql", "migration");
     private static final Path PRECHECK = Path.of("..", "db", "mysql", "precheck", "P60__Check_certificate_fee_table_before_create.sql");
     private static final Map<String, String> TWINS = Map.of(
@@ -202,7 +205,7 @@ class FinanceSchemaIndexMySqlTest {
                 long passLocks = lockedRecords(connection, PASS_BY_CERTIFICATE, "parking_exemption_pass");
 
                 // then
-                System.out.println("STRESS_NOTE entity_table_lock_scope rows=3000 fee_locked=" + feeLocks + " pass_locked=" + passLocks);
+                log.info("참고 엔티티 표 잠금 범위 전체 3000행 수수료 잠금 {} 면제권 잠금 {}", feeLocks, passLocks);
                 assertThat(feeLocks).as("수수료 잠긴 레코드").isLessThan(100);
                 assertThat(passLocks).as("면제권 잠긴 레코드").isLessThan(100);
             } finally {

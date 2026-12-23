@@ -7,7 +7,8 @@ public enum NotificationType {
     PAYMENT_RECOVERY_FAILED("결제 복구 실패"),
     TASK_ASSIGNED("업무 배정"),
     TASK_HANDOVER("업무 인수인계"),
-    TASK_COMPLETED("업무 완료");
+    TASK_COMPLETED("업무 완료"),
+    CHECKIN_REGISTERED("신규 접수");
 
     private final String label;
 

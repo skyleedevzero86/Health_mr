@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.audit.analytics;
 
+import com.sleekydz86.core.testsupport.EnabledWhenContainersAllowed;
 import com.sleekydz86.emrclinical.audit.analytics.controller.ReadAuditAnalyticsController;
 import com.sleekydz86.emrclinical.audit.analytics.repository.ReadAuditAnalyticsRepository;
 import com.sleekydz86.emrclinical.audit.analytics.service.ReadAuditAnalyticsService;
@@ -15,6 +16,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@EnabledWhenContainersAllowed
 @Testcontainers(disabledWithoutDocker = true)
 class ReadAuditAnalyticsWiringTest {
 

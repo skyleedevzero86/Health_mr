@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -59,8 +60,8 @@ class NotificationServiceTest {
 
     private UserEntity user(long id, RoleType role) {
         UserEntity u = mock(UserEntity.class);
-        when(u.getId()).thenReturn(id);
-        when(u.getRole()).thenReturn(role);
+        org.mockito.Mockito.lenient().when(u.getId()).thenReturn(id);
+        org.mockito.Mockito.lenient().when(u.getRole()).thenReturn(role);
         return u;
     }
 
@@ -72,7 +73,7 @@ class NotificationServiceTest {
     @DisplayName("지정한 역할의 현재 기관 직원에게만 알림을 만든다")
     void createsNotificationsOnlyForRolesInCurrentInstitution() {
         // given
-        when(userRepository.findActiveByInstitution("T001")).thenReturn(List.of(user(1, RoleType.NURSE), user(2, RoleType.DOCTOR), user(3, RoleType.STAFF)));
+        org.mockito.Mockito.doReturn(List.of(user(1, RoleType.NURSE), user(2, RoleType.DOCTOR), user(3, RoleType.STAFF))).when(userRepository).findActiveByInstitution("T001");
         when(repository.insertIgnore(anyString(), anyLong(), anyString(), any(), any(), any(), any(), anyString(), any())).thenReturn(1);
 
         // when
@@ -88,7 +89,7 @@ class NotificationServiceTest {
     @DisplayName("같은 기관이 아닌 추가 수신자는 무시한다")
     void ignoresExtraRecipientsOutsideInstitution() {
         // given
-        when(userRepository.findActiveByInstitution("T001")).thenReturn(List.of(user(1, RoleType.NURSE)));
+        org.mockito.Mockito.doReturn(List.of(user(1, RoleType.NURSE))).when(userRepository).findActiveByInstitution("T001");
 
         // when
         service.createForRecipients(draft(Set.of(), List.of(77L)));
@@ -101,7 +102,7 @@ class NotificationServiceTest {
     @DisplayName("중복 방지 키로 이미 있으면 새로 만들지 않고 0건이다")
     void createsNothingWhenDedupKeyAlreadyExists() {
         // given
-        when(userRepository.findActiveByInstitution("T001")).thenReturn(List.of(user(1, RoleType.NURSE)));
+        org.mockito.Mockito.doReturn(List.of(user(1, RoleType.NURSE))).when(userRepository).findActiveByInstitution("T001");
         when(repository.insertIgnore(any(), anyLong(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0);
 
         // when
@@ -116,6 +117,7 @@ class NotificationServiceTest {
     void listQueriesOwnerAndInstitutionOnlyAndRejectsUnknownType() {
         // given
         long userId = 5L;
+        when(repository.search(any(), any(), any(), anyBoolean(), any())).thenReturn(org.springframework.data.domain.Page.empty());
 
         // when
         service.list(userId, "TREATMENT_CALLED", true, 0, 9999);

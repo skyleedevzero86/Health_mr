@@ -500,7 +500,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
             throw new BusinessException("접수 진료과가 없습니다.");
         }
 
-        UserEntity defaultDoctor = resolveDoctor(checkIn.getUserEntity().getId());
+        UserEntity defaultDoctor = resolveDoctor(checkIn.getUserEntity() != null ? checkIn.getUserEntity().getId() : null);
 
         TreatmentEntity treatment = TreatmentEntity.builder()
                 .checkInEntity(checkIn)

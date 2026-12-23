@@ -9,6 +9,7 @@ import com.sleekydz86.core.security.encryption.BlindIndexService;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.domain.common.valueobject.PatientNumber;
+import com.sleekydz86.domain.patient.dto.PatientDuplicateResponse;
 import com.sleekydz86.domain.patient.dto.PatientRegisterRequest;
 import com.sleekydz86.domain.patient.dto.PatientSearchRequest;
 import com.sleekydz86.domain.patient.dto.PatientUpdateRequest;
@@ -24,7 +25,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Locale;
 
 @Slf4j
@@ -87,6 +91,27 @@ public class PatientService implements BaseService<PatientEntity, Long> {
         List<PatientEntity> patients = getRecentPatients(days);
         auditService.logRead(userId, "Patient", "recent:" + days, reason);
         return patients;
+    }
+
+    @Transactional
+    public List<PatientDuplicateResponse> readDuplicateCandidates(Long userId, Long patientNo, String reason) {
+        String institution = TenantContext.requireTenantId();
+        PatientEntity patient = getPatientInCurrentInstitution(patientNo);
+        Map<Long, PatientEntity> candidates = new LinkedHashMap<>();
+        patientRepository.findByPatientNameAndInttCd(patient.getPatientName(), institution)
+                .forEach(found -> candidates.put(found.getPatientNoValue(), found));
+        if (patient.getTelHmac() != null) {
+            patientRepository.findByTelHmacAndInttCd(patient.getTelHmac(), institution)
+                    .forEach(found -> candidates.put(found.getPatientNoValue(), found));
+        }
+        candidates.remove(patientNo);
+        auditService.logRead(userId, "Patient", "duplicates:" + patientNo, reason);
+        return candidates.values().stream()
+                .map(found -> new PatientDuplicateResponse(found.getPatientNoValue(), found.getPatientName(),
+                        Objects.equals(patient.getPatientName(), found.getPatientName()),
+                        patient.getPatientBirth() != null && patient.getPatientBirth().equals(found.getPatientBirth()),
+                        patient.getTelHmac() != null && patient.getTelHmac().equals(found.getTelHmac())))
+                .toList();
     }
 
     public List<PatientEntity> searchPatientsByName(String name) {

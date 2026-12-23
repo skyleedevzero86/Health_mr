@@ -67,7 +67,7 @@ class PaymentQualificationReadAuditTest {
     void setUp() {
         auditService = mock(AuditService.class);
         paymentRepository = mock(PaymentRepository.class);
-        paymentService = spy(new PaymentService(paymentRepository, null, null, null, null, null, null, null, auditService));
+        paymentService = spy(new PaymentService(paymentRepository, null, null, null, null, null, null, null, auditService, null, null));
         qualificationService = spy(new QualificationService(WebClient.builder(), null, null, auditService, "http://localhost"));
         HandlerMethodArgumentResolver authUser = new HandlerMethodArgumentResolver() {
             @Override
@@ -82,7 +82,10 @@ class PaymentQualificationReadAuditTest {
             }
         };
         mockMvc = MockMvcBuilders.standaloneSetup(
-                        new PaymentController(paymentService, mock(PaymentStatisticsService.class), mock(ExcelExportService.class), paymentRepository))
+                        new PaymentController(paymentService, mock(PaymentStatisticsService.class), mock(ExcelExportService.class), paymentRepository,
+                                mock(com.sleekydz86.finance.payment.service.PaymentRegistrationService.class),
+                                mock(com.sleekydz86.finance.permission.grant.FinancePermissionService.class),
+                                mock(com.sleekydz86.finance.payment.service.PaymentBasisGate.class)))
                 .setCustomArgumentResolvers(authUser, new PageableHandlerMethodArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment()))
                 .build();

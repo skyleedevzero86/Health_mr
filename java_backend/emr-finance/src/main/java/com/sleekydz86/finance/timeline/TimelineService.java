@@ -5,11 +5,8 @@ import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.patient.service.PatientService;
 import com.sleekydz86.domain.user.service.UserService;
 import com.sleekydz86.domain.user.type.RoleType;
-import com.sleekydz86.emrclinical.checkin.repository.CheckInRepository;
-import com.sleekydz86.emrclinical.diagnosis.repository.DiagnosisCertificateRepository;
-import com.sleekydz86.emrclinical.prescription.repository.PrescriptionRepository;
-import com.sleekydz86.emrclinical.reservation.repository.ReservationRepository;
-import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
+import com.sleekydz86.emrclinical.history.PatientHistoryQuery;
+import com.sleekydz86.emrclinical.diagnosis.service.DiagnosisCertificateQuery;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -46,18 +43,15 @@ public class TimelineService {
     private final PatientService patientService;
     private final UserService userService;
     private final AuditService auditService;
-    private final CheckInRepository checkInRepository;
-    private final ReservationRepository reservationRepository;
-    private final TreatmentRepository treatmentRepository;
-    private final PrescriptionRepository prescriptionRepository;
+    private final PatientHistoryQuery historyQuery;
     private final PaymentRepository paymentRepository;
-    private final DiagnosisCertificateRepository certificateRepository;
+    private final DiagnosisCertificateQuery certificateQuery;
 
     public static Set<TimelineType> allowedFor(RoleType role) {
         return ALLOWED.getOrDefault(role, EnumSet.noneOf(TimelineType.class));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public TimelinePage getTimeline(Long userId, Long patientNo, LocalDate from, LocalDate to,
                                     Set<TimelineType> requested, int page, int size) {
         String institution = TenantContext.requireTenantId();
@@ -77,7 +71,7 @@ public class TimelineService {
         PageRequest limit = PageRequest.of(0, SOURCE_LIMIT);
 
         if (types.contains(TimelineType.CHECKIN)) {
-            var rows = checkInRepository.findByPatientNoAndInttCd(patientNo, institution);
+            var rows = historyQuery.checkIns(patientNo, institution);
             truncated |= rows.size() > SOURCE_LIMIT;
             rows.stream().sorted(Comparator.comparing(c -> c.getCheckInDate(), Comparator.nullsLast(Comparator.reverseOrder())))
                     .limit(SOURCE_LIMIT)
@@ -86,14 +80,14 @@ public class TimelineService {
                             c.getCheckInStatus() == null ? null : c.getCheckInStatus().name(), String.valueOf(c.getCheckInId()))));
         }
         if (types.contains(TimelineType.RESERVATION)) {
-            var rows = reservationRepository.findByPatientNoAndInttCd(patientNo, institution,
+            var rows = historyQuery.reservations(patientNo, institution,
                     PageRequest.of(0, SOURCE_LIMIT, Sort.by(Sort.Direction.DESC, "reservationDate")));
             truncated |= rows.getTotalElements() > SOURCE_LIMIT;
             rows.forEach(r -> all.add(new TimelineEvent(TimelineType.RESERVATION, TimelineType.RESERVATION.getLabel(), r.getReservationDate(),
                     "예약", r.getReservationStatus() == null ? null : r.getReservationStatus().name(), String.valueOf(r.getReservationId()))));
         }
         if (types.contains(TimelineType.TREATMENT)) {
-            var rows = treatmentRepository.findByPatientNoAndInttCd(patientNo, institution,
+            var rows = historyQuery.treatments(patientNo, institution,
                     PageRequest.of(0, SOURCE_LIMIT, Sort.by(Sort.Direction.DESC, "treatmentDate")));
             truncated |= rows.getTotalElements() > SOURCE_LIMIT;
             rows.forEach(t -> all.add(new TimelineEvent(TimelineType.TREATMENT, TimelineType.TREATMENT.getLabel(), t.getTreatmentDate(),
@@ -101,7 +95,7 @@ public class TimelineService {
                     t.getTreatmentStatus() == null ? null : t.getTreatmentStatus().name(), String.valueOf(t.getTreatmentId()))));
         }
         if (types.contains(TimelineType.PRESCRIPTION)) {
-            var rows = prescriptionRepository.findByPatientNoAndInttCd(patientNo, institution,
+            var rows = historyQuery.prescriptions(patientNo, institution,
                     PageRequest.of(0, SOURCE_LIMIT, Sort.by(Sort.Direction.DESC, "prescriptionDate")));
             truncated |= rows.getTotalElements() > SOURCE_LIMIT;
             rows.forEach(p -> all.add(new TimelineEvent(TimelineType.PRESCRIPTION, TimelineType.PRESCRIPTION.getLabel(), p.getPrescriptionDate(),
@@ -115,7 +109,7 @@ public class TimelineService {
                     "수납", p.getPaymentStatus() == null ? null : p.getPaymentStatus().name(), String.valueOf(p.getPaymentId()))));
         }
         if (types.contains(TimelineType.CERTIFICATE)) {
-            var rows = certificateRepository.findByPatient_IdAndInttCd(patientNo, institution,
+            var rows = certificateQuery.findByPatient_IdAndInttCd(patientNo, institution,
                     PageRequest.of(0, SOURCE_LIMIT, Sort.by(Sort.Direction.DESC, "issuedAt")));
             truncated |= rows.getTotalElements() > SOURCE_LIMIT;
             rows.forEach(c -> all.add(new TimelineEvent(TimelineType.CERTIFICATE, TimelineType.CERTIFICATE.getLabel(), c.getIssuedAt(),

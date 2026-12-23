@@ -1,5 +1,7 @@
 package com.sleekydz86.app;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -10,9 +12,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,7 +26,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class SchemaValidateStartupMySqlTest {
 
     private static final String DATABASE = "schema_validate";
@@ -36,17 +35,14 @@ class SchemaValidateStartupMySqlTest {
     private static final String V26 = "V26__Add_patient_passport_enc_version_column.sql";
     private static final String V27 = "V27__Create_encryption_key_check_table.sql";
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName(DATABASE)
             .withUsername("test")
             .withPassword("test");
 
     @BeforeAll
     static void createBaselineFromEntities() throws Exception {
-        rootExecute("DROP DATABASE IF EXISTS " + DATABASE);
-        rootExecute("CREATE DATABASE " + DATABASE);
-        rootExecute("GRANT ALL PRIVILEGES ON " + DATABASE + ".* TO 'test'@'%'");
+        MYSQL.recreateDatabase();
         try (ConfigurableApplicationContext ignored = start("create")) {
             assertThat(ignored.isActive()).isTrue();
             createReservedWordLeaveTable();
@@ -164,7 +160,7 @@ class SchemaValidateStartupMySqlTest {
     }
 
     private static void createReservedWordLeaveTable() throws SQLException {
-        try (Connection connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+        try (Connection connection = MYSQL.adminConnection();
              Statement statement = connection.createStatement()) {
             statement.execute("CREATE TABLE IF NOT EXISTS `leave` ("
                     + "end_date date NOT NULL, start_date date NOT NULL, created_date datetime(6), "
@@ -172,17 +168,6 @@ class SchemaValidateStartupMySqlTest {
                     + "user_id bigint NOT NULL, intt_cd varchar(10), status varchar(20) NOT NULL, "
                     + "reason varchar(500), leave_type enum ('ANNUAL','ETC','SICK') NOT NULL, "
                     + "PRIMARY KEY (leave_id)) ENGINE=InnoDB");
-        }
-    }
-
-    private static String serverUrl() {
-        return "jdbc:mysql://" + MYSQL.getHost() + ":" + MYSQL.getMappedPort(MySQLContainer.MYSQL_PORT) + "/";
-    }
-
-    private static void rootExecute(String sql) throws SQLException {
-        try (Connection connection = DriverManager.getConnection(serverUrl(), "root", MYSQL.getPassword());
-             Statement statement = connection.createStatement()) {
-            statement.execute(sql);
         }
     }
 

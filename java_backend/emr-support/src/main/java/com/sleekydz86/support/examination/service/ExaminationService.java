@@ -119,28 +119,23 @@ public class ExaminationService {
         ExaminationEntity existingEntity = examinationRepository.findByExaminationId(examinationId)
                 .orElseThrow(() -> new RuntimeException("해당 검사 정보가 없습니다."));
 
-        EquipmentEntity foundEquipment = existingEntity.getEquipmentEntity();
-
         if (request.getEquipmentId() != null) {
-            foundEquipment = equipmentRepository.findByEquipmentId(request.getEquipmentId())
-                    .orElseThrow(() -> new RuntimeException("갱신하려는 해당 장비 정보가 없습니다."));
+            existingEntity.assignEquipment(equipmentRepository.findByEquipmentId(request.getEquipmentId())
+                    .orElseThrow(() -> new RuntimeException("갱신하려는 해당 장비 정보가 없습니다.")));
+        } else if (Boolean.TRUE.equals(request.getClearEquipment())) {
+            existingEntity.unassignEquipment();
         }
 
-        Long price = request.getExaminationPrice() != null && !request.getExaminationPrice().isBlank()
-                ? Long.parseLong(request.getExaminationPrice())
-                : existingEntity.getExaminationPrice();
-        
-        ExaminationEntity updatedEntity = ExaminationEntity.builder()
-                .examinationId(existingEntity.getExaminationId())
-                .equipmentEntity(foundEquipment)
-                .examinationName(request.getExaminationName() != null ? request.getExaminationName() : existingEntity.getExaminationName())
-                .examinationType(request.getExaminationType() != null ? request.getExaminationType() : existingEntity.getExaminationType())
-                .examinationConstraints(request.getExaminationConstraints() != null ? request.getExaminationConstraints() : existingEntity.getExaminationConstraints())
-                .examinationLocation(request.getExaminationLocation() != null ? request.getExaminationLocation() : existingEntity.getExaminationLocation())
-                .examinationPrice(price)
-                .build();
+        existingEntity.updateInfo(request.getExaminationName(), request.getExaminationType(),
+                request.getExaminationLocation());
+        if (request.getExaminationConstraints() != null) {
+            existingEntity.updateConstraints(request.getExaminationConstraints());
+        }
+        if (request.getExaminationPrice() != null && !request.getExaminationPrice().isBlank()) {
+            existingEntity.updatePrice(Long.parseLong(request.getExaminationPrice()));
+        }
 
-        return examinationRepository.save(updatedEntity);
+        return examinationRepository.save(existingEntity);
     }
 
     @Transactional

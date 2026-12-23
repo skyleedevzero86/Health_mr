@@ -83,6 +83,13 @@ public class CheckInEntity extends BaseEntity {
         refreshDuplicateSlot();
     }
 
+    public void reassign(UserEntity doctor) {
+        if (this.checkInStatus != CheckInStatus.PENDING) {
+            throw new IllegalStateException("대기 중인 접수만 담당 의사를 바꿀 수 있습니다.");
+        }
+        this.userEntity = doctor;
+    }
+
     public void complete() {
         this.checkInStatus = CheckInStatus.COMPLETED;
         refreshDuplicateSlot();

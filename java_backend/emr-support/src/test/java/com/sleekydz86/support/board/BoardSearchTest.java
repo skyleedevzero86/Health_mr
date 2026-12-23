@@ -66,7 +66,7 @@ class BoardSearchTest {
         TenantContext.setTenantIds(List.of("T001"));
         TenantContext.setTenantId("T001");
         lenient().when(userRepository.findById(1L)).thenReturn(Optional.of(mock(UserEntity.class)));
-        lenient().when(boardRepository.findVisibleBoards(any(), any(), any(), anyBoolean(), any(), any(), any(), any(), any()))
+        lenient().when(boardRepository.findVisibleBoards(any(), any(), any(), anyBoolean(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<BoardEntity>(List.of()));
     }
 
@@ -77,14 +77,31 @@ class BoardSearchTest {
 
     private String capturedPattern() {
         ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
-        verify(boardRepository).findVisibleBoards(any(), any(), any(), anyBoolean(), any(), captor.capture(), any(), any(), any());
+        verify(boardRepository).findVisibleBoards(any(), any(), any(), anyBoolean(), any(), captor.capture(), any(), any(), any(), any(), any());
         return captor.getValue();
     }
 
     private Pageable capturedPageable() {
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(boardRepository).findVisibleBoards(any(), any(), any(), anyBoolean(), any(), any(), any(), any(), captor.capture());
+        verify(boardRepository).findVisibleBoards(any(), any(), any(), anyBoolean(), any(), any(), any(), any(), any(), any(), captor.capture());
         return captor.getValue();
+    }
+
+    @Test
+    @DisplayName("작성자와 분류는 앞뒤 공백을 빼고 넘기며 빈 값은 조건에서 뺀다")
+    void passesAuthorAndTagConditions() {
+        // given
+        ArgumentCaptor<String> author = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> tag = ArgumentCaptor.forClass(String.class);
+
+        // when
+        boardService.getBoards(BoardType.NOTICE, null, null, "  김  ", "   ", pageable, 1L);
+
+        // then
+        verify(boardRepository).findVisibleBoards(any(), any(), any(), anyBoolean(), any(), any(), any(), any(),
+                author.capture(), tag.capture(), any());
+        assertEquals("%김%", author.getValue());
+        org.junit.jupiter.api.Assertions.assertNull(tag.getValue());
     }
 
     @Test
@@ -196,7 +213,7 @@ class BoardSearchTest {
 
         // then
         verify(boardRepository).findVisibleBoards(eq("T001"), any(), any(), eq(false), any(), any(),
-                eq(BoardType.NOTICE), eq(BoardType.DEPARTMENT), any());
+                eq(BoardType.NOTICE), eq(BoardType.DEPARTMENT), any(), any(), any());
     }
 
     @Test
@@ -209,7 +226,7 @@ class BoardSearchTest {
         boardService.getBoards(null, null, null, pageable, 1L);
 
         // then
-        verify(boardRepository).findVisibleBoards(eq(null), any(), any(), eq(false), any(), any(), any(), any(), any());
+        verify(boardRepository).findVisibleBoards(eq(null), any(), any(), eq(false), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

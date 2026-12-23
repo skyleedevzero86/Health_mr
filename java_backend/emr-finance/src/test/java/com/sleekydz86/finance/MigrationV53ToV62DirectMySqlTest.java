@@ -64,8 +64,13 @@ class MigrationV53ToV62DirectMySqlTest {
     }
 
     private void dropOwned() throws SQLException {
-        for (String table : OWNED_TABLES) {
-            statement.execute("DROP TABLE IF EXISTS " + table);
+        statement.execute("SET FOREIGN_KEY_CHECKS = 0");
+        try {
+            for (String table : OWNED_TABLES) {
+                statement.execute("DROP TABLE IF EXISTS " + table);
+            }
+        } finally {
+            statement.execute("SET FOREIGN_KEY_CHECKS = 1");
         }
     }
 

@@ -1,13 +1,12 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,7 +20,7 @@ import java.sql.Timestamp;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class PatientNumberMigrationMySqlTest {
 
     private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
@@ -29,8 +28,7 @@ class PatientNumberMigrationMySqlTest {
     private static final String V23 = "V23__Insert_patient_number_counter_start_value.sql";
     private static final String V24 = "V24__Add_patient_rrn_hmac_unique_index.sql";
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("patient_number")
             .withUsername("test")
             .withPassword("test");

@@ -36,6 +36,15 @@ public class IdempotencyService {
         return isDuplicate;
     }
 
+    public boolean claim(String key, String value, long ttl) {
+        return Boolean.TRUE.equals(redisTemplate.opsForValue()
+                .setIfAbsent(IDEMPOTENCY_PREFIX + key, value, ttl, TimeUnit.SECONDS));
+    }
+
+    public String read(String key) {
+        return redisTemplate.opsForValue().get(IDEMPOTENCY_PREFIX + key);
+    }
+
     public void saveResult(String key, Object result, long ttl) {
         try {
             String idempotencyKey = IDEMPOTENCY_PREFIX + key;

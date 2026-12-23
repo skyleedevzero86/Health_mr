@@ -29,9 +29,9 @@ public class EducationController {
     }
 
     @PostMapping("/courses")
-    @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<CourseResponse> createCourse(@RequestBody CourseRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(educationService.createCourse(request));
+    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
+    public ResponseEntity<CourseResponse> createCourse(@AuthUser Long userId, @RequestBody CourseRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(educationService.createCourse(userId, request));
     }
 
     @GetMapping("/records/my")
@@ -47,20 +47,20 @@ public class EducationController {
     }
 
     @GetMapping("/records/pending")
-    @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<List<RecordResponse>> pending() {
-        return ResponseEntity.ok(educationService.listPending());
+    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
+    public ResponseEntity<List<RecordResponse>> pending(@AuthUser Long userId) {
+        return ResponseEntity.ok(educationService.listPending(userId));
     }
 
     @PutMapping("/records/{recordId}/confirm")
-    @AuthRole(roles = {"ADMIN"})
+    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<Void> confirm(@AuthUser Long userId, @PathVariable Long recordId) {
         educationService.confirm(userId, recordId);
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/records/{recordId}/reject")
-    @AuthRole(roles = {"ADMIN"})
+    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<Void> reject(@AuthUser Long userId, @PathVariable Long recordId, @RequestBody RejectRequest request) {
         educationService.reject(userId, recordId, request == null ? null : request.reason());
         return ResponseEntity.noContent().build();

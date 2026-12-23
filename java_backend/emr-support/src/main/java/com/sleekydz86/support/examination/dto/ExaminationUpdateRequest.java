@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.dto;
 
+import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -20,6 +21,9 @@ public class ExaminationUpdateRequest {
 
     private String examinationLocation;
 
+    @Pattern(regexp = "^\\s*|\\d{1,15}$", message = "가격은 숫자로 입력해 주세요.")
     private String examinationPrice;
+
+    private Boolean clearEquipment;
 }
 

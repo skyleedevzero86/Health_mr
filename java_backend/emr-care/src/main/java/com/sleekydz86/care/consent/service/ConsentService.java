@@ -24,6 +24,7 @@ import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.repository.UserRepository;
@@ -56,6 +57,7 @@ public class ConsentService {
 
     public static final String DOCUMENT_TYPE = "CONSENT_FORM";
     private static final String AUDIT_ENTITY = "CONSENT";
+    private static final String CONSENT_NOT_FOUND = "동의서를 찾을 수 없습니다.";
     private static final long STALE_CONFIRM_MINUTES = 5;
     private static final int MAX_FIELD_LENGTH = 2000;
     private static final int MAX_STAFF = 20;
@@ -244,8 +246,9 @@ public class ConsentService {
 
     @Transactional
     public ConsentResponse correct(Long userId, Long consentId, String reason) {
-        ConsentInstanceEntity original = instanceRepository.findByIdForUpdate(consentId)
-                .orElseThrow(() -> new NotFoundException("동의서를 찾을 수 없습니다."));
+        String institution = TenantContext.requireTenantId();
+        ConsentInstanceEntity original = requireInstitution(instanceRepository.findByIdForUpdate(consentId)
+                .orElseThrow(() -> new NotFoundException(CONSENT_NOT_FOUND)), institution);
         if (reason == null || reason.isBlank() || reason.length() > 200) {
             throw new ValidationException("정정 사유는 1자에서 200자여야 합니다.");
         }
@@ -282,14 +285,14 @@ public class ConsentService {
         return toResponse(find(consentId));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public ConsentResponse get(Long userId, Long consentId, String reason) {
         ConsentInstanceEntity consent = find(consentId);
         auditService.logRead(userId, AUDIT_ENTITY, String.valueOf(consentId), reason);
         return toResponse(consent);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<ConsentResponse> listByPatient(Long userId, Long patientNo, String reason) {
         findPatient(patientNo);
         auditService.logRead(userId, AUDIT_ENTITY, "patient:" + patientNo, reason);
@@ -297,7 +300,7 @@ public class ConsentService {
                 .map(this::toResponse).toList();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<ConsentResponse> history(Long userId, Long consentId, String reason) {
         ConsentInstanceEntity root = find(consentId);
         while (root.getCorrectsConsentId() != null) {
@@ -371,12 +374,20 @@ public class ConsentService {
     }
 
     private ConsentInstanceEntity find(Long consentId) {
-        return instanceRepository.findById(consentId)
-                .orElseThrow(() -> new NotFoundException("동의서를 찾을 수 없습니다."));
+        String institution = TenantContext.requireTenantId();
+        return requireInstitution(instanceRepository.findById(consentId)
+                .orElseThrow(() -> new NotFoundException(CONSENT_NOT_FOUND)), institution);
+    }
+
+    private ConsentInstanceEntity requireInstitution(ConsentInstanceEntity consent, String institution) {
+        if (patientRepository.findByPatientNoAndInttCd(consent.getPatientNo(), institution).isEmpty()) {
+            throw new NotFoundException(CONSENT_NOT_FOUND);
+        }
+        return consent;
     }
 
     private PatientEntity findPatient(Long patientNo) {
-        return patientRepository.findByPatientNo(patientNo)
+        return patientRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다."));
     }
 

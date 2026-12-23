@@ -30,7 +30,10 @@ public class StaffStatusService {
     private final TreatmentRepository treatmentRepository;
 
     public List<StaffStatusResponse> getTodayStatuses(Long requesterId) {
-        String institution = TenantContext.requireTenantId();
+        return getTodayStatusesOf(TenantContext.requireTenantId(), requesterId);
+    }
+
+    public List<StaffStatusResponse> getTodayStatusesOf(String institution, Long requesterId) {
         LocalDateTime now = LocalDateTime.now();
         LocalDate today = now.toLocalDate();
 

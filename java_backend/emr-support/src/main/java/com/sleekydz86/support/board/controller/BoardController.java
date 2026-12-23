@@ -65,8 +65,10 @@ public class BoardController {
             @RequestParam(required = false) BoardType boardType,
             @RequestParam(required = false) Long departmentId,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String author,
+            @RequestParam(required = false) String tag,
             @PageableDefault(size = 20) Pageable pageable) {
-        BoardListResponse response = boardService.getBoards(boardType, departmentId, keyword, pageable, userId);
+        BoardListResponse response = boardService.getBoards(boardType, departmentId, keyword, author, tag, pageable, userId);
         return ResponseEntity.ok(Map.of(
                 "message", "게시판 목록 조회 성공",
                 "data", response

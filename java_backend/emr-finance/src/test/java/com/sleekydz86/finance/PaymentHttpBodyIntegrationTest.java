@@ -15,6 +15,10 @@ import com.sleekydz86.domain.department.type.DepartmentType;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.entity.UserEntity;
+import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
+import com.sleekydz86.domain.user.entity.UserInstitution;
+import com.sleekydz86.domain.institution.repository.InstitutionRepository;
+import com.sleekydz86.domain.institution.entity.InstitutionEntity;
 import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.type.AccountStatus;
 import com.sleekydz86.domain.user.type.Gender;
@@ -83,6 +87,9 @@ class PaymentHttpBodyIntegrationTest {
     private DistributedLockService distributedLockService;
 
     @MockitoBean
+    private com.sleekydz86.finance.qualification.service.QualificationService qualificationService;
+
+    @MockitoBean
     private RedisTemplate<String, Object> redisTemplate;
 
     @Autowired
@@ -90,6 +97,9 @@ class PaymentHttpBodyIntegrationTest {
 
     @MockitoBean
     private TreatmentCompletedEventListener treatmentCompletedEventListener;
+
+    @MockitoBean
+    private com.sleekydz86.finance.permission.grant.FinancePermissionService financePermissionService;
 
     @Autowired
     private PaymentController paymentController;
@@ -105,6 +115,12 @@ class PaymentHttpBodyIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private InstitutionRepository institutionRepository;
+
+    @Autowired
+    private UserInstitutionRepository userInstitutionRepository;
 
     @Autowired
     private DepartmentRepository departmentRepository;
@@ -127,11 +143,28 @@ class PaymentHttpBodyIntegrationTest {
     private MockMvc mockMvc;
 
     @BeforeEach
+    void confirmQualification() {
+        var qualifications = new com.sleekydz86.finance.qualification.dto.AllQualificationsResponse();
+        when(qualificationService.getVerifiedQualifications(anyLong()))
+                .thenReturn(reactor.core.publisher.Mono.just(qualifications));
+        when(qualificationService.getAllQualifications(anyLong()))
+                .thenReturn(reactor.core.publisher.Mono.just(qualifications));
+    }
+
+    @BeforeEach
     void setUp() {
+        com.sleekydz86.core.tenant.TenantContext.clear();
+        com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T001"));
+        com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
         stubInfrastructure();
         mockMvc = MockMvcBuilders.standaloneSetup(paymentController)
                 .setControllerAdvice(new GlobalExceptionHandler(environment))
                 .build();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() {
+        com.sleekydz86.core.tenant.TenantContext.clear();
     }
 
     @Test
@@ -216,10 +249,10 @@ class PaymentHttpBodyIntegrationTest {
                 "user", null, List.of(new SimpleGrantedAuthority("ROLE_DOCTOR"))));
         HandlerMethod complete = new HandlerMethod(paymentController,
                 PaymentController.class.getMethod("completePayment", Long.class,
-                        com.sleekydz86.finance.payment.dto.PaymentCompleteRequest.class));
+                        com.sleekydz86.finance.payment.dto.PaymentCompleteRequest.class, Long.class));
         HandlerMethod cancel = new HandlerMethod(paymentController,
                 PaymentController.class.getMethod("cancelPayment", Long.class,
-                        com.sleekydz86.finance.payment.dto.PaymentCancelRequest.class));
+                        com.sleekydz86.finance.payment.dto.PaymentCancelRequest.class, Long.class));
         MockHttpServletResponse completeResponse = new MockHttpServletResponse();
         MockHttpServletResponse cancelResponse = new MockHttpServletResponse();
 
@@ -304,6 +337,21 @@ class PaymentHttpBodyIntegrationTest {
     }
 
     private UserEntity saveDoctor(String loginId) {
+        UserEntity doctor = newDoctor(loginId);
+        InstitutionEntity institution = institutionRepository.findByInstitutionCode("T001")
+                .orElseGet(() -> institutionRepository.saveAndFlush(InstitutionEntity.builder()
+                        .institutionCode("T001")
+                        .institutionName("test-institution")
+                        .build()));
+        userInstitutionRepository.saveAndFlush(UserInstitution.builder()
+                .user(doctor)
+                .institution(institution)
+                .isPrimary(true)
+                .build());
+        return doctor;
+    }
+
+    private UserEntity newDoctor(String loginId) {
         return userRepository.save(UserEntity.builder()
                 .role(RoleType.DOCTOR)
                 .accountStatus(AccountStatus.ACTIVE)

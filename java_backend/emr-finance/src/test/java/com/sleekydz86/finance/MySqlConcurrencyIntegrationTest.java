@@ -63,6 +63,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.sleekydz86.finance.payment.dto.PaymentRegisterRequest;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -151,8 +152,20 @@ class MySqlConcurrencyIntegrationTest {
     @Autowired
     private PaymentRepository paymentRepository;
 
+    @MockitoBean
+    private com.sleekydz86.finance.permission.grant.FinancePermissionService financePermissionService;
+
     @Autowired
     private PaymentController paymentController;
+
+    @Autowired
+    private com.sleekydz86.emrclinical.diagnosis.service.DiagnosisCertificateService diagnosisCertificateService;
+
+    @Autowired
+    private com.sleekydz86.emrclinical.diagnosis.repository.DiagnosisCertificateRepository diagnosisCertificateRepository;
+
+    @Autowired
+    private com.sleekydz86.emrclinical.diagnosis.repository.KcdCodeRepository kcdCodeRepository;
 
     @Autowired
     private AuditRepository auditRepository;
@@ -205,6 +218,172 @@ class MySqlConcurrencyIntegrationTest {
     }
 
     @Test
+    @DisplayName("다른 기관 번호로 수납 완료를 시도하면 찾을 수 없음이고 결제 상태와 금액과 승인 정보가 그대로다")
+    void completingPaymentOfOtherInstitutionLeavesPaymentUntouched() {
+        // given
+        Fixture fixture = createFixture();
+        PaymentEntity payment = savePayment(fixture.treatment(), fixture.patient(), PaymentStatus.UNPAID, 0L, 10000L);
+        authenticate(fixture.doctor().getId());
+        Long paymentId = payment.getPaymentId();
+
+        // when
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of("T002"));
+        TenantContext.setTenantId("T002");
+        Throwable thrown = catchThrowable(() -> paymentService.completePayment(paymentId, completeRequest()));
+        enterTenant();
+
+        // then
+        assertThat(thrown).isInstanceOf(com.sleekydz86.core.common.exception.custom.NotFoundException.class);
+        PaymentEntity after = paymentRepository.findDetailByIdAndInttCd(paymentId, TEST_INSTITUTION).orElseThrow();
+        assertThat(after.getPaymentStatus()).isEqualTo(PaymentStatus.UNPAID);
+        assertThat(after.getPaymentRemainMoney().getValue()).isEqualTo(10000L);
+        assertThat(after.getPaymentCurrentMoney().getValue()).isEqualTo(0L);
+        assertThat(after.getApprovalNumber()).isNull();
+        assertThat(after.getCardCompany()).isNull();
+        List<AuditEntity> successAudits = auditRepository.findAll().stream()
+                .filter(audit -> audit.getUserId().equals(fixture.doctor().getId()))
+                .filter(audit -> "PaymentService".equals(audit.getEntityType()))
+                .filter(audit -> "UPDATE".equals(audit.getActionType()))
+                .filter(audit -> "SUCCESS".equals(audit.getOutcome()))
+                .toList();
+        assertThat(successAudits).isEmpty();
+    }
+
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Test
+    @DisplayName("다른 기관 현재 기관으로 갱신 문장을 직접 실행하면 갱신 건수가 0 이고 롤백 전에도 행이 그대로다")
+    void markPaidUpdateStatementDoesNotTouchOtherInstitutionRow() {
+        // given
+        Fixture fixture = createFixture();
+        PaymentEntity payment = savePayment(fixture.treatment(), fixture.patient(), PaymentStatus.UNPAID, 0L, 10000L);
+        Long paymentId = payment.getPaymentId();
+        var template = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of("T002"));
+        TenantContext.setTenantId("T002");
+
+        // when
+        int[] updatedAndStatusInsideTransaction = new int[2];
+        template.executeWithoutResult(status -> {
+            updatedAndStatusInsideTransaction[0] = paymentRepository.markPaidIfOpen(
+                    paymentId, PaymentStatus.PAID, com.sleekydz86.finance.type.PaymentMethod.CARD, "other", "card",
+                    LocalDateTime.now(), List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL), "T002");
+            updatedAndStatusInsideTransaction[1] = paymentRepository.findById(paymentId)
+                    .map(found -> found.getPaymentStatus() == PaymentStatus.PAID ? 1 : 0).orElse(-1);
+            status.setRollbackOnly();
+        });
+        enterTenant();
+
+        // then
+        assertThat(updatedAndStatusInsideTransaction[0]).isZero();
+        assertThat(updatedAndStatusInsideTransaction[1]).isZero();
+        assertThat(paymentRepository.findDetailByIdAndInttCd(paymentId, TEST_INSTITUTION).orElseThrow().getPaymentStatus())
+                .isEqualTo(PaymentStatus.UNPAID);
+    }
+
+    @Test
+    @DisplayName("같은 기관 수납 완료는 상태와 금액이 바뀌고 성공 감사 기록이 남는다")
+    void completingPaymentOfSameInstitutionChangesPaymentAndWritesAudit() {
+        // given
+        Fixture fixture = createFixture();
+        PaymentEntity payment = savePayment(fixture.treatment(), fixture.patient(), PaymentStatus.UNPAID, 0L, 10000L);
+        authenticate(fixture.doctor().getId());
+
+        // when
+        PaymentResponse response = paymentService.completePayment(payment.getPaymentId(), completeRequest());
+
+        // then
+        assertThat(response.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        PaymentEntity after = paymentRepository.findDetailByIdAndInttCd(payment.getPaymentId(), TEST_INSTITUTION).orElseThrow();
+        assertThat(after.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(after.getPaymentRemainMoney().getValue()).isEqualTo(0L);
+        assertThat(after.getPaymentCurrentMoney().getValue()).isEqualTo(10000L);
+        assertThat(after.getApprovalNumber()).isEqualTo("approval");
+        long successAudits = auditRepository.findAll().stream()
+                .filter(audit -> audit.getUserId().equals(fixture.doctor().getId()))
+                .filter(audit -> "PaymentService".equals(audit.getEntityType()))
+                .filter(audit -> "UPDATE".equals(audit.getActionType()))
+                .filter(audit -> "SUCCESS".equals(audit.getOutcome()))
+                .count();
+        assertThat(successAudits).isEqualTo(1L);
+    }
+
+    private com.sleekydz86.emrclinical.diagnosis.dto.DiagnosisCertificateCreateRequest certificateRequest(Fixture fixture) {
+        if (kcdCodeRepository.findByCode("J00").isEmpty()) {
+            kcdCodeRepository.saveAndFlush(com.sleekydz86.emrclinical.diagnosis.entity.KcdCodeEntity.builder()
+                    .code("J00").nameKorean("급성 비인두염").build());
+        }
+        var request = new com.sleekydz86.emrclinical.diagnosis.dto.DiagnosisCertificateCreateRequest();
+        request.setPatientId(fixture.patient().getPatientNoValue());
+        request.setDoctorId(fixture.doctor().getId());
+        request.setKcdCode("J00");
+        request.setDiagnosisName("급성 비인두염");
+        request.setDiagnosisDate(java.time.LocalDate.now());
+        return request;
+    }
+
+    @Test
+    @DisplayName("진단서 번호는 현재 기관 날짜 순번 형식이고 일반 의사 발급은 기관 코드가 채워진다")
+    void doctorIssuedCertificateCarriesInstitutionAndNumberFormat() {
+        // given
+        Fixture fixture = createFixtureWithoutTreatment();
+
+        // when
+        var certificate = diagnosisCertificateService.issue(fixture.doctor().getId(), certificateRequest(fixture));
+
+        // then
+        assertThat(certificate.getCertificateNumber())
+                .matches("DC-" + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) + "-\\d{4}");
+        assertThat(certificate.getInttCd()).isEqualTo(TEST_INSTITUTION);
+    }
+
+    @Test
+    @DisplayName("관리자 컨텍스트 발급도 기관 코드가 저장되고 기관 코드 없이 직접 넣은 같은 번호는 여전히 통과한다")
+    void adminContextCertificateCarriesInstitutionWhileNullRowStillEvadesConstraint() {
+        // given
+        Fixture fixture = createFixtureWithoutTreatment();
+        TenantContext.setAdmin(true);
+
+        // when
+        var first = diagnosisCertificateService.issue(fixture.doctor().getId(), certificateRequest(fixture));
+        var duplicate = diagnosisCertificateRepository.saveAndFlush(
+                com.sleekydz86.emrclinical.diagnosis.entity.DiagnosisCertificateEntity.builder()
+                        .certificateNumber(first.getCertificateNumber())
+                        .patient(first.getPatient()).doctor(first.getDoctor()).kcdCode(first.getKcdCode())
+                        .diagnosisName("중복 번호 확인").diagnosisDate(java.time.LocalDate.now())
+                        .issuedAt(java.time.LocalDateTime.now()).build());
+        TenantContext.setAdmin(false);
+
+        // then
+        assertThat(first.getInttCd()).isEqualTo(TEST_INSTITUTION);
+        assertThat(duplicate.getInttCd()).isNull();
+        assertThat(duplicate.getCertificateNumber()).isEqualTo(first.getCertificateNumber());
+        assertThat(duplicate.getCertificateId()).isNotEqualTo(first.getCertificateId());
+    }
+
+    @Test
+    @DisplayName("기관 코드가 있는 같은 번호는 복합 유일 제약이 막는다")
+    void sameInstitutionAndNumberIsRejectedByUniqueConstraint() {
+        // given
+        Fixture fixture = createFixtureWithoutTreatment();
+        var first = diagnosisCertificateService.issue(fixture.doctor().getId(), certificateRequest(fixture));
+
+        // when
+        Throwable thrown = catchThrowable(() -> diagnosisCertificateRepository.saveAndFlush(
+                com.sleekydz86.emrclinical.diagnosis.entity.DiagnosisCertificateEntity.builder()
+                        .certificateNumber(first.getCertificateNumber())
+                        .patient(first.getPatient()).doctor(first.getDoctor()).kcdCode(first.getKcdCode())
+                        .diagnosisName("중복 번호 확인").diagnosisDate(java.time.LocalDate.now())
+                        .issuedAt(java.time.LocalDateTime.now()).build()));
+
+        // then
+        assertThat(thrown).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
     @DisplayName("concurrent payment completion changes state once and retry is already processed")
     void concurrentPaymentCompletionIsAppliedOnce() throws Exception {
         // given
@@ -230,7 +409,7 @@ class MySqlConcurrencyIntegrationTest {
         assertThat(responses.stream().filter(response -> !response.isAlreadyProcessed())).hasSize(1);
         PaymentResponse retry = paymentService.completePayment(payment.getPaymentId(), request);
         assertThat(retry.isAlreadyProcessed()).isTrue();
-        ResponseEntity<Map<String, Object>> apiRetry = paymentController.completePayment(payment.getPaymentId(), request);
+        ResponseEntity<Map<String, Object>> apiRetry = paymentController.completePayment(payment.getPaymentId(), request, 1L);
         assertThat(apiRetry.getStatusCode().value()).isEqualTo(200);
         assertThat(((PaymentResponse) apiRetry.getBody().get("data")).isAlreadyProcessed()).isTrue();
     }
@@ -332,12 +511,12 @@ class MySqlConcurrencyIntegrationTest {
         assertThat(treatmentService.getTreatmentById(unpaidFixture.treatment().getTreatmentId()).getTreatmentStatus())
                 .isEqualTo(TreatmentStatus.CANCELLED);
         assertThatThrownBy(() -> paymentService.refundPayment(
-                unpaid.getPaymentId(), new PaymentRefundRequest(10000L, PaymentMethod.CASH)))
+                unpaid.getPaymentId(), new PaymentRefundRequest(10000L, PaymentMethod.CASH), "refund-unpaid-0001"))
                 .isInstanceOf(BusinessException.class);
 
         // when
         PaymentResponse refunded = paymentService.refundPayment(
-                paid.getPaymentId(), new PaymentRefundRequest(10000L, PaymentMethod.CASH));
+                paid.getPaymentId(), new PaymentRefundRequest(10000L, PaymentMethod.CASH), "refund-paid-0001");
 
         // then
         assertThat(refunded.getPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
@@ -606,6 +785,66 @@ class MySqlConcurrencyIntegrationTest {
         return paymentService.completePayment(paymentId, request);
     }
 
+    @Test
+    @DisplayName("요청 정보 없이 두 진료의 수납을 등록해도 각자의 수납이 만들어진다")
+    void registrationWithoutRequestHeaderCreatesOwnPayment() {
+        // given
+        org.mockito.Mockito.doReturn(org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class))
+                .when(redisTemplate).opsForValue();
+        Fixture first = createCompletedTreatmentFixture();
+        Fixture second = createCompletedTreatmentFixture();
+
+        // when
+        PaymentResponse firstPayment = paymentService.registerPayment(registerRequest(first));
+        PaymentResponse secondPayment = paymentService.registerPayment(registerRequest(second));
+
+        // then
+        assertThat(secondPayment.getTreatmentId()).isEqualTo(second.treatment().getTreatmentId());
+        assertThat(secondPayment.getPaymentId()).isNotEqualTo(firstPayment.getPaymentId());
+    }
+
+    @Test
+    @DisplayName("수납을 완료하면 받은 금액은 총금액이 아니라 본인부담금이다")
+    void completionRecordsSelfPayAsReceived() {
+        // given
+        Fixture fixture = createFixture();
+        PaymentEntity payment = paymentRepository.saveAndFlush(PaymentEntity.builder()
+                .treatmentEntity(fixture.treatment())
+                .patientEntity(fixture.patient())
+                .paymentStatus(PaymentStatus.UNPAID)
+                .paymentTotalAmount(Money.of(10000L))
+                .paymentSelfPay(Money.of(3000L))
+                .paymentInsuranceMoney(Money.of(7000L))
+                .paymentCurrentMoney(Money.zero())
+                .paymentAmount(Money.zero())
+                .paymentRemainMoney(Money.of(3000L))
+                .paymentMethod(PaymentMethod.CASH)
+                .paymentDate(LocalDateTime.now())
+                .build());
+
+        // when
+        PaymentResponse paid = paymentService.completePayment(payment.getPaymentId(), completeRequest());
+
+        // then
+        assertThat(paid.getPaymentCurrentMoney()).isEqualTo(3000L);
+        assertThat(paid.getPaymentRemainMoney()).isZero();
+    }
+
+    private PaymentRegisterRequest registerRequest(Fixture fixture) {
+        PaymentRegisterRequest request = new PaymentRegisterRequest();
+        request.setTreatmentId(fixture.treatment().getTreatmentId());
+        request.setPaymentMethod(PaymentMethod.CASH);
+        return request;
+    }
+
+    private Fixture createCompletedTreatmentFixture() {
+        Fixture fixture = createFixture();
+        treatmentService.startTreatment(fixture.treatment().getTreatmentId());
+        treatmentService.completeTreatment(fixture.treatment().getTreatmentId(),
+                new com.sleekydz86.emrclinical.treatment.dto.TreatmentCompleteRequest());
+        return fixture;
+    }
+
     private TreatmentEntity createTreatmentTogether(
             TreatmentCreateRequest request,
             CountDownLatch ready,
@@ -693,7 +932,7 @@ class MySqlConcurrencyIntegrationTest {
         PrescriptionEntity prescription = prescriptionService.registerPrescription(request);
         prescription.prescribe();
         prescriptionRepository.saveAndFlush(prescription);
-        prescriptionService.dispensePrescription(prescription.getPrescriptionId());
+        prescriptionService.dispensePrescription(fixture.doctor().getId(), prescription.getPrescriptionId());
         return prescriptionService.getPrescriptionById(prescription.getPrescriptionId());
     }
 

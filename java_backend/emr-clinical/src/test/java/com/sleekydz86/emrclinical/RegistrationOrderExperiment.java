@@ -39,6 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 abstract class RegistrationOrderExperiment {
 
+    private static final org.slf4j.Logger log = LoggerFactory.getLogger(RegistrationOrderExperiment.class);
+
     private static final String RRN = "900101-1234567";
     private static final int ROUNDS = 10;
     private static final int THREADS = 8;
@@ -215,15 +217,13 @@ abstract class RegistrationOrderExperiment {
         String currentLoad = load(patientService::registerPatient);
 
         // then
-        System.out.println("EXPERIMENT isolation=" + isolation + " rounds=" + ROUNDS + " threads=" + THREADS);
-        System.out.println("EXPERIMENT race previous success=" + previous[0] + " rejected=" + previous[1]
-                + " maxPatients=" + previous[2] + " uniqueViolationLogs=" + previous[3]);
-        System.out.println("EXPERIMENT race current success=" + current[0] + " rejected=" + current[1]
-                + " maxPatients=" + current[2] + " uniqueViolationLogs=" + current[3]);
-        System.out.println("EXPERIMENT load patients=" + LOAD_PATIENTS + " repeats=" + LOAD_REPEATS
-                + " previous " + previousLoad);
-        System.out.println("EXPERIMENT load patients=" + LOAD_PATIENTS + " repeats=" + LOAD_REPEATS
-                + " current " + currentLoad);
+        log.info("실험 격리 수준={} 반복={} 스레드={}", isolation, ROUNDS, THREADS);
+        log.info("실험 경합 이전 방식 성공={} 거부={} 최대 환자 수={} 유일키 위반 로그={}",
+                previous[0], previous[1], previous[2], previous[3]);
+        log.info("실험 경합 현재 방식 성공={} 거부={} 최대 환자 수={} 유일키 위반 로그={}",
+                current[0], current[1], current[2], current[3]);
+        log.info("실험 부하 환자 수={} 반복={} 이전 방식 {}", LOAD_PATIENTS, LOAD_REPEATS, previousLoad);
+        log.info("실험 부하 환자 수={} 반복={} 현재 방식 {}", LOAD_PATIENTS, LOAD_REPEATS, currentLoad);
         assertThat(isolation).isEqualTo(expectedIsolation());
         assertThat(previous[2]).isEqualTo(1L);
         assertThat(current[2]).isEqualTo(1L);

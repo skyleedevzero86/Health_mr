@@ -44,6 +44,9 @@ public class PaymentDetailResponse extends PaymentResponse {
         response.setApprovalNumber(entity.getApprovalNumber());
         response.setApprovalDate(entity.getApprovalDate());
         response.setCardCompany(entity.getCardCompany());
+        response.setAmountCheckRequired(entity.isAmountCheckRequired());
+        response.setRefundDueAmount(entity.getRefundDueAmount());
+        response.setRefundableAmount(entity.getRefundableAmount());
 
         response.setCancelReason(entity.getCancelReason());
         response.setRefundAmount(entity.getRefundAmountValue());

@@ -25,4 +25,5 @@ dependencies {
     testImplementation(platform("org.testcontainers:testcontainers-bom:1.21.2"))
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:mysql")
+    testImplementation(testFixtures(project(":emr-core")))
 }

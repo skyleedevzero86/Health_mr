@@ -1,12 +1,11 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,15 +16,14 @@ import java.sql.Statement;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class MySqlMigrationScriptTest {
 
     private static final Path SCRIPT = Path.of("..", "db", "mysql", "migration", "V2__Add_audit_log_reason_column.sql");
     private static final Path DOCUMENT_SCRIPT = Path.of("..", "db", "mysql", "migration", "V3__Create_document_tables.sql");
     private static final Path ROLE_SCRIPT = Path.of("..", "db", "mysql", "migration", "V1__Expand_role_columns.sql");
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("emr_migration_test")
             .withUsername("test")
             .withPassword("test");

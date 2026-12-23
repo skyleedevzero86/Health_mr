@@ -46,7 +46,7 @@ public class BoardStatisticsService {
                 null,
                 null,
                 BoardType.NOTICE,
-                BoardType.DEPARTMENT,
+                BoardType.DEPARTMENT, null, null,
                 org.springframework.data.domain.Pageable.unpaged()
         ).getContent();
     }

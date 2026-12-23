@@ -135,21 +135,24 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         return toResponse(saved, fileCount);
     }
 
+    @Transactional
     public BoardDetailResponse getBoard(Long boardId, Long userId) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
-        BoardEntity board = loadReadableBoard(boardId, user);
+        loadReadableBoard(boardId, user);
+        if (boardRepository.increaseViewCount(boardId) == 0) {
+            throw new NotFoundException(BoardAccessPolicy.NOT_FOUND_MESSAGE);
+        }
+        BoardEntity board = boardRepository.findByBoardId(boardId)
+                .orElseThrow(() -> new NotFoundException(BoardAccessPolicy.NOT_FOUND_MESSAGE));
 
-        if (!boardViewRepository.existsByBoard_BoardIdAndUser_Id(boardId, userId)) {
+        if (boardViewRepository.lockByBoardAndUser(boardId, userId).isEmpty()) {
             BoardViewEntity boardView = BoardViewEntity.builder()
                     .board(board)
-                    .user(user)
+                    .user(userRepository.getReferenceById(userId))
                     .build();
             boardViewRepository.save(boardView);
         }
-
-        board.increaseViewCount();
-        boardRepository.save(board);
 
         List<String> hashtags = getHashtags(boardId);
         List<com.sleekydz86.support.board.dto.response.CommentResponse> comments = getComments(board);
@@ -174,6 +177,13 @@ public class BoardService implements BaseService<BoardEntity, Long> {
     }
 
     public BoardListResponse getBoards(BoardType boardType, Long departmentId, String keyword, Pageable pageable, Long userId) {
+        return getBoards(boardType, departmentId, keyword, null, null, pageable, userId);
+    }
+
+    public BoardListResponse getBoards(BoardType boardType, Long departmentId, String keyword, String author, String tag,
+                                       Pageable pageable, Long userId) {
+        String authorWord = author == null ? "" : author.trim();
+        String tagWord = tag == null || tag.isBlank() ? null : tag.trim();
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
 
@@ -195,6 +205,8 @@ public class BoardService implements BaseService<BoardEntity, Long> {
                 search ? BoardAccessPolicy.likePattern(word) : null,
                 BoardType.NOTICE,
                 BoardType.DEPARTMENT,
+                authorWord.isEmpty() || authorWord.length() > MAX_KEYWORD_LENGTH ? null : BoardAccessPolicy.likePattern(authorWord),
+                tagWord,
                 pageable);
 
         List<BoardResponse> responses = boardPage.getContent().stream()
@@ -340,6 +352,8 @@ public class BoardService implements BaseService<BoardEntity, Long> {
                 null,
                 BoardType.NOTICE,
                 BoardType.DEPARTMENT,
+                null,
+                null,
                 org.springframework.data.domain.PageRequest.of(0, 100,
                         Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "boardId")))
         ).getContent().stream()

@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.core.security.encryption.BlindIndexService;
 import com.sleekydz86.core.security.encryption.EncryptionService;
 import com.sleekydz86.core.security.keycheck.KeyIntegrityGuard;
@@ -27,9 +29,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -52,12 +51,11 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 })
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 @org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class PatientPassportMigrationRunnerMySqlTest {
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("passport_runner")
             .withUsername("test")
             .withPassword("test");
@@ -142,7 +140,7 @@ class PatientPassportMigrationRunnerMySqlTest {
     }
 
     private void rootExecute(String sql) throws SQLException {
-        try (Connection connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+        try (Connection connection = MYSQL.adminConnection();
              Statement statement = connection.createStatement()) {
             statement.execute(sql);
         }

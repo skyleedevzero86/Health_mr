@@ -107,7 +107,8 @@ class RolePermissionTableTest {
             "Holiday,register,STAFF,true", "Holiday,register,DOCTOR,false", "Holiday,list,WAIT,true",
             "Recess,update,STAFF,true", "Recess,update,NURSE,false", "Recess,list,WAIT,true",
             "User,getUserById,PHARMACIST,true", "User,getUserById,WAIT,false",
-            "User,getUsersByRole,STAFF,true", "User,getUsersByRole,PHARMACIST,false"
+            "User,getUsersByRole,STAFF,true", "User,getUsersByRole,PHARMACIST,false",
+            "User,changeDepartment,ADMIN,true", "User,changeDepartment,STAFF,false"
     })
     @DisplayName("역할별 허용 여부가 권한 표와 같다")
     void rolesFollowPermissionTable(String controller, String method, String role, boolean allowed) throws Exception {

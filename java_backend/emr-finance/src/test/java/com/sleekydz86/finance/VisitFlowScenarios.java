@@ -1,5 +1,9 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.domain.institution.entity.InstitutionEntity;
+import com.sleekydz86.domain.institution.repository.InstitutionRepository;
+import com.sleekydz86.domain.user.entity.UserInstitution;
+import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.lock.service.DistributedLockService;
 import com.sleekydz86.domain.common.valueobject.Email;
@@ -86,6 +90,12 @@ abstract class VisitFlowScenarios {
 
     @Autowired
     private DepartmentRepository departmentRepository;
+
+    @Autowired
+    private InstitutionRepository institutionRepository;
+
+    @Autowired
+    private UserInstitutionRepository userInstitutionRepository;
 
     @Autowired
     private CheckInService checkInService;
@@ -208,6 +218,18 @@ abstract class VisitFlowScenarios {
                 .hasMessageContaining("접수는 필수입니다.");
     }
 
+    @org.junit.jupiter.api.BeforeEach
+    void enterInstitution() {
+        com.sleekydz86.core.tenant.TenantContext.clear();
+        com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T001"));
+        com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void leaveInstitution() {
+        com.sleekydz86.core.tenant.TenantContext.clear();
+    }
+
     private void stubInfrastructure() {
         when(distributedLockService.tryLock(anyString(), anyLong(), anyLong())).thenReturn("lock");
         when(distributedLockService.unlock(anyString(), anyString())).thenReturn(true);
@@ -248,7 +270,13 @@ abstract class VisitFlowScenarios {
                 .email(Email.of(loginId + "@example.com"))
                 .telNum(PhoneNumber.of("010-2222-" + String.format("%04d", SEQ.getAndIncrement() % 10000)))
                 .build();
-        return userRepository.save(doctor);
+        UserEntity saved = userRepository.save(doctor);
+        InstitutionEntity institution = institutionRepository.findByInstitutionCode("T001")
+                .orElseGet(() -> institutionRepository.save(InstitutionEntity.builder()
+                        .institutionCode("T001").institutionName("기관T001").build()));
+        userInstitutionRepository.save(UserInstitution.builder()
+                .user(saved).institution(institution).isPrimary(true).build());
+        return saved;
     }
 
     private DepartmentEntity saveDepartment(String code, String name) {

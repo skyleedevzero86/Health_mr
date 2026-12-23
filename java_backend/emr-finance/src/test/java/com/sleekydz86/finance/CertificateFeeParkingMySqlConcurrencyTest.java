@@ -73,6 +73,9 @@ import static org.mockito.Mockito.when;
 @EnabledIfEnvironmentVariable(named = DirectMySqlTestSupport.ENABLE_VARIABLE, matches = "true")
 class CertificateFeeParkingMySqlConcurrencyTest {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CertificateFeeParkingMySqlConcurrencyTest.class);
+
+
     private static final String INSTITUTION = "T001";
     private static final AtomicLong SEQUENCE = new AtomicLong(9300001);
 
@@ -301,7 +304,7 @@ class CertificateFeeParkingMySqlConcurrencyTest {
 
         // then
         String described = outcomes.stream().map(o -> o instanceof Throwable t
-                ? t.getClass().getName() + ":" + t.getMessage() + " cause=" + t.getCause() : "ok").toList().toString();
+                ? t.getClass().getName() + ":" + t.getMessage() + " 원인=" + t.getCause() : "성공").toList().toString();
         assertThat(count(outcomes, CertificateFeeEntity.class)).as(described).isEqualTo(1);
         assertThat(count(outcomes, DuplicateException.class)).as(described).isEqualTo(1);
         List<CertificateFeeEntity> fees = feesOf(certificate.getCertificateId());
@@ -734,18 +737,17 @@ class CertificateFeeParkingMySqlConcurrencyTest {
         long wall = System.nanoTime() - begin;
         for (int index = 0; index < outcomes.size(); index++) {
             Object outcome = outcomes.get(index);
-            String kind = !(outcome instanceof Throwable error) ? "ok"
+            String kind = !(outcome instanceof Throwable error) ? "성공"
                     : error instanceof DuplicateException duplicate
                     && duplicate.getCause() instanceof org.springframework.dao.PessimisticLockingFailureException
-                    ? "conflict409_deadlock"
-                    : error instanceof DuplicateException ? "conflict409"
-                    : error instanceof BusinessException ? "business"
-                    : "server_error:" + error.getClass().getSimpleName();
-            System.out.println("STRESS_SAMPLE scenario=" + scenario + " round=" + round + " call=" + index
-                    + " ms=" + String.format("%.3f", elapsed[index] / 1_000_000.0) + " outcome=" + kind);
+                    ? "충돌409 교착 변환"
+                    : error instanceof DuplicateException ? "충돌409"
+                    : error instanceof BusinessException ? "업무 오류"
+                    : "서버 오류 " + error.getClass().getSimpleName();
+            log.info("경합 표본 시나리오 {} 회차 {} 호출 {} 소요 {}밀리초 결과 {}",
+                    scenario, round, index, String.format("%.3f", elapsed[index] / 1_000_000.0), kind);
         }
-        System.out.println("STRESS_ROUND scenario=" + scenario + " round=" + round
-                + " wall_ms=" + String.format("%.3f", wall / 1_000_000.0));
+        log.info("경합 회차 시나리오 {} 회차 {} 전체 소요 {}밀리초", scenario, round, String.format("%.3f", wall / 1_000_000.0));
         return outcomes;
     }
 
@@ -768,8 +770,8 @@ class CertificateFeeParkingMySqlConcurrencyTest {
             DiagnosisCertificateEntity certificate = saveCertificate();
             long singleBegin = System.nanoTime();
             CertificateFeeEntity first = feeService.bill(doctor.getId(), certificate.getCertificateId());
-            System.out.println("STRESS_SAMPLE scenario=rebill_single round=" + round + " call=0 ms="
-                    + String.format("%.3f", (System.nanoTime() - singleBegin) / 1_000_000.0) + " outcome=ok");
+            log.info("경합 표본 시나리오 단건 재청구 회차 {} 호출 0 소요 {}밀리초 결과 성공",
+                    round, String.format("%.3f", (System.nanoTime() - singleBegin) / 1_000_000.0));
             feeService.cancel(doctor.getId(), first.getFeeId(), first.getVersion(), "오청구");
             List<Object> outcomes = timedRace("rebill", round, List.of(
                     () -> feeService.bill(doctor.getId(), certificate.getCertificateId()),
@@ -780,13 +782,12 @@ class CertificateFeeParkingMySqlConcurrencyTest {
             long billAudits = fees.stream().mapToLong(f -> audits("CertificateFee", f.getFeeId(), "CERT_FEE_BILL").size()).sum();
             if (!(count(outcomes, CertificateFeeEntity.class) == 1 && count(outcomes, DuplicateException.class) == 1
                     && unpaid == 1 && cancelled == 1 && fees.size() == 2 && billAudits == 2)) {
-                anomalies.add("round=" + round + " fees=" + fees.size() + " unpaid=" + unpaid + " billAudits=" + billAudits
+                anomalies.add("회차 " + round + " 청구 건수 " + fees.size() + " 미납 " + unpaid + " 청구 감사 " + billAudits
                         + " " + describe(outcomes));
             }
         }
-        System.out.println("STRESS_SUMMARY scenario=rebill rounds=" + rounds + " anomalies=" + anomalies.size()
-                + " server_deadlocks_delta=" + (serverDeadlocks() - deadlocksBefore)
-                + " server_lock_timeouts_delta=" + (serverLockTimeouts() - timeoutsBefore));
+        log.info("경합 요약 시나리오 재청구 회차 수 {} 이상 건수 {} 서버 교착 증가 {} 서버 잠금 대기 초과 증가 {}",
+                rounds, anomalies.size(), serverDeadlocks() - deadlocksBefore, serverLockTimeouts() - timeoutsBefore);
 
         // then
         assertThat(anomalies).isEmpty();
@@ -815,12 +816,11 @@ class CertificateFeeParkingMySqlConcurrencyTest {
             boolean unexpected = outcomes.stream().anyMatch(o -> o instanceof Throwable
                     && !(o instanceof DuplicateException) && !(o instanceof BusinessException));
             if (count(outcomes, ParkingPassEntity.class) != 1 || passes != 1 || unexpected) {
-                anomalies.add("round=" + round + " passes=" + passes + " " + describe(outcomes));
+                anomalies.add("회차 " + round + " 면제권 건수 " + passes + " " + describe(outcomes));
             }
         }
-        System.out.println("STRESS_SUMMARY scenario=issue_same_certificate rounds=" + rounds + " anomalies="
-                + anomalies.size() + " server_deadlocks_delta=" + (serverDeadlocks() - deadlocksBefore)
-                + " server_lock_timeouts_delta=" + (serverLockTimeouts() - timeoutsBefore));
+        log.info("경합 요약 시나리오 같은 진단서 면제권 발급 회차 수 {} 이상 건수 {} 서버 교착 증가 {} 서버 잠금 대기 초과 증가 {}",
+                rounds, anomalies.size(), serverDeadlocks() - deadlocksBefore, serverLockTimeouts() - timeoutsBefore);
 
         // then
         assertThat(anomalies).isEmpty();
@@ -850,12 +850,11 @@ class CertificateFeeParkingMySqlConcurrencyTest {
             boolean unexpected = outcomes.stream().anyMatch(o -> o instanceof Throwable
                     && !(o instanceof DuplicateException) && !(o instanceof BusinessException));
             if (count(outcomes, ParkingPassEntity.class) != 1 || count(outcomes, DuplicateException.class) != 1 || unexpected) {
-                anomalies.add("round=" + round + " " + describe(outcomes));
+                anomalies.add("회차 " + round + " " + describe(outcomes));
             }
         }
-        System.out.println("STRESS_SUMMARY scenario=issue_same_patient rounds=" + rounds + " anomalies="
-                + anomalies.size() + " server_deadlocks_delta=" + (serverDeadlocks() - deadlocksBefore)
-                + " server_lock_timeouts_delta=" + (serverLockTimeouts() - timeoutsBefore));
+        log.info("경합 요약 시나리오 같은 환자 면제권 발급 회차 수 {} 이상 건수 {} 서버 교착 증가 {} 서버 잠금 대기 초과 증가 {}",
+                rounds, anomalies.size(), serverDeadlocks() - deadlocksBefore, serverLockTimeouts() - timeoutsBefore);
 
         // then
         assertThat(anomalies).isEmpty();
@@ -885,12 +884,11 @@ class CertificateFeeParkingMySqlConcurrencyTest {
             boolean unexpected = outcomes.stream().anyMatch(o -> o instanceof Throwable
                     && !(o instanceof DuplicateException) && !(o instanceof BusinessException));
             if (count(outcomes, ParkingPassEntity.class) != 1 || count(outcomes, DuplicateException.class) != 1 || unexpected) {
-                anomalies.add("round=" + round + " " + describe(outcomes));
+                anomalies.add("회차 " + round + " " + describe(outcomes));
             }
         }
-        System.out.println("STRESS_SUMMARY scenario=issue_same_vehicle rounds=" + rounds + " anomalies="
-                + anomalies.size() + " server_deadlocks_delta=" + (serverDeadlocks() - deadlocksBefore)
-                + " server_lock_timeouts_delta=" + (serverLockTimeouts() - timeoutsBefore));
+        log.info("경합 요약 시나리오 같은 차량 면제권 발급 회차 수 {} 이상 건수 {} 서버 교착 증가 {} 서버 잠금 대기 초과 증가 {}",
+                rounds, anomalies.size(), serverDeadlocks() - deadlocksBefore, serverLockTimeouts() - timeoutsBefore);
 
         // then
         assertThat(anomalies).isEmpty();
@@ -933,7 +931,7 @@ class CertificateFeeParkingMySqlConcurrencyTest {
                 }));
 
         // then
-        System.out.println("STRESS_NOTE other_certificate_lock_wait_ms=" + waitedMillis[0] + " outcomes=" + describe(outcomes));
+        log.info("참고 다른 진단서 잠금 대기 {}밀리초 결과 {}", waitedMillis[0], describe(outcomes));
         assertThat(outcomes).as(describe(outcomes)).containsExactlyInAnyOrder("holder", "other");
         assertThat(waitedMillis[0]).isLessThan(2000);
     }
@@ -1043,10 +1041,10 @@ class CertificateFeeParkingMySqlConcurrencyTest {
                 rootSql = sql;
             }
         }
-        System.out.println("STRESS_NOTE read_lock_wait_timeout_sql errorCode=" + (rootSql == null ? "none" : rootSql.getErrorCode())
-                + " sqlState=" + (rootSql == null ? "none" : rootSql.getSQLState()));
-        System.out.println("STRESS_NOTE read_lock_wait_timeout thrown=" + thrown.getClass().getName()
-                + " server_lock_timeouts_delta=" + (serverLockTimeouts() - timeoutsBefore));
+        log.info("참고 읽기 단계 잠금 대기 초과 데이터베이스 오류 번호 {} 상태 코드 {}",
+                rootSql == null ? "없음" : rootSql.getErrorCode(), rootSql == null ? "없음" : rootSql.getSQLState());
+        log.info("참고 읽기 단계 잠금 대기 초과 발생 예외 {} 서버 잠금 대기 초과 증가 {}",
+                thrown.getClass().getName(), serverLockTimeouts() - timeoutsBefore);
         assertThat(thrown).isInstanceOf(DuplicateException.class);
         assertThat(thrown.getCause()).isInstanceOf(org.springframework.dao.PessimisticLockingFailureException.class);
         assertThat(com.sleekydz86.finance.certfee.LockFailureKind.of(thrown))
@@ -1099,8 +1097,8 @@ class CertificateFeeParkingMySqlConcurrencyTest {
                 deadlockSql = sql;
             }
         }
-        System.out.println("STRESS_NOTE deadlock_sql errorCode=" + (deadlockSql == null ? "none" : deadlockSql.getErrorCode())
-                + " sqlState=" + (deadlockSql == null ? "none" : deadlockSql.getSQLState()));
+        log.info("참고 교착 데이터베이스 오류 번호 {} 상태 코드 {}",
+                deadlockSql == null ? "없음" : deadlockSql.getErrorCode(), deadlockSql == null ? "없음" : deadlockSql.getSQLState());
         assertThat(com.sleekydz86.finance.certfee.LockFailureKind.of((Throwable) failures.get(0)))
                 .isEqualTo(com.sleekydz86.finance.certfee.LockFailureKind.DEADLOCK);
         assertThat(serverDeadlocks() - deadlocksBefore).isEqualTo(1);

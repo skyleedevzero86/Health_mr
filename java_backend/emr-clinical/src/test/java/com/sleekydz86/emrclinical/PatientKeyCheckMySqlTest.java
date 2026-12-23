@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.core.security.encryption.EncryptionService;
 import com.sleekydz86.core.security.encryption.KeyCheckCodec;
 import com.sleekydz86.core.security.keycheck.EncryptedColumn;
@@ -35,9 +37,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
 import java.time.LocalDate;
@@ -49,12 +48,11 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @SpringBootTest(classes = EmrClinicalApplicationTests.TestApp.class)
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 @org.junit.jupiter.api.extension.ExtendWith(VerifiedTenant.class)
 class PatientKeyCheckMySqlTest {
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("key_check")
             .withUsername("test")
             .withPassword("test");

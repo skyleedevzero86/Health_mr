@@ -29,7 +29,7 @@ subprojects {
         useJUnitPlatform()
     }
 
-    val migrationSqlReaders = setOf("emr-app", "emr-care", "emr-clinical", "emr-core", "emr-fhir", "emr-finance")
+    val migrationSqlReaders = setOf("emr-app", "emr-care", "emr-clinical", "emr-core", "emr-fhir", "emr-finance", "emr-support")
     val clickHouseSqlReaders = setOf("emr-clinical")
     val moduleBoundaryReaders = setOf("emr-app")
 

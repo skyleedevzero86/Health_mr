@@ -1,5 +1,11 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.domain.institution.entity.InstitutionEntity;
+import com.sleekydz86.domain.institution.repository.InstitutionRepository;
+import com.sleekydz86.domain.user.entity.UserInstitution;
+import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
+import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.core.ai.AiCallException;
 import com.sleekydz86.core.ai.AiCallOutcome;
 import com.sleekydz86.core.ai.AiDataPolicy;
@@ -76,9 +82,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -110,7 +113,7 @@ import static org.mockito.Mockito.when;
 
 @SpringBootTest(classes = EmrFinanceApplicationTests.TestApp.class)
 @ActiveProfiles("test")
-@Testcontainers(disabledWithoutDocker = true)
+@EnabledOnMySqlTarget
 class AiOutageAndDataQualityMySqlIntegrationTest {
 
     private static final AtomicLong SEQUENCE = new AtomicLong(9300001);
@@ -122,8 +125,7 @@ class AiOutageAndDataQualityMySqlIntegrationTest {
             "V9__Create_ai_job_run_table.sql",
             "V10__Create_ai_review_item_table.sql");
 
-    @Container
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4")
+    static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("health_mr_ai_flow")
             .withUsername("test")
             .withPassword("test");
@@ -159,6 +161,12 @@ class AiOutageAndDataQualityMySqlIntegrationTest {
 
     @Autowired
     private DepartmentRepository departmentRepository;
+
+    @Autowired
+    private InstitutionRepository institutionRepository;
+
+    @Autowired
+    private UserInstitutionRepository userInstitutionRepository;
 
     @Autowired
     private CheckInService checkInService;
@@ -198,6 +206,18 @@ class AiOutageAndDataQualityMySqlIntegrationTest {
     private DataSource dataSource;
 
     private JdbcTemplate jdbc;
+
+    @org.junit.jupiter.api.BeforeEach
+    void enterInstitution() {
+        com.sleekydz86.core.tenant.TenantContext.clear();
+        com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T001"));
+        com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void leaveInstitution() {
+        com.sleekydz86.core.tenant.TenantContext.clear();
+    }
 
     @BeforeEach
     void prepare() throws IOException {
@@ -537,7 +557,7 @@ class AiOutageAndDataQualityMySqlIntegrationTest {
 
     private UserEntity saveDoctor(DepartmentEntity department) {
         long sequence = SEQUENCE.getAndIncrement();
-        return userRepository.saveAndFlush(UserEntity.builder()
+        UserEntity saved = userRepository.saveAndFlush(UserEntity.builder()
                 .role(RoleType.DOCTOR)
                 .accountStatus(AccountStatus.ACTIVE)
                 .loginId(LoginId.of("aidoc" + sequence))
@@ -548,6 +568,12 @@ class AiOutageAndDataQualityMySqlIntegrationTest {
                 .telNum(PhoneNumber.of("010-4000-" + String.format("%04d", sequence % 10000)))
                 .department(department)
                 .build());
+        InstitutionEntity institution = institutionRepository.findByInstitutionCode("T001")
+                .orElseGet(() -> institutionRepository.saveAndFlush(InstitutionEntity.builder()
+                        .institutionCode("T001").institutionName("기관T001").build()));
+        userInstitutionRepository.saveAndFlush(UserInstitution.builder()
+                .user(saved).institution(institution).isPrimary(true).build());
+        return saved;
     }
 
     private void runScript(String script) {
