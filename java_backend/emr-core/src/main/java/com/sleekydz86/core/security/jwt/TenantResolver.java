@@ -4,4 +4,8 @@ import java.util.List;
 
 public interface TenantResolver {
     List<String> findInstitutionCodesByUserId(Long userId);
+
+    default boolean isActiveInstitution(String institutionCode) {
+        return false;
+    }
 }

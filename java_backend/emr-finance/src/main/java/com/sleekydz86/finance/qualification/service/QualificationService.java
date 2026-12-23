@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.qualification.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -51,18 +52,21 @@ public class QualificationService {
     }
 
     public Mono<HealthInsuranceResponse> readHealthInsurance(Long userId, Long patientNo, String reason) {
+        patientService.getPatientInInstitution(patientNo);
         return getHealthInsuranceInfo(patientNo)
                 .publishOn(Schedulers.boundedElastic())
                 .doOnNext(response -> auditService.logRead(userId, "Qualification", "patient:" + patientNo + ":health-insurance", reason));
     }
 
     public Mono<MedicalAssistanceResponse> readMedicalAssistance(Long userId, Long patientNo, String reason) {
+        patientService.getPatientInInstitution(patientNo);
         return getMedicalAssistanceInfo(patientNo)
                 .publishOn(Schedulers.boundedElastic())
                 .doOnNext(response -> auditService.logRead(userId, "Qualification", "patient:" + patientNo + ":medical-assistance", reason));
     }
 
     public Mono<BasicLivelihoodResponse> readBasicLivelihood(Long userId, Long patientNo, String reason) {
+        patientService.getPatientInInstitution(patientNo);
         return getBasicLivelihoodInfo(patientNo)
                 .publishOn(Schedulers.boundedElastic())
                 .doOnNext(response -> auditService.logRead(userId, "Qualification", "patient:" + patientNo + ":basic-livelihood", reason));
@@ -132,7 +136,8 @@ public class QualificationService {
     }
 
     public Mono<AllQualificationsResponse> getAllQualifications(Long patientNo) {
-        String cacheKey = CACHE_PREFIX_QUALIFICATION + patientNo;
+        patientService.getPatientInInstitution(patientNo);
+        String cacheKey = CACHE_PREFIX_QUALIFICATION + TenantContext.requireTenantId() + ":" + patientNo;
 
         AllQualificationsResponse cached = (AllQualificationsResponse) redisTemplate.opsForValue().get(cacheKey);
         if (cached != null) {

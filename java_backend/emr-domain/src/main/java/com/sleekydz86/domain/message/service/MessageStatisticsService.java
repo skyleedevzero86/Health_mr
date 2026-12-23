@@ -1,5 +1,8 @@
 package com.sleekydz86.domain.message.service;
 
+import com.sleekydz86.domain.message.type.MessageStatus;
+import com.sleekydz86.domain.permission.OperationPermissionGate;
+import com.sleekydz86.domain.permission.OperationPermission;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.message.dto.MessageStatisticsResponse;
 import com.sleekydz86.domain.message.entity.MessageEntity;
@@ -22,46 +25,42 @@ public class MessageStatisticsService {
 
     private final MessageRepository messageRepository;
     private final UserRepository userRepository;
+    private final OperationPermissionGate permissions;
 
-    public MessageStatisticsResponse getDailyStatistics(LocalDate date) {
+    public MessageStatisticsResponse getDailyStatistics(Long actorId, LocalDate date) {
+        permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
         LocalDateTime start = date.atStartOfDay();
         LocalDateTime end = date.atTime(23, 59, 59);
 
-        List<MessageEntity> messages = messageRepository.findAll().stream()
-                .filter(msg -> !msg.getSentAt().isBefore(start) && !msg.getSentAt().isAfter(end))
-                .filter(msg -> !msg.isDeleted())
-                .collect(Collectors.toList());
+        List<MessageEntity> messages = messagesOfInstitution(start, end);
 
         return buildStatisticsResponse(messages, date, null, null, null);
     }
 
-    public MessageStatisticsResponse getWeeklyStatistics(LocalDate startDate, LocalDate endDate) {
+    public MessageStatisticsResponse getWeeklyStatistics(Long actorId, LocalDate startDate, LocalDate endDate) {
+        permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(23, 59, 59);
 
-        List<MessageEntity> messages = messageRepository.findAll().stream()
-                .filter(msg -> !msg.getSentAt().isBefore(start) && !msg.getSentAt().isAfter(end))
-                .filter(msg -> !msg.isDeleted())
-                .collect(Collectors.toList());
+        List<MessageEntity> messages = messagesOfInstitution(start, end);
 
         return buildStatisticsResponse(messages, null, startDate, endDate, null);
     }
 
-    public MessageStatisticsResponse getMonthlyStatistics(int year, int month) {
+    public MessageStatisticsResponse getMonthlyStatistics(Long actorId, int year, int month) {
+        permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
         LocalDate startDate = LocalDate.of(year, month, 1);
         LocalDate endDate = startDate.withDayOfMonth(startDate.lengthOfMonth());
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(23, 59, 59);
 
-        List<MessageEntity> messages = messageRepository.findAll().stream()
-                .filter(msg -> !msg.getSentAt().isBefore(start) && !msg.getSentAt().isAfter(end))
-                .filter(msg -> !msg.isDeleted())
-                .collect(Collectors.toList());
+        List<MessageEntity> messages = messagesOfInstitution(start, end);
 
         return buildStatisticsResponse(messages, null, startDate, endDate, null);
     }
 
     public MessageStatisticsResponse getUserStatistics(Long userId, LocalDate startDate, LocalDate endDate) {
+        String institution = TenantContext.requireTenantId();
         userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("사용자를 찾을 수 없습니다."));
 
@@ -69,11 +68,13 @@ public class MessageStatisticsService {
         LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
 
         List<MessageEntity> sentMessages = messageRepository.findBySender_Id(userId).stream()
+                .filter(msg -> institution.equals(msg.getInttCd()))
                 .filter(msg -> !msg.getSentAt().isBefore(start) && !msg.getSentAt().isAfter(end))
                 .filter(msg -> !msg.isDeleted())
                 .collect(Collectors.toList());
 
         List<MessageEntity> receivedMessages = messageRepository.findByReceiver_Id(userId).stream()
+                .filter(msg -> institution.equals(msg.getInttCd()))
                 .filter(msg -> !msg.getSentAt().isBefore(start) && !msg.getSentAt().isAfter(end))
                 .filter(msg -> !msg.isDeleted())
                 .collect(Collectors.toList());
@@ -87,23 +88,23 @@ public class MessageStatisticsService {
                 userId);
     }
 
-    public MessageStatisticsResponse getAdminStatistics(LocalDate startDate, LocalDate endDate) {
-        if (!TenantContext.isAdmin()) {
-            throw new IllegalArgumentException("관리자만 전체 통계를 조회할 수 있습니다.");
-        }
+    public MessageStatisticsResponse getAdminStatistics(Long actorId, LocalDate startDate, LocalDate endDate) {
+        permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
 
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
         LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
 
-        List<MessageEntity> messages = messageRepository.findAll().stream()
-                .filter(msg -> !msg.getSentAt().isBefore(start) && !msg.getSentAt().isAfter(end))
-                .filter(msg -> !msg.isDeleted())
-                .collect(Collectors.toList());
+        List<MessageEntity> messages = messagesOfInstitution(start, end);
 
         return buildStatisticsResponse(messages, null,
                 startDate != null ? startDate : start.toLocalDate(),
                 endDate != null ? endDate : end.toLocalDate(),
                 null);
+    }
+
+    private List<MessageEntity> messagesOfInstitution(LocalDateTime start, LocalDateTime end) {
+        return messageRepository.findByInttCdAndSentAtBetweenAndStatusNot(
+                TenantContext.requireTenantId(), start, end, MessageStatus.DELETED);
     }
 
     private MessageStatisticsResponse buildStatisticsResponse(

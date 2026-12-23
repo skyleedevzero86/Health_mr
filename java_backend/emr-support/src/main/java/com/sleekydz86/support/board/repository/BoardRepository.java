@@ -5,8 +5,10 @@ import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.support.board.entity.BoardEntity;
 import com.sleekydz86.support.board.type.BoardType;
 import com.sleekydz86.support.board.type.NoticeType;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -18,6 +20,10 @@ import java.util.Optional;
 public interface BoardRepository extends BaseRepository<BoardEntity, Long> {
 
     Optional<BoardEntity> findByBoardId(Long boardId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Board b where b.boardId = :boardId")
+    Optional<BoardEntity> lockByBoardId(@Param("boardId") Long boardId);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update Board b set b.viewCount = b.viewCount + 1 where b.boardId = :boardId and b.deleted = false")

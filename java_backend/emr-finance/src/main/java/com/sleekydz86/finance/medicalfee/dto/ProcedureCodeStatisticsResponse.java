@@ -1,5 +1,7 @@
 package com.sleekydz86.finance.medicalfee.dto;
 
+import lombok.AllArgsConstructor;
+import lombok.NoArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -8,6 +10,8 @@ import java.util.Map;
 
 @Getter
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class ProcedureCodeStatisticsResponse {
     private String procedureCode;
     private String startYear;
@@ -19,6 +23,8 @@ public class ProcedureCodeStatisticsResponse {
 
     @Getter
     @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class YearStatistics {
         private String year;
         private Long patientCount;
@@ -28,6 +34,8 @@ public class ProcedureCodeStatisticsResponse {
 
     @Getter
     @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class InstitutionStatistics {
         private String institutionType;
         private Long patientCount;

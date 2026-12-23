@@ -1,5 +1,7 @@
 package com.sleekydz86.fhir.hl7v2;
 
+import org.junit.jupiter.api.AfterEach;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.core.audit.service.AuditService;
@@ -72,8 +74,20 @@ class Hl7v2InboundMySqlTest {
     @Autowired
     private Hl7InboundMessageRepository repository;
 
+    private static void enterInstitution() {
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of("T001"));
+        TenantContext.setTenantId("T001");
+    }
+
+    @AfterEach
+    void leaveInstitution() {
+        TenantContext.clear();
+    }
+
     @BeforeEach
     void setUp() {
+        enterInstitution();
         repository.deleteAll();
         reset(auditService);
     }
@@ -246,8 +260,13 @@ class Hl7v2InboundMySqlTest {
         // when
         for (int i = 0; i < threads; i++) {
             futures.add(pool.submit(() -> {
-                start.await();
-                return service.receive(9L, raw);
+                enterInstitution();
+                try {
+                    start.await();
+                    return service.receive(9L, raw);
+                } finally {
+                    TenantContext.clear();
+                }
             }));
         }
         start.countDown();
@@ -278,8 +297,13 @@ class Hl7v2InboundMySqlTest {
         for (int i = 0; i < threads; i++) {
             String raw = message("CTRL-7", "환자" + i);
             futures.add(pool.submit(() -> {
-                start.await();
-                return service.receive(9L, raw);
+                enterInstitution();
+                try {
+                    start.await();
+                    return service.receive(9L, raw);
+                } finally {
+                    TenantContext.clear();
+                }
             }));
         }
         start.countDown();

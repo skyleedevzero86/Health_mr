@@ -100,7 +100,7 @@ class PrescriptionRegistrationResilienceTest {
         when(treatmentService.findStoredPatientNo(1L)).thenReturn(10L);
         PatientEntity patient = mock(PatientEntity.class);
         when(patient.getPatientNoValue()).thenReturn(10L);
-        when(patientService.getPatientByNo(10L)).thenReturn(patient);
+        when(patientService.getPatientInInstitution(10L)).thenReturn(patient);
         UserEntity doctor = mock(UserEntity.class);
         when(doctor.getRole()).thenReturn(RoleType.DOCTOR);
         when(doctor.getAccountStatus()).thenReturn(com.sleekydz86.domain.user.type.AccountStatus.ACTIVE);
@@ -157,7 +157,7 @@ class PrescriptionRegistrationResilienceTest {
         when(treatmentService.findStoredPatientNo(1L)).thenReturn(10L);
         PatientEntity otherPatient = mock(PatientEntity.class);
         when(otherPatient.getPatientNoValue()).thenReturn(99L);
-        when(patientService.getPatientByNo(99L)).thenReturn(otherPatient);
+        when(patientService.getPatientInInstitution(99L)).thenReturn(otherPatient);
         PrescriptionItemCreateRequest item = new PrescriptionItemCreateRequest();
         item.setDrugCode("200000001");
         PrescriptionCreateRequest request = new PrescriptionCreateRequest();

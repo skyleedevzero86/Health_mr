@@ -8,7 +8,8 @@ public enum NotificationType {
     TASK_ASSIGNED("업무 배정"),
     TASK_HANDOVER("업무 인수인계"),
     TASK_COMPLETED("업무 완료"),
-    CHECKIN_REGISTERED("신규 접수");
+    CHECKIN_REGISTERED("신규 접수"),
+    CHECKIN_WAITING("배정 대기");
 
     private final String label;
 

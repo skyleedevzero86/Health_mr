@@ -1,5 +1,7 @@
 package com.sleekydz86.support.equipment.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.support.equipment.dto.EquipmentRegisterRequest;
 import com.sleekydz86.support.equipment.dto.EquipmentResponse;
 import com.sleekydz86.support.equipment.dto.EquipmentUpdateRequest;
@@ -20,6 +22,7 @@ public class EquipmentService {
     }
 
     public EquipmentEntity registerEquipment(EquipmentRegisterRequest request) {
+        TenantContext.requireTenantId();
         EquipmentEntity equipmentEntity = EquipmentEntity.builder()
                 .equipmentName(request.getEquipmentName())
                 .equipmentProductNumber(request.getEquipmentProductNumber())
@@ -34,8 +37,7 @@ public class EquipmentService {
 
 
     public EquipmentResponse readEquipment(Long equipmentId) {
-        EquipmentEntity equipmentEntity = equipmentRepository.findByEquipmentId(equipmentId)
-                .orElseThrow(() -> new RuntimeException("해당 장비 정보가 없습니다."));
+        EquipmentEntity equipmentEntity = TenantGuard.requireOwned(equipmentRepository.findByEquipmentId(equipmentId).orElse(null), "해당 장비 정보가 없습니다.");
 
         return EquipmentResponse.builder()
                 .equipmentId(equipmentEntity.getEquipmentId())
@@ -49,7 +51,7 @@ public class EquipmentService {
     }
 
     public List<EquipmentResponse> readEquipmentByEquipmentName(String equipmentName) {
-        List<EquipmentEntity> equipmentEntities = equipmentRepository.findAllByEquipmentName(equipmentName);
+        List<EquipmentEntity> equipmentEntities = equipmentRepository.findAllByEquipmentNameAndInttCd(equipmentName, TenantContext.requireTenantId());
 
         return equipmentEntities.stream()
                 .map(equipmentEntity -> EquipmentResponse.builder()
@@ -65,7 +67,7 @@ public class EquipmentService {
     }
 
     public List<EquipmentResponse> readAllEquipment() {
-        List<EquipmentEntity> equipmentEntities = equipmentRepository.findAll();
+        List<EquipmentEntity> equipmentEntities = equipmentRepository.findAllByInttCd(TenantContext.requireTenantId());
 
         return equipmentEntities.stream()
                 .map(equipmentEntity -> EquipmentResponse.builder()
@@ -82,8 +84,7 @@ public class EquipmentService {
 
     @Transactional
     public EquipmentEntity updateEquipment(Long equipmentId, EquipmentUpdateRequest request) {
-        EquipmentEntity existingEntity = equipmentRepository.findByEquipmentId(equipmentId)
-                .orElseThrow(() -> new RuntimeException("기존 해당 장비 정보가 없습니다."));
+        EquipmentEntity existingEntity = TenantGuard.requireOwned(equipmentRepository.findByEquipmentId(equipmentId).orElse(null), "기존 해당 장비 정보가 없습니다.");
 
         boolean hasName = request.getEquipmentName() != null && !request.getEquipmentName().isBlank();
         boolean hasProductNumber = request.getEquipmentProductNumber() != null && !request.getEquipmentProductNumber().isBlank();
@@ -116,14 +117,15 @@ public class EquipmentService {
                         ? request.getEquipmentSchedule()
                         : existingEntity.getEquipmentSchedule())
                 .build();
+        updatedEntity.setInttCd(existingEntity.getInttCd());
+        updatedEntity.setCreatedDate(existingEntity.getCreatedDate());
 
         return equipmentRepository.save(updatedEntity);
     }
 
     @Transactional
     public EquipmentResponse deleteEquipment(Long equipmentId) {
-        EquipmentEntity equipmentEntity = equipmentRepository.findByEquipmentId(equipmentId)
-                .orElseThrow(() -> new RuntimeException("해당 장비 정보가 없습니다."));
+        EquipmentEntity equipmentEntity = TenantGuard.requireOwned(equipmentRepository.findByEquipmentId(equipmentId).orElse(null), "해당 장비 정보가 없습니다.");
 
         EquipmentResponse deletedEquipment = EquipmentResponse.builder()
                 .equipmentId(equipmentEntity.getEquipmentId())

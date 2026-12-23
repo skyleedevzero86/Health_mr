@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.common.valueobject;
 
+import com.sleekydz86.core.common.exception.custom.ValidationException;
 import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -37,13 +38,13 @@ public class Password {
 
     private static void validate(String plainPassword) {
         if (plainPassword == null || plainPassword.isBlank()) {
-            throw new IllegalArgumentException("비밀번호는 필수입니다.");
+            throw new ValidationException("비밀번호는 필수입니다.");
         }
         if (plainPassword.length() < 8) {
-            throw new IllegalArgumentException("비밀번호는 8자 이상이어야 합니다.");
+            throw new ValidationException("비밀번호는 8자 이상이어야 합니다.");
         }
         if (!PASSWORD_PATTERN.matcher(plainPassword).matches()) {
-            throw new IllegalArgumentException(
+            throw new ValidationException(
                     "비밀번호는 대문자, 소문자, 숫자, 특수문자를 포함한 8자 이상이어야 합니다."
             );
         }

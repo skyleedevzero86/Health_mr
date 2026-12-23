@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.ai.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.service.UserService;
@@ -138,6 +139,7 @@ public class AIRecommendationService {
 
             for (UserEntity doctor : departmentDoctors) {
                 List<TreatmentEntity> recentTreatments = treatmentRepository.findByConditions(
+                        TenantContext.requireTenantId(),
                         null,
                         doctor.getId(),
                         null,
@@ -147,6 +149,7 @@ public class AIRecommendationService {
                         now
                 );
                 int experience = treatmentRepository.findByConditions(
+                        TenantContext.requireTenantId(),
                         null,
                         doctor.getId(),
                         null,

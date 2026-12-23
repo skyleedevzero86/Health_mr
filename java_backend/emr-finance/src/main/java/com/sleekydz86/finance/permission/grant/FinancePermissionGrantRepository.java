@@ -21,12 +21,21 @@ public interface FinancePermissionGrantRepository extends JpaRepository<FinanceP
     List<FinancePermissionGrant> findByInstitutionCodeAndUserIdAndActiveMarker(
             String institutionCode, Long userId, Integer activeMarker);
 
+    boolean existsByUserIdAndPermissionInAndActiveMarker(
+            Long userId, List<FinancePermission> permissions, Integer activeMarker);
+
+    List<FinancePermissionGrant> findByUserIdAndActiveMarkerOrderByGrantId(Long userId, Integer activeMarker);
+
     List<FinancePermissionGrant> findByInstitutionCodeOrderByGrantIdDesc(String institutionCode);
 
     @Query("select g.grantId from FinancePermissionGrant g where g.institutionCode = :inttCd "
             + "and g.permission = :permission and g.activeMarker = 1 order by g.grantId")
     List<Long> findActiveIdsInLockOrder(@Param("inttCd") String inttCd,
                                         @Param("permission") FinancePermission permission);
+
+    @Query("select g.userId from FinancePermissionGrant g where g.institutionCode = :inttCd "
+            + "and g.permission = :permission and g.activeMarker = 1 order by g.userId")
+    List<Long> findActiveHolders(@Param("inttCd") String inttCd, @Param("permission") FinancePermission permission);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from FinancePermissionGrant g where g.grantId = :grantId "

@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.diagnosis.controller;
 
+import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
@@ -80,8 +81,9 @@ public class DiagnosisCertificateController {
     @PostMapping("/{certificateId}/revoke")
     @AuthRole({"DOCTOR", "ADMIN"})
     @AuditLog(action = AuditLog.ActionType.UPDATE)
-    public ResponseEntity<Void> revokeCertificate(@PathVariable Long certificateId) {
-        certificateService.revoke(certificateId);
+    public ResponseEntity<Void> revokeCertificate(@AuthUser Long actorId, @PathVariable Long certificateId,
+                                                  @RequestParam(required = false) String reason) {
+        certificateService.revoke(actorId, certificateId, reason);
         return ResponseEntity.ok().build();
     }
 }

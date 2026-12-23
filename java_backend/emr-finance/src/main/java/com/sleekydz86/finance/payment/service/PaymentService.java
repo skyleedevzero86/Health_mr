@@ -67,7 +67,6 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     private final PaymentRecalculationIssueService recalculationIssueService;
 
     private static final String CACHE_PREFIX_PAYMENT = "payment:";
-    private static final String CACHE_PREFIX_PAYMENT_PATIENT = "payment:patient:";
     private static final String CACHE_PREFIX_PAYMENT_TREATMENT = "payment:treatment:";
     private static final long CACHE_TTL_HOURS = 1;
     private static final Pattern REFUND_KEY = Pattern.compile("[A-Za-z0-9._:-]{8,100}");
@@ -93,7 +92,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         if (patientNo == null) {
             throw new NotFoundException("환자 정보를 찾을 수 없습니다.");
         }
-        PatientEntity patient = patientService.getPatientByNo(patientNo);
+        PatientEntity patient = patientService.getPatientInInstitution(patientNo);
 
         Optional<PaymentCalculationService.Rates> basis = paymentCalculationService.tryVerifiedRates(patient);
         PaymentCalculationResult calculationResult = basis.isPresent()
@@ -264,28 +263,8 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
 
     public Page<PaymentResponse> getPaymentsByPatientNo(Long patientNo, Pageable pageable) {
         patientService.getPatientInInstitution(patientNo);
-
-        if (pageable.getPageNumber() == 0 && pageable.getPageSize() <= 20) {
-            String cacheKey = tenantCachePrefix(CACHE_PREFIX_PAYMENT_PATIENT, TenantContext.requireTenantId()) + patientNo + ":page:0";
-
-            @SuppressWarnings("unchecked")
-            Page<PaymentResponse> cached = (Page<PaymentResponse>) redisTemplate.opsForValue().get(cacheKey);
-            if (cached != null) {
-                log.debug("환자별 결제 목록 캐시 히트: PatientNo={}", patientNo);
-                return cached;
-            }
-        }
-
-        Page<PaymentEntity> payments = paymentRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable);
-        Page<PaymentResponse> response = payments.map(PaymentResponse::from);
-
-        if (pageable.getPageNumber() == 0 && pageable.getPageSize() <= 20) {
-            String cacheKey = tenantCachePrefix(CACHE_PREFIX_PAYMENT_PATIENT, TenantContext.requireTenantId()) + patientNo + ":page:0";
-            redisTemplate.opsForValue().set(cacheKey, response, CACHE_TTL_HOURS, TimeUnit.HOURS);
-            log.debug("환자별 결제 목록 캐시 저장: PatientNo={}", patientNo);
-        }
-
-        return response;
+        return paymentRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable)
+                .map(PaymentResponse::from);
     }
 
     public Page<PaymentResponse> getPaymentsByStatus(PaymentStatus status, Pageable pageable) {
@@ -619,11 +598,6 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
 
             if (payment.getTreatmentEntity() != null) {
                 redisTemplate.delete(tenantCachePrefix(CACHE_PREFIX_PAYMENT_TREATMENT, institution) + payment.getTreatmentEntity().getTreatmentId());
-            }
-
-            if (payment.getPatientEntity() != null) {
-                String pattern = tenantCachePrefix(CACHE_PREFIX_PAYMENT_PATIENT, institution) + payment.getPatientEntity().getPatientNoValue() + ":*";
-                redisTemplate.delete(redisTemplate.keys(pattern));
             }
 
             log.debug("결제 캐시 무효화 완료: PaymentId={}", payment.getPaymentId());

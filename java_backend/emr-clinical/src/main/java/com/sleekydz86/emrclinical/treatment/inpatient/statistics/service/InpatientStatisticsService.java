@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.inpatient.statistics.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.prescription.repository.PrescriptionRepository;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.treatment.inpatient.statistics.dto.*;
@@ -106,7 +107,7 @@ public class InpatientStatisticsService {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
-        List<TreatmentEntity> allTreatments = treatmentRepository.findByTreatmentDateBetween(start, end);
+        List<TreatmentEntity> allTreatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
         List<TreatmentEntity> treatments = treatmentFilter.filterTreatments(
                 allTreatments, institutionType, regionCode);
 
@@ -128,7 +129,7 @@ public class InpatientStatisticsService {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
-        List<TreatmentEntity> treatments = treatmentRepository.findByTreatmentDateBetween(start, end)
+        List<TreatmentEntity> treatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId())
                 .stream()
                 .filter(t -> t.getTreatmentType() == TreatmentType.INPATIENT)
                 .collect(Collectors.toList());
@@ -151,7 +152,7 @@ public class InpatientStatisticsService {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
-        List<TreatmentEntity> treatments = treatmentRepository.findByTreatmentDateBetween(start, end)
+        List<TreatmentEntity> treatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId())
                 .stream()
                 .filter(t -> t.getTreatmentType() == TreatmentType.OUTPATIENT)
                 .collect(Collectors.toList());
@@ -175,7 +176,7 @@ public class InpatientStatisticsService {
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
         List<com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity> prescriptions =
-                prescriptionRepository.findByPrescriptionDateBetween(start, end);
+                prescriptionRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
 
         long prescriptionCount = prescriptions.size();
         long totalDays = prescriptions.stream()
@@ -218,7 +219,7 @@ public class InpatientStatisticsService {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
-        List<TreatmentEntity> allTreatments = treatmentRepository.findByTreatmentDateBetween(start, end);
+        List<TreatmentEntity> allTreatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
         List<TreatmentEntity> treatments = treatmentFilter.filterTreatments(
                 allTreatments, null, regionCode);
 
@@ -310,7 +311,7 @@ public class InpatientStatisticsService {
     }
 
     private String buildCacheKey(InpatientStatisticsRequest request) {
-        return CACHE_PREFIX +
+        return CACHE_PREFIX + TenantContext.requireTenantId() + ":" +
                 request.getYear() + ":" +
                 (request.getInstitutionType() != null ? request.getInstitutionType() : "") + ":" +
                 (request.getRegionCode() != null ? request.getRegionCode() : "");

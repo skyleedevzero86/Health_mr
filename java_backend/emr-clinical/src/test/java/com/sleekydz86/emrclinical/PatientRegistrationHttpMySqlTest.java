@@ -19,7 +19,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.env.Environment;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -79,9 +78,6 @@ class PatientRegistrationHttpMySqlTest {
     private BlindIndexService blindIndexService;
 
     @Autowired
-    private Environment environment;
-
-    @Autowired
     @Qualifier("mysqlDataSource")
     private DataSource dataSource;
 
@@ -92,7 +88,7 @@ class PatientRegistrationHttpMySqlTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(patientController)
-                .setControllerAdvice(new GlobalExceptionHandler(environment), sensitiveDataInterceptor)
+                .setControllerAdvice(new GlobalExceptionHandler(), sensitiveDataInterceptor)
                 .addInterceptors(authInterceptor)
                 .build();
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);

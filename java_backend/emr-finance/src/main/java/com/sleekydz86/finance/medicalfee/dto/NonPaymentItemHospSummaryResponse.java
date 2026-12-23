@@ -1,11 +1,19 @@
 package com.sleekydz86.finance.medicalfee.dto;
 
+import com.fasterxml.jackson.datatype.jsr310.deser.LocalDateDeserializer;
+import com.fasterxml.jackson.datatype.jsr310.ser.LocalDateSerializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import lombok.AllArgsConstructor;
+import lombok.NoArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import java.time.LocalDate;
 
 @Getter
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class NonPaymentItemHospSummaryResponse {
     private String ykiho;
     private String yadmNm;
@@ -17,7 +25,11 @@ public class NonPaymentItemHospSummaryResponse {
     private String sgguCdNm;
     private String npayCd;
     private String npayKorNm;
+    @JsonSerialize(using = LocalDateSerializer.class)
+    @JsonDeserialize(using = LocalDateDeserializer.class)
     private LocalDate adtFrDd;
+    @JsonSerialize(using = LocalDateSerializer.class)
+    @JsonDeserialize(using = LocalDateDeserializer.class)
     private LocalDate adtEndDd;
     private Long minPrc;
     private Long maxPrc;

@@ -57,15 +57,15 @@ class PatientNoDerivedQueryTest {
         calls.put("DisabilityRepository.findByPatientEntity_PatientNo",
                 () -> disabilityRepository.findByPatientEntity_PatientNo(patientNo));
         calls.put("DoctorTreatmentRepository.findByPatientEntity_PatientNo",
-                () -> doctorTreatmentRepository.findByPatientEntity_PatientNo(patientNo));
+                () -> doctorTreatmentRepository.findByPatientEntity_PatientNoAndInttCd(patientNo, "T001"));
         calls.put("BloodBankRepository.findByPatientEntity_PatientNo",
-                () -> bloodBankRepository.findByPatientEntity_PatientNo(patientNo));
+                () -> bloodBankRepository.findByPatientEntity_PatientNoAndInttCd(patientNo, "T001"));
         calls.put("ExaminationResultRepository.findByPatientEntity_PatientNo",
-                () -> examinationResultRepository.findByPatientEntity_PatientNo(patientNo));
+                () -> examinationResultRepository.findByPatientEntity_PatientNoAndInttCd(patientNo, "T001"));
         calls.put("ExaminationScheduleRepository.findByPatientEntity_PatientNo",
-                () -> examinationScheduleRepository.findByPatientEntity_PatientNo(patientNo));
+                () -> examinationScheduleRepository.findByPatientEntity_PatientNoAndInttCd(patientNo, "T001"));
         calls.put("ExaminationJournalRepository.findByPatientEntity_PatientNo",
-                () -> examinationJournalRepository.findByPatientEntity_PatientNo(patientNo));
+                () -> examinationJournalRepository.findByPatientEntity_PatientNoAndInttCd(patientNo, "T001"));
         List<String> failures = new ArrayList<>();
 
         // when

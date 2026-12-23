@@ -344,7 +344,7 @@ class CertificateFeeParkingMySqlConcurrencyTest {
             List<Object> outcomes = race(List.of(
                     () -> feeService.bill(doctor.getId(), certificate.getCertificateId()),
                     () -> {
-                        certificateService.revoke(certificate.getCertificateId());
+                        certificateService.revoke(1L, certificate.getCertificateId(), "발급 오류");
                         return Boolean.TRUE;
                     }));
 
@@ -446,7 +446,7 @@ class CertificateFeeParkingMySqlConcurrencyTest {
         passService.use(doctor.getId(), pass.getPassId(), pass.getVersion());
 
         // when
-        certificateService.revoke(certificate.getCertificateId());
+        certificateService.revoke(1L, certificate.getCertificateId(), "발급 오류");
         passService.onCertificateRevoked(INSTITUTION, certificate.getCertificateId());
 
         // then
@@ -582,7 +582,7 @@ class CertificateFeeParkingMySqlConcurrencyTest {
                     () -> feeService.pay(doctor.getId(), fee.getFeeId(), fee.getVersion(), PaymentMethod.CASH, null,
                             fee.getBilledAmount()),
                     () -> {
-                        certificateService.revoke(certificate.getCertificateId());
+                        certificateService.revoke(1L, certificate.getCertificateId(), "발급 오류");
                         return Boolean.TRUE;
                     }));
             feeService.reconcileRefundRequired(INSTITUTION);
@@ -615,7 +615,7 @@ class CertificateFeeParkingMySqlConcurrencyTest {
             List<Object> outcomes = race(List.of(
                     () -> feeService.cancel(doctor.getId(), fee.getFeeId(), fee.getVersion(), "오청구"),
                     () -> {
-                        certificateService.revoke(certificate.getCertificateId());
+                        certificateService.revoke(1L, certificate.getCertificateId(), "발급 오류");
                         return Boolean.TRUE;
                     }));
 
@@ -640,14 +640,14 @@ class CertificateFeeParkingMySqlConcurrencyTest {
         // when
         List<Object> outcomes = race(List.of(
                 () -> {
-                    certificateService.revoke(certificate.getCertificateId());
+                    certificateService.revoke(1L, certificate.getCertificateId(), "발급 오류");
                     return Boolean.TRUE;
                 },
                 () -> {
-                    certificateService.revoke(certificate.getCertificateId());
+                    certificateService.revoke(1L, certificate.getCertificateId(), "발급 오류");
                     return Boolean.TRUE;
                 }));
-        certificateService.revoke(certificate.getCertificateId());
+        certificateService.revoke(1L, certificate.getCertificateId(), "발급 오류");
 
         // then
         assertThat(outcomes).allMatch(o -> Boolean.TRUE.equals(o));
@@ -1054,8 +1054,7 @@ class CertificateFeeParkingMySqlConcurrencyTest {
         assertThat(feesOf(certificate.getCertificateId())).isEmpty();
         assertThat(auditRepository.findAll().stream().filter(a -> "CERT_FEE_BILL".equals(a.getActionType())
                 && a.getAfterData() != null && a.getAfterData().contains(certificate.getCertificateNumber()))).isEmpty();
-        org.springframework.http.ResponseEntity<?> response = new com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler(
-                new org.springframework.mock.env.MockEnvironment())
+        org.springframework.http.ResponseEntity<?> response = new com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler()
                 .handleBaseException((com.sleekydz86.core.common.exception.custom.BaseException) thrown,
                         new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/test"));
         assertThat(response.getStatusCode().value()).isEqualTo(409);

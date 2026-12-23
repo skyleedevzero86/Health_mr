@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
@@ -20,6 +21,7 @@ import java.time.LocalDate;
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NotInstitutionOwned
 public class MedicalProcedureCodeStatisticsEntity extends BaseEntity {
 
     @Id

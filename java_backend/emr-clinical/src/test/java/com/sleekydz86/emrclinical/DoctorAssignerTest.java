@@ -58,25 +58,25 @@ class DoctorAssignerTest {
         when(source.availableDoctorIds("T001", 3L)).thenReturn(List.of(11L, 12L));
 
         // when
-        Long assigned = assigner.resolve(null, 3L, 9L);
+        Long assigned = assigner.resolve(null, 3L);
 
         // then
         assertThat(assigned).isIn(11L, 12L);
     }
 
     @Test
-    @DisplayName("담당의를 정하면 그대로 두고 대기 의사가 없으면 접수한 직원을 둔다")
-    void keepsRequestedOrFallsBack() {
+    @DisplayName("담당의를 정하면 그대로 두고 대기 의사가 없으면 담당의 없이 둔다")
+    void keepsRequestedOrWaits() {
         // given
         when(source.availableDoctorIds("T001", 3L)).thenReturn(List.of());
 
         // when
-        Long fallback = assigner.resolve(null, 3L, 9L);
+        Long waiting = assigner.resolve(null, 3L);
         TenantContext.clear();
-        Long requested = assigner.resolve(7L, 3L, 9L);
+        Long requested = assigner.resolve(7L, 3L);
 
         // then
-        assertThat(fallback).isEqualTo(9L);
+        assertThat(waiting).isNull();
         assertThat(requested).isEqualTo(7L);
     }
 }

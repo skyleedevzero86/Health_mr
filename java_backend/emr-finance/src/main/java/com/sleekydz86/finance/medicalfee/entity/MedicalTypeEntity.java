@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.finance.common.valueobject.Money;
 import jakarta.persistence.*;
@@ -13,6 +14,7 @@ import lombok.NoArgsConstructor;
 @Entity(name = "medical_type")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NotInstitutionOwned
 public class MedicalTypeEntity extends BaseEntity {
 
     @Id

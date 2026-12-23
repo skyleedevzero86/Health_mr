@@ -1,9 +1,14 @@
 package com.sleekydz86.support.examination.journal.service;
 
+import com.sleekydz86.core.common.exception.custom.NotFoundException;
+import com.sleekydz86.domain.common.tenant.CancelReason;
+import com.sleekydz86.domain.common.tenant.MedicalActGuard;
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.common.tenant.TenantGuard;
+import com.sleekydz86.domain.user.service.UserMembershipQuery;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.entity.UserEntity;
-import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.support.examination.entity.BloodBankEntity;
@@ -28,24 +33,21 @@ public class BloodBankService {
     private final ExaminationRepository examinationRepository;
     private final PatientRepository patientRepository;
     private final TreatmentRepository treatmentRepository;
-    private final UserRepository userRepository;
+    private final UserMembershipQuery members;
     private final AuditService auditService;
 
     @Transactional
     public BloodBankResponse registerBloodBank(BloodBankRegisterRequest request) {
+        MedicalActGuard.requireClinician();
 
-        ExaminationEntity examination = examinationRepository.findByExaminationId(request.getExaminationId())
-                .orElseThrow(() -> new IllegalArgumentException("검사 정보를 찾을 수 없습니다."));
+        ExaminationEntity examination = TenantGuard.requireOwned(examinationRepository.findByExaminationId(request.getExaminationId()).orElse(null), "검사 정보를 찾을 수 없습니다.");
 
 
-        PatientEntity patient = patientRepository.findByPatientNo(request.getPatientNo())
-                .orElseThrow(() -> new IllegalArgumentException("환자 정보를 찾을 수 없습니다."));
+        PatientEntity patient = TenantGuard.requireOwned(patientRepository.findByPatientNo(request.getPatientNo()).orElse(null), "환자 정보를 찾을 수 없습니다.");
 
-        TreatmentEntity treatment = treatmentRepository.findById(request.getTreatmentId())
-                .orElseThrow(() -> new IllegalArgumentException("진료 정보를 찾을 수 없습니다."));
+        TreatmentEntity treatment = TenantGuard.requireOwned(treatmentRepository.findById(request.getTreatmentId()).orElse(null), "진료 정보를 찾을 수 없습니다.");
 
-        UserEntity user = userRepository.findById(request.getUserId())
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        UserEntity user = members.requireActor(request.getUserId());
 
         BloodBankEntity bloodBank = BloodBankEntity.builder()
                 .examinationEntity(examination)
@@ -83,14 +85,13 @@ public class BloodBankService {
 
     @Transactional(readOnly = true)
     public BloodBankResponse getBloodBank(Long bloodBankId) {
-        BloodBankEntity bloodBank = bloodBankRepository.findById(bloodBankId)
-                .orElseThrow(() -> new IllegalArgumentException("혈액은행 정보를 찾을 수 없습니다."));
+        BloodBankEntity bloodBank = TenantGuard.requireOwned(bloodBankRepository.findById(bloodBankId).orElse(null), "혈액은행 정보를 찾을 수 없습니다.");
         return toResponse(bloodBank);
     }
 
     @Transactional(readOnly = true)
     public List<BloodBankResponse> getBloodBanksByPatient(Long patientNo) {
-        List<BloodBankEntity> bloodBanks = bloodBankRepository.findByPatientEntity_PatientNo(patientNo);
+        List<BloodBankEntity> bloodBanks = bloodBankRepository.findByPatientEntity_PatientNoAndInttCd(patientNo, TenantContext.requireTenantId());
         return bloodBanks.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -98,7 +99,7 @@ public class BloodBankService {
 
     @Transactional(readOnly = true)
     public List<BloodBankResponse> getBloodBanksByBloodType(String bloodType) {
-        List<BloodBankEntity> bloodBanks = bloodBankRepository.findByBloodType(bloodType);
+        List<BloodBankEntity> bloodBanks = bloodBankRepository.findByBloodTypeAndInttCd(bloodType, TenantContext.requireTenantId());
         return bloodBanks.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -106,8 +107,8 @@ public class BloodBankService {
 
     @Transactional
     public BloodBankResponse updateBloodBank(Long bloodBankId, BloodBankUpdateRequest request) {
-        BloodBankEntity bloodBank = bloodBankRepository.findById(bloodBankId)
-                .orElseThrow(() -> new IllegalArgumentException("혈액은행 정보를 찾을 수 없습니다."));
+        MedicalActGuard.requireClinician();
+        BloodBankEntity bloodBank = TenantGuard.requireOwned(bloodBankRepository.lockById(bloodBankId).orElse(null), "혈액은행 정보를 찾을 수 없습니다.");
 
         BloodBankEntity updated = BloodBankEntity.builder()
                 .bloodBankId(bloodBank.getBloodBankId())
@@ -118,18 +119,23 @@ public class BloodBankService {
                 .examinationTime(request.getExaminationTime() != null ? request.getExaminationTime() : bloodBank.getExaminationTime())
                 .bloodType(request.getBloodType() != null ? request.getBloodType() : bloodBank.getBloodType())
                 .build();
+        updated.setInttCd(bloodBank.getInttCd());
+        updated.setCreatedDate(bloodBank.getCreatedDate());
 
         BloodBankEntity saved = bloodBankRepository.save(updated);
         return toResponse(saved);
     }
 
     @Transactional
-    public BloodBankResponse deleteBloodBank(Long bloodBankId) {
-        BloodBankEntity bloodBank = bloodBankRepository.findById(bloodBankId)
-                .orElseThrow(() -> new IllegalArgumentException("혈액은행 정보를 찾을 수 없습니다."));
+    public BloodBankResponse deleteBloodBank(Long actorId, Long bloodBankId, String reason) {
+        String cancelReason = CancelReason.require(reason);
+        BloodBankEntity bloodBank = TenantGuard.requireOwned(bloodBankRepository.lockById(bloodBankId).orElse(null), "혈액은행 정보를 찾을 수 없습니다.");
 
         BloodBankResponse response = toResponse(bloodBank);
-        bloodBankRepository.delete(bloodBank);
+        if (bloodBankRepository.cancelIfActive(bloodBankId, actorId, java.time.LocalDateTime.now(), cancelReason) != 1) {
+            throw new NotFoundException("이미 취소한 기록입니다.");
+        }
+        auditService.logAuditRequired(actorId, "DELETE", "BloodBank", String.valueOf(bloodBankId), "사용 중", "취소 사유 " + cancelReason, null, null);
         return response;
     }
 

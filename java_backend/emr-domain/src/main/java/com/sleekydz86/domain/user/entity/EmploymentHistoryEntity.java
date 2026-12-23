@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.user.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.user.type.AccountStatus;
@@ -25,6 +26,7 @@ import java.time.LocalDateTime;
 )
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NotInstitutionOwned
 public class EmploymentHistoryEntity extends BaseEntity {
 
     @Id

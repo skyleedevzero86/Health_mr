@@ -46,7 +46,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.env.Environment;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -135,9 +134,6 @@ class PaymentHttpBodyIntegrationTest {
     private AuthInterceptor authInterceptor;
 
     @Autowired
-    private Environment environment;
-
-    @Autowired
     private EntityManager entityManager;
 
     private MockMvc mockMvc;
@@ -158,7 +154,7 @@ class PaymentHttpBodyIntegrationTest {
         com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
         stubInfrastructure();
         mockMvc = MockMvcBuilders.standaloneSetup(paymentController)
-                .setControllerAdvice(new GlobalExceptionHandler(environment))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 

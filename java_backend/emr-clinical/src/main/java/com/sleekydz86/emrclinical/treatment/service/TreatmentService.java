@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical.treatment.service;
 
+import com.sleekydz86.domain.common.tenant.CancelReason;
+import com.sleekydz86.domain.common.tenant.MedicalActGuard;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.notification.service.NotificationDraft;
 import com.sleekydz86.domain.notification.service.NotificationPublisher;
@@ -13,7 +15,6 @@ import com.sleekydz86.core.event.domain.TreatmentCancelledEvent;
 import com.sleekydz86.core.event.domain.TreatmentCompletedEvent;
 import com.sleekydz86.core.event.domain.TreatmentCreatedEvent;
 import com.sleekydz86.core.event.publisher.EventPublisher;
-import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.department.service.DepartmentService;
@@ -379,6 +380,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
 
     @Transactional
     public TreatmentEntity updateTreatment(Long treatmentId, TreatmentUpdateRequest request) {
+        MedicalActGuard.requireClinician();
         TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
         if (treatment.getTreatmentStatus() == TreatmentStatus.COMPLETED) {
@@ -406,6 +408,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
 
     @Transactional
     public void startTreatment(Long treatmentId) {
+        MedicalActGuard.requireClinician();
         TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
         if (treatment.getTreatmentStatus() == TreatmentStatus.IN_PROGRESS) {
@@ -426,6 +429,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
 
     @Transactional
     public void completeTreatment(Long treatmentId, TreatmentCompleteRequest request) {
+        MedicalActGuard.requireClinician();
         TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
         if (treatment.getTreatmentStatus() == TreatmentStatus.COMPLETED) {
@@ -438,6 +442,10 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
 
         if (treatment.getTreatmentStatus() != TreatmentStatus.IN_PROGRESS) {
             throw new BusinessException("진료를 시작한 뒤에만 완료할 수 있습니다.");
+        }
+
+        if (treatment.getTreatmentDoc() == null || treatment.getTreatmentDoc().getRole() != RoleType.DOCTOR) {
+            throw new BusinessException("담당 의사가 없는 진료는 완료할 수 없습니다.");
         }
 
         treatment.complete(request.getComment());
@@ -458,7 +466,8 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     }
 
     @Transactional
-    public void cancelTreatment(Long treatmentId, String cancelReason) {
+    public void cancelTreatment(Long actorId, Long treatmentId, String cancelReason) {
+        String reason = CancelReason.require(cancelReason);
         TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
         if (treatment.getTreatmentStatus() == TreatmentStatus.CANCELLED) {
@@ -471,8 +480,10 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         if (paymentGuard != null && paymentGuard.hasCollectedPayment(treatmentId)) {
             throw new BusinessException("수납이 완료된 진료는 환불 후에만 취소할 수 있습니다.");
         }
-        treatment.cancel(cancelReason != null ? cancelReason : "진료 취소");
+        treatment.cancel(reason);
         treatmentRepository.save(treatment);
+        auditService.logAuditRequired(actorId, "UPDATE", "Treatment", String.valueOf(treatmentId),
+                "진행", "취소 사유 " + reason, null, null);
 
         eventPublisher.publish(new TreatmentCancelledEvent(
                 treatment.getTreatmentId(),

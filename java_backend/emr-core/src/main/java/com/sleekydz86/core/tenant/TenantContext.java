@@ -55,15 +55,7 @@ public class TenantContext {
         IS_ADMIN.remove();
     }
 
-    public static boolean shouldFilterByTenant() {
-        return !isAdmin() && (getTenantId() != null || (getTenantIds() != null && !getTenantIds().isEmpty()));
-    }
-
     public static boolean belongsToTenant(String institutionCode) {
-        if (isAdmin()) {
-            return true;
-        }
-
         List<String> tenantIds = getTenantIds();
         if (tenantIds != null && !tenantIds.isEmpty()) {
             return tenantIds.contains(institutionCode);

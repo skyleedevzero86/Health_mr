@@ -66,7 +66,17 @@ class AssignmentReassignMySqlTest {
     static class Available {
         @Bean
         AvailableDoctorSource availableDoctorSource() {
-            return (institution, departmentId) -> AVAILABLE;
+            return new AvailableDoctorSource() {
+                @Override
+                public List<Long> availableDoctorIds(String institution, Long departmentId) {
+                    return AVAILABLE;
+                }
+
+                @Override
+                public boolean isOnDuty(String institution, Long userId) {
+                    return AVAILABLE.contains(userId);
+                }
+            };
         }
     }
 

@@ -1,6 +1,7 @@
 package com.sleekydz86.support.examination.entity;
 
 
+import org.hibernate.annotations.SQLRestriction;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
@@ -22,7 +23,17 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder
+@SQLRestriction("cancelled_at IS NULL")
 public class BloodBankEntity extends BaseEntity {
+
+    @Column(name = "cancelled_at", updatable = false)
+    private java.time.LocalDateTime cancelledAt;
+
+    @Column(name = "cancelled_by", updatable = false)
+    private Long cancelledBy;
+
+    @Column(name = "cancel_reason", updatable = false, length = 200)
+    private String cancelReason;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -18,21 +18,16 @@ public interface ContractRepository extends BaseRepository<ContractEntity, Long>
 
     boolean existsByContractCode(Long contractCode);
 
-    List<ContractEntity> findByContractNameContaining(String name);
+    Page<ContractEntity> findByInttCd(String inttCd, Pageable pageable);
 
-    List<ContractEntity> findByContractRelationship(String relationship);
+    Page<ContractEntity> findByContractStatusAndInttCd(ContractStatus status, String inttCd, Pageable pageable);
 
-    List<ContractEntity> findByContractStatus(ContractStatus status);
-
-    Page<ContractEntity> findAll(Pageable pageable);
-
-    Page<ContractEntity> findByContractStatus(ContractStatus status, Pageable pageable);
-
-    List<ContractEntity> findAllByOrderByContractNameAsc();
+    List<ContractEntity> findAllByInttCdOrderByContractCode(String inttCd);
 
     @Query("SELECT c FROM Contract c " +
-            "WHERE c.contractStatus = :status AND " +
+            "WHERE c.inttCd = :inttCd AND c.contractStatus = :status AND " +
             "(c.contractName LIKE %:keyword% OR c.contractRelationship LIKE %:keyword%)")
     List<ContractEntity> searchContracts(@Param("keyword") String keyword,
-                                         @Param("status") ContractStatus status);
+                                         @Param("status") ContractStatus status,
+                                         @Param("inttCd") String inttCd);
 }

@@ -1,6 +1,10 @@
 package com.sleekydz86.support.attendance.controller;
 
+import com.sleekydz86.support.attendance.service.AttendanceRecordService;
 import com.sleekydz86.support.attendance.service.StaffStatusService;
+import com.sleekydz86.support.attendance.dto.AttendanceRecordPageResponse;
+import com.sleekydz86.support.attendance.dto.InstitutionAttendanceResponse;
+import com.sleekydz86.support.attendance.type.AttendanceType;
 import com.sleekydz86.support.attendance.dto.StaffStatusResponse;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
@@ -26,6 +30,7 @@ public class AttendanceController {
 
     private final AttendanceService attendanceService;
     private final StaffStatusService staffStatusService;
+    private final AttendanceRecordService attendanceRecordService;
 
     @PostMapping
     @AuthRole
@@ -49,6 +54,25 @@ public class AttendanceController {
                 "message", "근태 조회 성공",
                 "data", response
         ));
+    }
+
+    @GetMapping("/records")
+    @AuthRole
+    public ResponseEntity<AttendanceRecordPageResponse> searchRecords(
+            @AuthUser Long actorId,
+            @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) AttendanceType type,
+            @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate from,
+            @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate to,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+        return ResponseEntity.ok(attendanceRecordService.search(actorId, userId, type, from, to, page, size));
+    }
+
+    @GetMapping("/institutions/today")
+    @AuthRole(roles = {"ADMIN"})
+    public ResponseEntity<List<InstitutionAttendanceResponse>> getInstitutionSummaries() {
+        return ResponseEntity.ok(attendanceRecordService.summarizeInstitutions());
     }
 
     @GetMapping("/status/today")
@@ -131,7 +155,7 @@ public class AttendanceController {
     }
 
     @GetMapping("/leave/all")
-    @AuthRole(roles = {"ADMIN"})
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAllLeaves(@AuthUser Long userId) {
         List<LeaveResponse> responses = attendanceService.getAllLeaves(userId);
         return ResponseEntity.ok(Map.of(
@@ -141,9 +165,9 @@ public class AttendanceController {
     }
 
     @PutMapping("/leave/{leaveId}/approve")
-    @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Map<String, Object>> approveLeave(@PathVariable Long leaveId) {
-        LeaveResponse response = attendanceService.approveLeave(leaveId);
+    @AuthRole(roles = {"ADMIN", "STAFF"})
+    public ResponseEntity<Map<String, Object>> approveLeave(@AuthUser Long actorId, @PathVariable Long leaveId) {
+        LeaveResponse response = attendanceService.approveLeave(actorId, leaveId);
         return ResponseEntity.ok(Map.of(
                 "message", "휴가 승인 성공",
                 "data", response
@@ -151,9 +175,9 @@ public class AttendanceController {
     }
 
     @PutMapping("/leave/{leaveId}/reject")
-    @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Map<String, Object>> rejectLeave(@PathVariable Long leaveId) {
-        LeaveResponse response = attendanceService.rejectLeave(leaveId);
+    @AuthRole(roles = {"ADMIN", "STAFF"})
+    public ResponseEntity<Map<String, Object>> rejectLeave(@AuthUser Long actorId, @PathVariable Long leaveId) {
+        LeaveResponse response = attendanceService.rejectLeave(actorId, leaveId);
         return ResponseEntity.ok(Map.of(
                 "message", "휴가 거절 성공",
                 "data", response

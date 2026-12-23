@@ -15,4 +15,11 @@ public interface PrescriptionItemRepository extends BaseRepository<PrescriptionI
 
     @Query("SELECT i FROM Prescription_Item i WHERE i.prescriptionEntity.patientEntity.patientNo.value = :patientNo")
     List<PrescriptionItemEntity> findByPrescriptionEntity_PatientEntity_PatientNo(@Param("patientNo") Long patientNo);
+
+    @Query("SELECT i FROM Prescription_Item i WHERE i.prescriptionEntity.patientEntity.patientNo.value = :patientNo "
+            + "AND i.prescriptionEntity.inttCd = :inttCd")
+    List<PrescriptionItemEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
+
+    @Query("SELECT i FROM Prescription_Item i WHERE i.prescriptionItemId = :itemId AND i.prescriptionEntity.inttCd = :inttCd")
+    java.util.Optional<PrescriptionItemEntity> findByItemIdAndInttCd(@Param("itemId") Long itemId, @Param("inttCd") String inttCd);
 }

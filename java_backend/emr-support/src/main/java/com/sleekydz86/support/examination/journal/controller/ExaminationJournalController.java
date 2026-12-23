@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.journal.dto.ExaminationJournalRegisterRequest;
 import com.sleekydz86.support.examination.journal.dto.ExaminationJournalResponse;
@@ -30,6 +31,8 @@ public class ExaminationJournalController {
                     "message", "검사 일지가 등록되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "검사 일지 등록 실패",
@@ -55,6 +58,8 @@ public class ExaminationJournalController {
                     "message", "검사 일지 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
                     "message", "검사 일지 조회 실패",
@@ -140,6 +145,8 @@ public class ExaminationJournalController {
                     "message", "검사 일지가 수정되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "검사 일지 수정 실패",
@@ -150,13 +157,15 @@ public class ExaminationJournalController {
 
     @DeleteMapping("/{journalId}")
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Map<String, Object>> deleteJournal(@PathVariable Long journalId) {
+    public ResponseEntity<Map<String, Object>> deleteJournal(@AuthUser Long actorId, @PathVariable Long journalId, @RequestParam(required = false) String reason) {
         try {
-            ExaminationJournalResponse response = journalService.deleteJournal(journalId);
+            ExaminationJournalResponse response = journalService.deleteJournal(actorId, journalId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "검사 일지가 삭제되었습니다.",
                     "deletedJournal", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "검사 일지 삭제 실패",

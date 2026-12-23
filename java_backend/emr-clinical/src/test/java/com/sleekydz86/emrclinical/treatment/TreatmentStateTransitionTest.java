@@ -38,6 +38,7 @@ class TreatmentStateTransitionTest {
     @Mock ObjectProvider<com.sleekydz86.core.clinical.TreatmentPaymentGuard> treatmentPaymentGuard;
     @Mock com.sleekydz86.core.event.publisher.EventPublisher eventPublisher;
     @Mock com.sleekydz86.emrclinical.treatment.notification.TreatmentNotificationService treatmentNotificationService;
+    @Mock com.sleekydz86.core.audit.service.AuditService auditService;
     @InjectMocks TreatmentService treatmentService;
 
     TreatmentEntity treatment;
@@ -51,7 +52,9 @@ class TreatmentStateTransitionTest {
     void setUp() {
         com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T001"));
         com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
-        treatment = TreatmentEntity.builder().treatmentType(TreatmentType.OUTPATIENT).build();
+        com.sleekydz86.domain.user.entity.UserEntity doctor = mock(com.sleekydz86.domain.user.entity.UserEntity.class);
+        lenient().when(doctor.getRole()).thenReturn(com.sleekydz86.domain.user.type.RoleType.DOCTOR);
+        treatment = TreatmentEntity.builder().treatmentType(TreatmentType.OUTPATIENT).treatmentDoc(doctor).build();
         ReflectionTestUtils.setField(treatmentService, "autoCompleteReservationOnTreatmentComplete", false);
         lenient().when(treatmentRepository.findByIdAndInttCdForUpdate(1L, "T001")).thenReturn(Optional.of(treatment));
         lenient().when(treatmentRepository.save(any())).thenAnswer(call -> call.getArgument(0));
@@ -112,7 +115,7 @@ class TreatmentStateTransitionTest {
     @DisplayName("취소된 진료는 시작할 수 없다")
     void startRejectsCancelledTreatment() {
         // given
-        treatmentService.cancelTreatment(1L, "환자 요청");
+        treatmentService.cancelTreatment(7L, 1L, "환자 요청");
 
         // when
         BusinessException thrown = assertThrows(BusinessException.class, () -> treatmentService.startTreatment(1L));
@@ -126,10 +129,10 @@ class TreatmentStateTransitionTest {
     @DisplayName("취소된 진료는 다시 취소하거나 완료할 수 없다")
     void cancelledTreatmentCannotBeCancelledAgainOrCompleted() {
         // given
-        treatmentService.cancelTreatment(1L, "환자 요청");
+        treatmentService.cancelTreatment(7L, 1L, "환자 요청");
 
         // when
-        BusinessException cancelThrown = assertThrows(BusinessException.class, () -> treatmentService.cancelTreatment(1L, "다시"));
+        BusinessException cancelThrown = assertThrows(BusinessException.class, () -> treatmentService.cancelTreatment(7L, 1L, "다시"));
         BusinessException completeThrown = assertThrows(BusinessException.class,
                 () -> treatmentService.completeTreatment(1L, new TreatmentCompleteRequest()));
 
@@ -156,7 +159,7 @@ class TreatmentStateTransitionTest {
     void startAndCancelAllGoThroughRowLockingLookup() {
         // when
         treatmentService.startTreatment(1L);
-        treatmentService.cancelTreatment(1L, "사유");
+        treatmentService.cancelTreatment(7L, 1L, "사유");
 
         // then
         verify(treatmentRepository, org.mockito.Mockito.times(2)).findByIdAndInttCdForUpdate(1L, "T001");
@@ -173,7 +176,7 @@ class TreatmentStateTransitionTest {
         NotFoundException startThrown = assertThrows(NotFoundException.class, () -> treatmentService.startTreatment(99L));
         NotFoundException completeThrown = assertThrows(NotFoundException.class,
                 () -> treatmentService.completeTreatment(99L, new TreatmentCompleteRequest()));
-        NotFoundException cancelThrown = assertThrows(NotFoundException.class, () -> treatmentService.cancelTreatment(99L, "사유"));
+        NotFoundException cancelThrown = assertThrows(NotFoundException.class, () -> treatmentService.cancelTreatment(7L, 99L, "사유"));
 
         // then
         assertNotNull(startThrown);
@@ -192,7 +195,7 @@ class TreatmentStateTransitionTest {
         // when
         NotFoundException startThrown = assertThrows(NotFoundException.class, () -> treatmentService.startTreatment(1L));
         NotFoundException completeThrown = assertThrows(NotFoundException.class, () -> treatmentService.completeTreatment(1L, new TreatmentCompleteRequest()));
-        NotFoundException cancelThrown = assertThrows(NotFoundException.class, () -> treatmentService.cancelTreatment(1L, "사유"));
+        NotFoundException cancelThrown = assertThrows(NotFoundException.class, () -> treatmentService.cancelTreatment(7L, 1L, "사유"));
 
         // then
         assertNotNull(startThrown);
@@ -211,13 +214,29 @@ class TreatmentStateTransitionTest {
         // when
         com.sleekydz86.core.common.exception.custom.ForbiddenException startThrown = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> treatmentService.startTreatment(1L));
         com.sleekydz86.core.common.exception.custom.ForbiddenException completeThrown = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> treatmentService.completeTreatment(1L, new TreatmentCompleteRequest()));
-        com.sleekydz86.core.common.exception.custom.ForbiddenException cancelThrown = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> treatmentService.cancelTreatment(1L, "사유"));
+        com.sleekydz86.core.common.exception.custom.ForbiddenException cancelThrown = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> treatmentService.cancelTreatment(7L, 1L, "사유"));
 
         // then
         assertNotNull(startThrown);
         assertNotNull(completeThrown);
         assertNotNull(cancelThrown);
         verify(treatmentRepository, never()).findByIdAndInttCdForUpdate(any(), any());
+    }
+
+    @Test
+    @DisplayName("담당 의사가 없는 진료는 완료할 수 없고 상태도 바뀌지 않는다")
+    void treatmentWithoutDoctorCannotBeCompleted() {
+        // given
+        ReflectionTestUtils.setField(treatment, "treatmentDoc", null);
+        treatmentService.startTreatment(1L);
+
+        // when
+        BusinessException thrown = assertThrows(BusinessException.class,
+                () -> treatmentService.completeTreatment(1L, new TreatmentCompleteRequest()));
+
+        // then
+        assertEquals("담당 의사가 없는 진료는 완료할 수 없습니다.", thrown.getMessage());
+        assertEquals(TreatmentStatus.IN_PROGRESS, treatment.getTreatmentStatus());
     }
 
     @Test
@@ -285,11 +304,11 @@ class TreatmentStateTransitionTest {
     @DisplayName("같은 취소를 반복해도 이벤트는 한 번만 발행된다")
     void repeatedCancelPublishesEventOnlyOnce() {
         // given
-        treatmentService.cancelTreatment(1L, "사유");
+        treatmentService.cancelTreatment(7L, 1L, "사유");
 
         // when
-        BusinessException firstRepeat = assertThrows(BusinessException.class, () -> treatmentService.cancelTreatment(1L, "사유"));
-        BusinessException secondRepeat = assertThrows(BusinessException.class, () -> treatmentService.cancelTreatment(1L, "사유"));
+        BusinessException firstRepeat = assertThrows(BusinessException.class, () -> treatmentService.cancelTreatment(7L, 1L, "사유"));
+        BusinessException secondRepeat = assertThrows(BusinessException.class, () -> treatmentService.cancelTreatment(7L, 1L, "사유"));
 
         // then
         assertNotNull(firstRepeat);

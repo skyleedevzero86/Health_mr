@@ -1,5 +1,11 @@
 package com.sleekydz86.domain.user;
 
+import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
+import com.sleekydz86.core.tenant.TenantContext;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import com.sleekydz86.domain.permission.OperationPermissionGate;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.department.repository.DepartmentRepository;
@@ -26,7 +32,21 @@ class UserDepartmentChangeAuditTest {
     @Mock UserRepository userRepository;
     @Mock DepartmentRepository departmentRepository;
     @Mock AuditService auditService;
+    @Mock OperationPermissionGate permissions;
+    @Mock UserInstitutionRepository userInstitutionRepository;
     @InjectMocks UserService userService;
+
+    @BeforeEach
+    void enterInstitution() {
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of("T001"));
+        TenantContext.setTenantId("T001");
+    }
+
+    @AfterEach
+    void leaveInstitution() {
+        TenantContext.clear();
+    }
 
     @Test
     @DisplayName("부서를 바꾸면 변경 전후 부서 번호만 기록한다")
@@ -37,6 +57,7 @@ class UserDepartmentChangeAuditTest {
         DepartmentEntity after = mock(DepartmentEntity.class);
         when(after.getId()).thenReturn(2L);
         UserEntity user = mock(UserEntity.class);
+        when(user.getInttCd()).thenReturn("T001");
         when(user.getDepartment()).thenReturn(before);
         when(userRepository.findById(5L)).thenReturn(Optional.of(user));
         when(departmentRepository.findById(2L)).thenReturn(Optional.of(after));

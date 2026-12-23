@@ -33,6 +33,7 @@ class JwtAuthenticationFilterTenantTest {
     private JwtUtil jwtUtil;
     private JwtAuthenticationFilter filter;
     private final Map<Long, List<String>> memberships = new HashMap<>();
+    private final List<String> activeInstitutions = new ArrayList<>();
     private final List<String> observedTenantIds = new ArrayList<>();
     private final List<Boolean> observedAdmin = new ArrayList<>();
     private final List<Boolean> observedBelongs = new ArrayList<>();
@@ -50,11 +51,20 @@ class JwtAuthenticationFilterTenantTest {
         TokenBlacklistService blacklist = mock(TokenBlacklistService.class);
         when(blacklist.isTokenBlacklisted(any())).thenReturn(false);
         when(blacklist.isUserTokenRevoked(anyLong(), any())).thenReturn(false);
+        activeInstitutions.addAll(List.of("T001", "T002", "T003"));
         memberships.put(HOME_MEMBER, List.of("T001", "T003"));
         memberships.put(MEMBERLESS, List.of());
-        TenantResolver resolver = userId -> {
-            resolverCalls.add(userId);
-            return memberships.getOrDefault(userId, List.of());
+        TenantResolver resolver = new TenantResolver() {
+            @Override
+            public List<String> findInstitutionCodesByUserId(Long userId) {
+                resolverCalls.add(userId);
+                return memberships.getOrDefault(userId, List.of());
+            }
+
+            @Override
+            public boolean isActiveInstitution(String institutionCode) {
+                return activeInstitutions.contains(institutionCode);
+            }
         };
         filter = new JwtAuthenticationFilter(jwtUtil, mock(JwtAuthenticationEntryPoint.class), blacklist, resolver);
         TenantContext.clear();
@@ -64,6 +74,24 @@ class JwtAuthenticationFilterTenantTest {
     void tearDown() {
         TenantContext.clear();
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("사용이 중지된 병원의 직원 토큰은 요청이 서비스까지 가지 못하고 다시 사용하면 살아난다")
+    void suspendedInstitutionBlocksStaffToken() throws Exception {
+        // given
+        String token = token(HOME_MEMBER, "STAFF", "T001");
+        activeInstitutions.remove("T001");
+
+        // when
+        run(token);
+        List<String> whileSuspended = List.copyOf(observedTenantIds.stream().map(String::valueOf).toList());
+        activeInstitutions.add("T001");
+        run(token);
+
+        // then
+        assertThat(whileSuspended).isEmpty();
+        assertThat(observedTenantIds).containsExactly("T001");
     }
 
     @Test
@@ -127,9 +155,10 @@ class JwtAuthenticationFilterTenantTest {
     }
 
     @Test
-    @DisplayName("ADMIN 은 기관 없이 관리자 표시만 정해지고 소속을 조회하지 않는다")
+    @DisplayName("ADMIN 토큰의 병원이 사용 중이 아니면 기관 없이 관리자 표시만 정해지고 소속을 조회하지 않는다")
     void adminGetsNoTenant() throws Exception {
         // given
+        activeInstitutions.clear();
         String token = token(ADMIN, "ADMIN", "T001");
 
         // when
@@ -138,8 +167,26 @@ class JwtAuthenticationFilterTenantTest {
         // then
         assertThat(observedTenantIds).containsExactly((String) null);
         assertThat(observedAdmin).containsExactly(true);
-        assertThat(observedBelongs).containsExactly(true);
+        assertThat(observedBelongs).containsExactly(false);
         assertThat(resolverCalls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ADMIN 이 고른 병원이 사용 중이면 그 병원만 현재 기관이 되고 중지되면 다음 요청부터 기관이 사라진다")
+    void adminSelectionFollowsInstitutionState() throws Exception {
+        // given
+        String token = token(ADMIN, "ADMIN", "T001");
+        activeInstitutions.add("T001");
+
+        // when
+        run(token);
+        activeInstitutions.clear();
+        run(token);
+
+        // then
+        assertThat(observedTenantIds).containsExactly("T001", null);
+        assertThat(observedAdmin).containsExactly(true, true);
+        assertThat(observedBelongs).containsExactly(true, false);
     }
 
     @Test

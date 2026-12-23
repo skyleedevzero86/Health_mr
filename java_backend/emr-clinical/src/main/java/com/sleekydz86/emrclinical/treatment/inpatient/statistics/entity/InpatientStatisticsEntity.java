@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.inpatient.statistics.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
@@ -19,6 +20,7 @@ import java.time.LocalDate;
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NotInstitutionOwned
 public class InpatientStatisticsEntity extends BaseEntity {
 
     @Id

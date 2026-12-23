@@ -1,5 +1,7 @@
 package com.sleekydz86.support.survey.service;
 
+import com.sleekydz86.domain.permission.OperationPermissionGate;
+import com.sleekydz86.domain.permission.OperationPermission;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -25,9 +27,12 @@ public class SurveyAccessService {
     private final SurveyLookupRepository lookupRepository;
     private final AuditService auditService;
     private final TransactionTemplate denialTransaction;
+    private final OperationPermissionGate permissions;
 
     public SurveyAccessService(SurveyManagerGrantRepository grantRepository, SurveyLookupRepository lookupRepository,
-                               AuditService auditService, PlatformTransactionManager transactionManager) {
+                               AuditService auditService, PlatformTransactionManager transactionManager,
+                               OperationPermissionGate permissions) {
+        this.permissions = permissions;
         this.grantRepository = grantRepository;
         this.lookupRepository = lookupRepository;
         this.auditService = auditService;
@@ -37,10 +42,14 @@ public class SurveyAccessService {
 
     public String requireManager(Long userId) {
         String institution = TenantContext.requireTenantId();
+        if (TenantContext.isAdmin() && userId != null) {
+            return institution;
+        }
         boolean allowed = userId != null
                 && !lookupRepository.staffIds(List.of(userId), institution, AccountStatus.ACTIVE,
                 List.of(RoleType.ADMIN, RoleType.WAIT)).isEmpty()
-                && grantRepository.existsByInttCdAndUserIdAndActiveMarker(institution, userId, 1);
+                && (grantRepository.existsByInttCdAndUserIdAndActiveMarker(institution, userId, 1)
+                || permissions.isAllowed(userId, OperationPermission.SURVEY_MANAGE));
         if (!allowed) {
             recordDenial(userId, institution);
             throw new ForbiddenException("설문 관리 권한이 없습니다.");

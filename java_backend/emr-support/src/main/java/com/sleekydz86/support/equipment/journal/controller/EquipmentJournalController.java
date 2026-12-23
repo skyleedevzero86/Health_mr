@@ -1,5 +1,6 @@
 package com.sleekydz86.support.equipment.journal.controller;
 
+import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalRegisterRequest;
 import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalResponse;
@@ -29,6 +30,8 @@ public class EquipmentJournalController {
                     "message", "장비 점검 일지가 등록되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "장비 점검 일지 등록 실패",
@@ -51,6 +54,8 @@ public class EquipmentJournalController {
                     "message", "장비 점검 일지 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
                     "message", "장비 점검 일지 조회 실패",
@@ -68,6 +73,8 @@ public class EquipmentJournalController {
                     "message", "장비별 점검 일지 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "장비별 점검 일지 조회 중 오류가 발생했습니다.",
@@ -85,6 +92,8 @@ public class EquipmentJournalController {
                     "message", "사용자별 점검 일지 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "사용자별 점검 일지 조회 중 오류가 발생했습니다.",
@@ -102,6 +111,8 @@ public class EquipmentJournalController {
                     "message", "날짜별 점검 일지 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "날짜별 점검 일지 조회 중 오류가 발생했습니다.",
@@ -122,6 +133,8 @@ public class EquipmentJournalController {
                     "message", "장비별 기간별 점검 일지 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "장비별 기간별 점검 일지 조회 중 오류가 발생했습니다.",
@@ -141,6 +154,8 @@ public class EquipmentJournalController {
                     "message", "장비 점검 일지가 수정되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "장비 점검 일지 수정 실패",
@@ -158,6 +173,8 @@ public class EquipmentJournalController {
                     "message", "장비 점검 일지가 삭제되었습니다.",
                     "deletedJournal", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "장비 점검 일지 삭제 실패",

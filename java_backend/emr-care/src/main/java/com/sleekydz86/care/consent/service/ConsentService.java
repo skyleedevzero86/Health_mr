@@ -1,5 +1,6 @@
 package com.sleekydz86.care.consent.service;
 
+import com.sleekydz86.domain.common.tenant.MedicalActGuard;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.sleekydz86.care.consent.dto.CheckDef;
 import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
@@ -86,6 +87,7 @@ public class ConsentService {
 
     @Transactional
     public ConsentResponse issue(Long userId, IssueRequest request) {
+        MedicalActGuard.requireClinician();
         if (request == null || request.patientNo() == null || request.templateCode() == null) {
             throw new ValidationException("환자 번호와 양식 코드가 필요합니다.");
         }
@@ -105,6 +107,7 @@ public class ConsentService {
 
     @Transactional
     public ConsentResponse recordExplanation(Long userId, Long consentId, ExplanationRequest request) {
+        MedicalActGuard.requireClinician();
         ConsentInstanceEntity consent = find(consentId);
         ConsentTemplateEntity template = templateService.find(consent.getTemplateId());
         if (request == null || request.fields() == null) {
@@ -147,6 +150,7 @@ public class ConsentService {
 
     @Transactional
     public ConsentResponse sign(Long userId, Long consentId, SignRequest request) {
+        MedicalActGuard.requireClinician();
         ConsentInstanceEntity consent = find(consentId);
         if (request == null) {
             throw new ValidationException("서명 내용이 비어 있습니다.");
@@ -192,6 +196,7 @@ public class ConsentService {
     }
 
     public ConsentResponse confirm(Long userId, Long consentId) {
+        MedicalActGuard.requireClinician();
         Long correctsId = transactionTemplate.execute(status -> {
             ConsentInstanceEntity before = find(consentId);
             LocalDateTime now = LocalDateTime.now();
@@ -246,6 +251,7 @@ public class ConsentService {
 
     @Transactional
     public ConsentResponse correct(Long userId, Long consentId, String reason) {
+        MedicalActGuard.requireClinician();
         String institution = TenantContext.requireTenantId();
         ConsentInstanceEntity original = requireInstitution(instanceRepository.findByIdForUpdate(consentId)
                 .orElseThrow(() -> new NotFoundException(CONSENT_NOT_FOUND)), institution);
@@ -270,6 +276,7 @@ public class ConsentService {
 
     @Transactional
     public ConsentResponse cancelCorrection(Long userId, Long consentId, String reason) {
+        MedicalActGuard.requireClinician();
         ConsentInstanceEntity consent = find(consentId);
         if (reason == null || reason.isBlank() || reason.length() > 200) {
             throw new ValidationException("취소 사유는 1자에서 200자여야 합니다.");

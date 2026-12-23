@@ -37,6 +37,10 @@ public interface DiagnosisCertificateRepository extends JpaRepository<DiagnosisC
     @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.patient.patientNo.value = :patientNo")
     List<DiagnosisCertificateEntity> findByPatientNo(@Param("patientNo") Long patientNo);
 
+    @Query("SELECT d FROM DiagnosisCertificateEntity d WHERE d.patient.patientNo.value = :patientNo AND d.inttCd = :inttCd")
+    List<DiagnosisCertificateEntity> findListByPatientNoAndInttCd(@Param("patientNo") Long patientNo,
+            @Param("inttCd") String inttCd);
+
     List<DiagnosisCertificateEntity> findByDiagnosisDateBetween(LocalDate start, LocalDate end);
 
     long countByDiagnosisDateBetween(LocalDate start, LocalDate end);

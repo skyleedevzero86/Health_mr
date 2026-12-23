@@ -1,5 +1,7 @@
 package com.sleekydz86.support.equipment.integration.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.support.equipment.entity.EquipmentEntity;
 import com.sleekydz86.support.equipment.integration.dto.EquipmentIntegrationRequest;
 import com.sleekydz86.support.equipment.integration.dto.EquipmentIntegrationResponse;
@@ -26,8 +28,7 @@ public class EquipmentIntegrationService {
     @Transactional
     public EquipmentIntegrationResponse registerIntegration(EquipmentIntegrationRequest request) {
 
-        EquipmentEntity equipment = equipmentRepository.findByEquipmentId(request.getEquipmentId())
-                .orElseThrow(() -> new IllegalArgumentException("장비 정보를 찾을 수 없습니다."));
+        EquipmentEntity equipment = TenantGuard.requireOwned(equipmentRepository.findByEquipmentId(request.getEquipmentId()).orElse(null), "장비 정보를 찾을 수 없습니다.");
 
         integrationRepository.findByEquipmentEntity_EquipmentId(request.getEquipmentId())
                 .ifPresent(existing -> {
@@ -53,22 +54,19 @@ public class EquipmentIntegrationService {
 
     @Transactional(readOnly = true)
     public EquipmentIntegrationResponse getIntegration(Long integrationId) {
-        EquipmentIntegrationEntity integration = integrationRepository.findById(integrationId)
-                .orElseThrow(() -> new IllegalArgumentException("연동 정보를 찾을 수 없습니다."));
+        EquipmentIntegrationEntity integration = TenantGuard.requireOwned(integrationRepository.findById(integrationId).orElse(null), "연동 정보를 찾을 수 없습니다.");
         return toResponse(integration);
     }
 
     @Transactional(readOnly = true)
     public EquipmentIntegrationResponse getIntegrationByEquipmentId(Long equipmentId) {
-        EquipmentIntegrationEntity integration = integrationRepository
-                .findByEquipmentEntity_EquipmentId(equipmentId)
-                .orElseThrow(() -> new IllegalArgumentException("해당 장비의 연동 정보를 찾을 수 없습니다."));
+        EquipmentIntegrationEntity integration = TenantGuard.requireOwned(integrationRepository.findByEquipmentEntity_EquipmentId(equipmentId).orElse(null), "해당 장비의 연동 정보를 찾을 수 없습니다.");
         return toResponse(integration);
     }
 
     @Transactional(readOnly = true)
     public List<EquipmentIntegrationResponse> getIntegrationsByType(IntegrationType type) {
-        List<EquipmentIntegrationEntity> integrations = integrationRepository.findByIntegrationType(type);
+        List<EquipmentIntegrationEntity> integrations = integrationRepository.findByIntegrationTypeAndInttCd(type, TenantContext.requireTenantId());
         return integrations.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -76,7 +74,7 @@ public class EquipmentIntegrationService {
 
     @Transactional(readOnly = true)
     public List<EquipmentIntegrationResponse> getIntegrationsByProtocol(IntegrationProtocol protocol) {
-        List<EquipmentIntegrationEntity> integrations = integrationRepository.findByIntegrationProtocol(protocol);
+        List<EquipmentIntegrationEntity> integrations = integrationRepository.findByIntegrationProtocolAndInttCd(protocol, TenantContext.requireTenantId());
         return integrations.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -84,47 +82,17 @@ public class EquipmentIntegrationService {
 
     @Transactional
     public EquipmentIntegrationResponse updateIntegrationStatus(Long integrationId, IntegrationStatus status) {
-        EquipmentIntegrationEntity integration = integrationRepository.findById(integrationId)
-                .orElseThrow(() -> new IllegalArgumentException("연동 정보를 찾을 수 없습니다."));
+        EquipmentIntegrationEntity integration = TenantGuard.requireOwned(integrationRepository.findById(integrationId).orElse(null), "연동 정보를 찾을 수 없습니다.");
 
-        EquipmentIntegrationEntity updated = EquipmentIntegrationEntity.builder()
-                .equipmentEntity(integration.getEquipmentEntity())
-                .integrationType(integration.getIntegrationType())
-                .integrationProtocol(integration.getIntegrationProtocol())
-                .hisEndpointUrl(integration.getHisEndpointUrl())
-                .hl7EndpointUrl(integration.getHl7EndpointUrl())
-                .fhirEndpointUrl(integration.getFhirEndpointUrl())
-                .apiKey(integration.getApiKey())
-                .apiSecret(integration.getApiSecret())
-                .integrationStatus(status)
-                .lastSyncTime(LocalDateTime.now())
-                .integrationConfig(integration.getIntegrationConfig())
-                .build();
-
-        EquipmentIntegrationEntity saved = integrationRepository.save(updated);
-        return toResponse(saved);
+        integration.changeStatus(status, LocalDateTime.now());
+        return toResponse(integration);
     }
 
     @Transactional
     public void updateLastSyncTime(Long integrationId) {
-        EquipmentIntegrationEntity integration = integrationRepository.findById(integrationId)
-                .orElseThrow(() -> new IllegalArgumentException("연동 정보를 찾을 수 없습니다."));
+        EquipmentIntegrationEntity integration = TenantGuard.requireOwned(integrationRepository.findById(integrationId).orElse(null), "연동 정보를 찾을 수 없습니다.");
 
-        EquipmentIntegrationEntity updated = EquipmentIntegrationEntity.builder()
-                .equipmentEntity(integration.getEquipmentEntity())
-                .integrationType(integration.getIntegrationType())
-                .integrationProtocol(integration.getIntegrationProtocol())
-                .hisEndpointUrl(integration.getHisEndpointUrl())
-                .hl7EndpointUrl(integration.getHl7EndpointUrl())
-                .fhirEndpointUrl(integration.getFhirEndpointUrl())
-                .apiKey(integration.getApiKey())
-                .apiSecret(integration.getApiSecret())
-                .integrationStatus(integration.getIntegrationStatus())
-                .lastSyncTime(LocalDateTime.now())
-                .integrationConfig(integration.getIntegrationConfig())
-                .build();
-
-        integrationRepository.save(updated);
+        integration.changeStatus(integration.getIntegrationStatus(), LocalDateTime.now());
     }
 
     private EquipmentIntegrationResponse toResponse(EquipmentIntegrationEntity integration) {

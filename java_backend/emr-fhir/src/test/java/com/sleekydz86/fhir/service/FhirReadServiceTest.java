@@ -1,5 +1,8 @@
 package com.sleekydz86.fhir.service;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.valueobject.PatientNumber;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
@@ -22,6 +25,18 @@ import static org.mockito.Mockito.*;
 
 class FhirReadServiceTest {
 
+    @BeforeEach
+    void enterInstitution() {
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of("T001"));
+        TenantContext.setTenantId("T001");
+    }
+
+    @AfterEach
+    void leaveInstitution() {
+        TenantContext.clear();
+    }
+
     @Test
     @DisplayName("환자와 진료진 검색은 검색 묶음 결과를 반환한다")
     void patientAndPractitionerSearchReturnSearchsetBundles() {
@@ -31,8 +46,8 @@ class FhirReadServiceTest {
         PatientEntity patient = PatientEntity.builder().patientNo(PatientNumber.of(123L))
                 .patientName("홍길동").patientGender("MALE").build();
         UserEntity doctor = UserEntity.builder().id(7L).role(RoleType.DOCTOR).name("김의사").build();
-        when(patients.findByPatientNameContaining("홍")).thenReturn(List.of(patient));
-        when(users.findByRoleIn(List.of(RoleType.DOCTOR, RoleType.NURSE))).thenReturn(List.of(doctor));
+        when(patients.findByPatientNameContainingAndInttCd("홍", "T001")).thenReturn(List.of(patient));
+        when(users.findMembersByRoleIn(List.of(RoleType.DOCTOR, RoleType.NURSE), "T001")).thenReturn(List.of(doctor));
         FhirReadService service = new FhirReadService(
                 patients, users, mock(TreatmentRepository.class), mock(ExaminationResultRepository.class),
                 mock(DiagnosisCertificateRepository.class), mock(PrescriptionItemRepository.class),

@@ -26,43 +26,4 @@ public interface BaseRepository<T, ID> extends JpaRepository<T, ID> {
             }
         });
     }
-
-    default Optional<T> findByIdWithTenantFilter(ID id) {
-        Optional<T> entity = findById(id);
-        if (entity.isEmpty()) {
-            return entity;
-        }
-
-        if (TenantContext.isAdmin()) {
-            return entity;
-        }
-
-        if (TenantContext.shouldFilterByTenant() && entity.get() instanceof BaseEntity baseEntity) {
-            if (TenantContext.belongsToTenant(baseEntity.getInttCd())) {
-                return entity;
-            }
-            return Optional.empty();
-        }
-
-        return entity;
-    }
-
-
-    default List<T> findAllWithTenantFilter() {
-        List<T> all = findAll();
-
-        if (TenantContext.isAdmin()) {
-            return all;
-        }
-
-        if (TenantContext.shouldFilterByTenant()) {
-            return all.stream()
-                    .filter(entity -> entity instanceof BaseEntity baseEntity &&
-                            TenantContext.belongsToTenant(baseEntity.getInttCd()))
-                    .toList();
-        }
-
-        return all;
-    }
 }
-

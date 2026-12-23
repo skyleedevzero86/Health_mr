@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical.diagnosis.service;
 
+import com.sleekydz86.domain.common.tenant.CancelReason;
+import com.sleekydz86.domain.common.tenant.MedicalActGuard;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.domain.user.type.RoleType;
@@ -40,6 +42,7 @@ public class DiagnosisCertificateService {
 
     @Transactional
     public DiagnosisCertificateEntity issue(Long userId, DiagnosisCertificateCreateRequest request) {
+        MedicalActGuard.requireClinician();
         String institution = TenantContext.requireTenantId();
 
         PatientEntity patient = patientRepository.findByPatientNoAndInttCd(request.getPatientId(), institution)
@@ -119,7 +122,8 @@ public class DiagnosisCertificateService {
     }
 
     @Transactional
-    public void revoke(Long certificateId) {
+    public void revoke(Long actorId, Long certificateId, String reason) {
+        String revokeReason = CancelReason.require(reason);
         DiagnosisCertificateEntity certificate = certificateRepository
                 .findByIdAndInttCdForUpdate(certificateId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다: " + certificateId));
@@ -127,6 +131,8 @@ public class DiagnosisCertificateService {
             return;
         }
         certificate.revoke();
+        auditService.logAuditRequired(actorId, "UPDATE", "DiagnosisCertificate", String.valueOf(certificateId),
+                "발급", "폐기 사유 " + revokeReason, null, null);
         if (eventPublisher != null) {
             eventPublisher.publish(new com.sleekydz86.core.event.domain.DiagnosisCertificateRevokedEvent(
                     certificate.getInttCd(), certificate.getCertificateId(), certificate.getCertificateNumber()));

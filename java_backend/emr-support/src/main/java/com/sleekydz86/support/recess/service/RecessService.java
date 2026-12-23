@@ -1,7 +1,9 @@
 package com.sleekydz86.support.recess.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.common.tenant.TenantGuard;
+import com.sleekydz86.domain.user.service.UserMembershipQuery;
 import com.sleekydz86.domain.user.entity.UserEntity;
-import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.support.recess.dto.RecessRequest;
 import com.sleekydz86.support.recess.dto.RecessResponse;
@@ -19,15 +21,14 @@ import java.util.stream.Collectors;
 public class RecessService {
 
     private final RecessRepository recessRepository;
-    private final UserRepository userRepository;
+    private final UserMembershipQuery members;
 
     @Transactional
     public RecessResponse registerRecess(RecessRequest req) {
 
         validateTimeSlot(req.getRecessStart(), req.getRecessEnd());
 
-        UserEntity user = userRepository.findById(req.getUserId())
-                .orElseThrow(() -> new RuntimeException("사용자를 찾을 수 없습니다."));
+        UserEntity user = members.requireMember(req.getUserId());
 
         if (user.getRole() != req.getRole()) {
             throw new RuntimeException("사용자의 역할이 일치하지 않습니다.");
@@ -52,8 +53,7 @@ public class RecessService {
 
         validateTimeSlot(req.getRecessStart(), req.getRecessEnd());
 
-        RecessEntity existing = recessRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("휴진 정보를 찾을 수 없습니다."));
+        RecessEntity existing = TenantGuard.requireOwned(recessRepository.findById(id).orElse(null), "휴진 정보를 찾을 수 없습니다.");
 
         UserEntity user = existing.getUserEntity();
 
@@ -71,6 +71,8 @@ public class RecessService {
                 .recessEnd(end)
                 .recessReason(req.getRecessReason() != null ? req.getRecessReason() : existing.getRecessReason())
                 .build();
+        updated.setInttCd(existing.getInttCd());
+        updated.setCreatedDate(existing.getCreatedDate());
 
         RecessEntity saved = recessRepository.save(updated);
         return toDto(saved, user);
@@ -78,14 +80,13 @@ public class RecessService {
 
     @Transactional
     public void deleteRecess(Long id) {
-        RecessEntity entity = recessRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("휴진 정보를 찾을 수 없습니다."));
+        RecessEntity entity = TenantGuard.requireOwned(recessRepository.findById(id).orElse(null), "휴진 정보를 찾을 수 없습니다.");
         recessRepository.delete(entity);
     }
 
     @Transactional(readOnly = true)
     public List<RecessResponse> listByRole(RoleType role) {
-        return recessRepository.findByUserEntity_Role(role).stream()
+        return recessRepository.findByUserEntity_RoleAndInttCd(role, TenantContext.requireTenantId()).stream()
                 .map(e -> toDto(e, e.getUserEntity()))
                 .collect(Collectors.toList());
     }

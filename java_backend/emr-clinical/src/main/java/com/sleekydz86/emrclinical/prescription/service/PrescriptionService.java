@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.prescription.service;
 
+import com.sleekydz86.domain.common.tenant.MedicalActGuard;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
@@ -19,7 +20,6 @@ import com.sleekydz86.emrclinical.prescription.dto.PrescriptionUpdateRequest;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionItemEntity;
 import com.sleekydz86.emrclinical.prescription.repository.PrescriptionRepository;
-import com.sleekydz86.emrclinical.prescription.service.DrugAdministrativeActionService.WarningLevel;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.treatment.service.TreatmentService;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
@@ -193,6 +193,7 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public PrescriptionEntity registerPrescription(PrescriptionCreateRequest request) {
+        MedicalActGuard.requireClinician();
         validateTreatmentAndPatient(request);
         List<ItemLookup> lookups = lookUpItems(request);
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
@@ -205,7 +206,7 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
         if (treatmentPatientNo == null) {
             throw new BusinessException("진료에 환자 정보가 없습니다.");
         }
-        PatientEntity patient = patientService.getPatientByNo(request.getPatientNo());
+        PatientEntity patient = patientService.getPatientInInstitution(request.getPatientNo());
         if (!treatmentPatientNo.equals(patient.getPatientNoValue())) {
             throw new BusinessException("처방 환자는 진료 환자와 같아야 합니다.");
         }
@@ -253,7 +254,7 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
         if (treatmentPatientNo == null) {
             throw new BusinessException("진료에 환자 정보가 없습니다.");
         }
-        PatientEntity patient = patientService.getPatientByNo(request.getPatientNo());
+        PatientEntity patient = patientService.getPatientInInstitution(request.getPatientNo());
         if (!treatmentPatientNo.equals(patient.getPatientNoValue())) {
             throw new BusinessException("처방 환자는 진료 환자와 같아야 합니다.");
         }
@@ -377,6 +378,7 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     @Transactional
     public PrescriptionEntity updatePrescription(Long prescriptionId, PrescriptionUpdateRequest request) {
+        MedicalActGuard.requireClinician();
         PrescriptionEntity prescription = getPrescriptionById(prescriptionId);
 
         if (!prescription.isPending()) {
@@ -400,6 +402,7 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     @Transactional
     public PrescriptionEntity prescribePrescription(Long prescriptionId) {
+        MedicalActGuard.requireClinician();
         PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
         try {
             prescription.prescribe();
@@ -411,6 +414,7 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     @Transactional
     public void dispensePrescription(Long actorId, Long prescriptionId) {
+        MedicalActGuard.requireClinician();
         PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
         String previousStatus = String.valueOf(prescription.getPrescriptionStatus());
         try {
@@ -425,6 +429,7 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     @Transactional
     public void cancelPrescription(Long prescriptionId, String cancelReason) {
+        MedicalActGuard.requireClinician();
         PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
         if (prescription.isCancelled()) {
             return;

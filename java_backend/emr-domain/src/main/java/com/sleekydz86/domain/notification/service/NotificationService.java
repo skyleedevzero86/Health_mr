@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -67,6 +68,21 @@ public class NotificationService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int createForRecipients(NotificationDraft draft) {
+        return insert(draft, recipientsOf(draft));
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean deliver(Supplier<NotificationDraft> resolver) {
+        NotificationDraft draft = resolver.get();
+        Set<Long> recipients = draft == null ? Set.of() : recipientsOf(draft);
+        if (recipients.isEmpty()) {
+            return false;
+        }
+        insert(draft, recipients);
+        return true;
+    }
+
+    private Set<Long> recipientsOf(NotificationDraft draft) {
         Set<Long> recipients = new LinkedHashSet<>();
         if (draft.roles() != null && !draft.roles().isEmpty()) {
             for (UserEntity user : userRepository.findActiveByInstitution(draft.inttCd())) {
@@ -82,6 +98,10 @@ public class NotificationService {
                 }
             }
         }
+        return recipients;
+    }
+
+    private int insert(NotificationDraft draft, Set<Long> recipients) {
         int created = 0;
         LocalDateTime now = LocalDateTime.now();
         for (Long recipient : recipients) {

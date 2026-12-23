@@ -12,6 +12,7 @@ import com.sleekydz86.support.board.repository.BoardCommentRepository;
 import com.sleekydz86.support.board.repository.BoardRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -26,11 +27,12 @@ public class BoardCommentService implements BaseService<BoardCommentEntity, Long
     private final UserRepository userRepository;
     private final BoardAccessPolicy boardAccessPolicy;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CommentResponse createComment(Long boardId, Long userId, CommentCreateRequest request) {
         UserEntity author = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
-        BoardEntity board = loadReadableBoard(boardId, author);
+        BoardEntity board = boardAccessPolicy.requireReadable(boardRepository.lockByBoardId(boardId)
+                .orElseThrow(() -> new NotFoundException(BoardAccessPolicy.NOT_FOUND_MESSAGE)), author);
 
         BoardCommentEntity parentComment = null;
         if (request.getParentCommentId() != null) {
@@ -70,8 +72,10 @@ public class BoardCommentService implements BaseService<BoardCommentEntity, Long
                 .collect(Collectors.toList());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public CommentResponse updateComment(Long commentId, Long userId, String content) {
+        boardCommentRepository.findBoardIdByCommentId(commentId).flatMap(boardRepository::lockByBoardId)
+                .orElseThrow(() -> new NotFoundException("댓글을 찾을 수 없습니다."));
         BoardCommentEntity comment = boardCommentRepository.findByCommentId(commentId)
                 .orElseThrow(() -> new NotFoundException("댓글을 찾을 수 없습니다."));
 
@@ -89,8 +93,10 @@ public class BoardCommentService implements BaseService<BoardCommentEntity, Long
         return CommentResponse.from(comment);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteComment(Long commentId, Long userId) {
+        boardCommentRepository.findBoardIdByCommentId(commentId).flatMap(boardRepository::lockByBoardId)
+                .orElseThrow(() -> new NotFoundException("댓글을 찾을 수 없습니다."));
         BoardCommentEntity comment = boardCommentRepository.findByCommentId(commentId)
                 .orElseThrow(() -> new NotFoundException("댓글을 찾을 수 없습니다."));
 

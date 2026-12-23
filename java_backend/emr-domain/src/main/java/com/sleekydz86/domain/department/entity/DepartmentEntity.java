@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.department.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.domain.department.type.DepartmentType;
 import jakarta.persistence.*;
@@ -14,6 +15,7 @@ import lombok.*;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+@NotInstitutionOwned
 public class DepartmentEntity extends BaseEntity {
 
     @Id

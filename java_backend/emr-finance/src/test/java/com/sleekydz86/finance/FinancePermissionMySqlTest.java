@@ -113,8 +113,17 @@ class FinancePermissionMySqlTest {
         return user.getId();
     }
 
-    private Long managerIn(String institution) {
+    private static void enterAsAdmin(String institution) {
+        enter(institution);
+        TenantContext.setAdmin(true);
+    }
+
+    private Long managerIn(String institution, FinancePermission... held) {
         Long manager = userIn(institution);
+        for (FinancePermission permission : held) {
+            grantRepository.saveAndFlush(FinancePermissionGrant.grant(institution, manager,
+                    permission, manager, "담당 업무", LocalDateTime.now()));
+        }
         grantRepository.saveAndFlush(FinancePermissionGrant.grant(institution, manager,
                 FinancePermission.PERMISSION_MANAGE, manager, "시험 최초 부여", LocalDateTime.now()));
         return manager;
@@ -145,7 +154,7 @@ class FinancePermissionMySqlTest {
     void grantThenRevoke() {
         // given
         enter("P002");
-        Long manager = managerIn("P002");
+        Long manager = managerIn("P002", FinancePermission.FEE_WAIVE);
         Long staff = userIn("P002");
 
         // when
@@ -181,7 +190,7 @@ class FinancePermissionMySqlTest {
     void institutionIsolation() {
         // given
         enter("P004");
-        Long manager = managerIn("P004");
+        Long manager = managerIn("P004", FinancePermission.FEE_CANCEL);
         Long staff = userIn("P004");
         permissionService.grant(manager, staff, FinancePermission.FEE_CANCEL, "취소 담당");
         enter("P005");
@@ -200,9 +209,9 @@ class FinancePermissionMySqlTest {
     void auditAndLastManagerProtection() {
         // given
         enter("P007");
-        Long manager = managerIn("P007");
+        Long manager = managerIn("P007", FinancePermission.FEE_WAIVE);
         Long staff = userIn("P007");
-        var managerGrant = grantRepository.findByInstitutionCodeAndUserIdAndActiveMarker("P007", manager, 1).get(0);
+        Long managerGrant = manageGrantOf("P007", manager);
 
         // when
         var grant = permissionService.grant(manager, staff, FinancePermission.FEE_WAIVE, "면제 담당");
@@ -211,7 +220,7 @@ class FinancePermissionMySqlTest {
         // then
         assertThatThrownBy(() -> permissionService.revoke(manager, grant.getGrantId(), "시험 회수"))
                 .isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class);
-        assertThatThrownBy(() -> permissionService.revoke(manager, managerGrant.getGrantId(), "시험 회수"))
+        assertThatThrownBy(() -> permissionService.revoke(manager, managerGrant, "시험 회수"))
                 .isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class);
         assertThat(permissionService.isAllowed(manager, FinancePermission.PERMISSION_MANAGE)).isTrue();
         assertThat(auditRepository.findAll().stream()
@@ -238,58 +247,39 @@ class FinancePermissionMySqlTest {
     }
 
     @Test
-    @DisplayName("관리자 셋에서 두 명이 서로를 동시에 회수하면 한 건만 성공하고 두 명이 남는다")
-    void concurrentMutualRevokeKeepsOneManager() throws Exception {
+    @DisplayName("시스템 관리자 둘이 같은 권한 관리자를 동시에 회수하면 한 건만 성공하고 나머지 관리자는 남는다")
+    void concurrentAdminRevokeOfSameGrantSucceedsOnce() throws Exception {
         // given
         enter("P011");
         Long first = managerIn("P011");
         Long second = managerIn("P011");
         Long third = managerIn("P011");
-        var firstGrant = grantRepository.findByInstitutionCodeAndUserIdAndActiveMarker("P011", first, 1).get(0);
-        var secondGrant = grantRepository.findByInstitutionCodeAndUserIdAndActiveMarker("P011", second, 1).get(0);
-        var start = new java.util.concurrent.CountDownLatch(1);
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        Long firstGrant = manageGrantOf("P011", first);
 
         // when
-        var results = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
-        for (var attempt : List.of(List.of(first, secondGrant.getGrantId()), List.of(second, firstGrant.getGrantId()))) {
-            results.add(pool.submit(() -> {
-                enter("P011");
-                try {
-                    start.await();
-                    permissionService.revoke(attempt.get(0), attempt.get(1), "시험 회수");
-                    return true;
-                } catch (ForbiddenException | com.sleekydz86.core.common.exception.custom.BusinessException rejected) {
-                    return false;
-                } finally {
-                    TenantContext.clear();
-                }
-            }));
-        }
-        start.countDown();
-        int succeeded = 0;
-        for (var result : results) {
-            if (result.get(60, java.util.concurrent.TimeUnit.SECONDS)) {
-                succeeded++;
-            }
-        }
-        pool.shutdown();
+        List<Throwable> failures = runTogetherAs(() -> enterAsAdmin("P011"), List.of(
+                () -> permissionService.revoke(9001L, firstGrant, "담당 변경"),
+                () -> permissionService.revoke(9002L, firstGrant, "담당 변경")));
 
         // then
-        assertThat(succeeded).isEqualTo(1);
-        assertThat(java.util.stream.Stream.of(first, second, third)
-                .filter(manager -> permissionService.isAllowed(manager, FinancePermission.PERMISSION_MANAGE))
-                .count()).isEqualTo(2L);
+        assertThat(failures).hasSize(1);
+        assertThat(failures.get(0)).isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class);
+        assertThat(activeManagers("P011", List.of(first, second, third))).isEqualTo(2L);
+        assertThat(permissionService.isAllowed(first, FinancePermission.PERMISSION_MANAGE)).isFalse();
     }
 
     private List<Throwable> runTogether(String institution, List<Runnable> actions) throws Exception {
+        return runTogetherAs(() -> enter(institution), actions);
+    }
+
+    private List<Throwable> runTogetherAs(Runnable context, List<Runnable> actions) throws Exception {
         var start = new java.util.concurrent.CountDownLatch(1);
         var pool = java.util.concurrent.Executors.newFixedThreadPool(actions.size());
         try {
             var results = new java.util.ArrayList<java.util.concurrent.Future<Throwable>>();
             for (Runnable action : actions) {
                 results.add(pool.submit(() -> {
-                    enter(institution);
+                    context.run();
                     try {
                         start.await();
                         action.run();
@@ -329,8 +319,8 @@ class FinancePermissionMySqlTest {
     }
 
     @Test
-    @DisplayName("관리자 셋에서 서로를 동시에 회수하는 일을 서른 번 반복해도 잠금 오류 없이 매번 한 건만 성공한다")
-    void repeatedMutualRevokeNeverDeadlocks() throws Exception {
+    @DisplayName("시스템 관리자가 서로 다른 권한 관리자를 동시에 회수하는 일을 서른 번 반복해도 잠금 오류 없이 지정한 두 명만 빠진다")
+    void repeatedAdminRevokeNeverDeadlocks() throws Exception {
         // given
         List<String> lockErrors = new java.util.ArrayList<>();
 
@@ -344,22 +334,21 @@ class FinancePermissionMySqlTest {
             Long secondGrant = manageGrantOf(institution, second);
 
             // when
-            List<Throwable> failures = runTogether(institution, List.of(
-                    () -> permissionService.revoke(first, secondGrant, "시험 회수"),
-                    () -> permissionService.revoke(second, firstGrant, "시험 회수")));
+            List<Throwable> failures = runTogetherAs(() -> enterAsAdmin(institution), List.of(
+                    () -> permissionService.revoke(9001L, secondGrant, "시험 회수"),
+                    () -> permissionService.revoke(9002L, firstGrant, "시험 회수")));
 
             // then
-            failures.stream().filter(error -> !(error instanceof ForbiddenException))
-                    .forEach(error -> lockErrors.add(institution + " " + error.getClass().getSimpleName()));
-            assertThat(failures).hasSize(1);
-            assertThat(activeManagers(institution, List.of(first, second, third))).isEqualTo(2L);
+            failures.stream().forEach(error -> lockErrors.add(institution + " " + error.getClass().getSimpleName()));
+            assertThat(failures).isEmpty();
+            assertThat(activeManagers(institution, List.of(first, second, third))).isEqualTo(1L);
         }
         assertThat(lockErrors).isEmpty();
     }
 
     @Test
-    @DisplayName("관리자가 둘뿐일 때 서로를 동시에 회수해도 한 명은 반드시 남는다")
-    void lastManagerSurvivesConcurrentMutualRevoke() throws Exception {
+    @DisplayName("권한 관리자끼리 서로를 동시에 회수하려 하면 둘 다 거부되고 둘 다 남는다")
+    void managersCannotRevokeEachOther() throws Exception {
         // given
         List<String> lockErrors = new java.util.ArrayList<>();
 
@@ -379,7 +368,8 @@ class FinancePermissionMySqlTest {
             // then
             failures.stream().filter(error -> !(error instanceof ForbiddenException))
                     .forEach(error -> lockErrors.add(institution + " " + error.getClass().getSimpleName()));
-            assertThat(activeManagers(institution, List.of(first, second))).isEqualTo(1L);
+            assertThat(failures).hasSize(2);
+            assertThat(activeManagers(institution, List.of(first, second))).isEqualTo(2L);
         }
         assertThat(lockErrors).isEmpty();
     }
@@ -445,14 +435,14 @@ class FinancePermissionMySqlTest {
             Long earlyStaff = userIn(institution);
             Long first = managerIn(institution);
             Long second = managerIn(institution);
-            Long third = managerIn(institution);
+            Long third = managerIn(institution, FinancePermission.FEE_WAIVE);
             Long lateStaff = userIn(institution);
             Long firstGrant = manageGrantOf(institution, first);
             Long feeGrant = permissionService.grant(third, lateStaff, FinancePermission.FEE_WAIVE, "시험 부여").getGrantId();
 
             // when
             List<Throwable> failures = runTogether(institution, List.of(
-                    () -> permissionService.revoke(second, firstGrant, "시험 회수"),
+                    () -> permissionService.revoke(first, firstGrant, "시험 회수"),
                     () -> permissionService.grant(third, earlyStaff, FinancePermission.FEE_WAIVE, "시험 부여"),
                     () -> permissionService.revoke(third, feeGrant, "시험 회수")));
 
@@ -505,7 +495,7 @@ class FinancePermissionMySqlTest {
             }
         }
         enter("P006");
-        Long manager = managerIn("P006");
+        Long manager = managerIn("P006", FinancePermission.FEE_REFUND);
         Long staff = userIn("P006");
 
         // then

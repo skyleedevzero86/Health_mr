@@ -14,13 +14,13 @@ public interface DoctorTreatmentRepository extends BaseRepository<DoctorTreatmen
 
     Optional<DoctorTreatmentEntity> findByDoctorTreatmentId(Long doctorTreatmentId);
 
-    List<DoctorTreatmentEntity> findByUserEntity_Id(Long userId);
+    List<DoctorTreatmentEntity> findByUserEntity_IdAndInttCd(Long userId, String inttCd);
 
-    @Query("SELECT t FROM DoctorTreatment t WHERE t.patientEntity.patientNo.value = :patientNo")
-    List<DoctorTreatmentEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
+    @Query("SELECT t FROM DoctorTreatment t WHERE t.patientEntity.patientNo.value = :patientNo AND t.inttCd = :inttCd")
+    List<DoctorTreatmentEntity> findByPatientEntity_PatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
 
-    List<DoctorTreatmentEntity> findByUserEntity_IdAndDoctorTreatmentStartBetween(
-            Long userId, LocalDateTime start, LocalDateTime end);
+    List<DoctorTreatmentEntity> findByUserEntity_IdAndDoctorTreatmentStartBetweenAndInttCd(
+            Long userId, LocalDateTime start, LocalDateTime end, String inttCd);
 
     Long countByUserEntity_Id(Long userId);
 }

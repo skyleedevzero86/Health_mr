@@ -32,20 +32,20 @@ public class FinancePermissionController {
     }
 
     @GetMapping
-    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
+    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN"})
     public ResponseEntity<FinancePermissionBoard> board(@AuthUser Long userId) {
         return ResponseEntity.ok(permissionService.board(userId));
     }
 
     @PostMapping
-    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
+    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN"})
     public ResponseEntity<Void> grant(@AuthUser Long userId, @Valid @RequestBody GrantRequest request) {
         permissionService.grant(userId, request.userId(), request.permission(), request.reason());
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
     @PostMapping("/{grantId}/revoke")
-    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
+    @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN"})
     public ResponseEntity<Void> revoke(@AuthUser Long userId, @PathVariable("grantId") Long grantId,
                                        @Valid @RequestBody RevokeRequest request) {
         permissionService.revoke(userId, grantId, request.reason());

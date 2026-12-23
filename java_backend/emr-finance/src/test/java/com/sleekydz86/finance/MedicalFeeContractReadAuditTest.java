@@ -6,6 +6,7 @@ import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
 import com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.finance.contract.controller.ContractRelayController;
 import com.sleekydz86.finance.contract.dto.ContractRelayDetailResponse;
 import com.sleekydz86.finance.contract.dto.ContractRelayResponse;
@@ -17,13 +18,13 @@ import com.sleekydz86.finance.medicalfee.entity.MedicalFeeEntity;
 import com.sleekydz86.finance.medicalfee.repository.MedicalFeeRepository;
 import com.sleekydz86.finance.medicalfee.service.MedicalFeeService;
 import com.sleekydz86.finance.medicalfee.service.MedicalFeeStatisticsService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -60,7 +61,7 @@ class MedicalFeeContractReadAuditTest {
         auditService = mock(AuditService.class);
         medicalFeeRepository = mock(MedicalFeeRepository.class);
         medicalFeeService = spy(new MedicalFeeService(medicalFeeRepository, null, null, null, null, null, null, auditService));
-        contractRelayService = spy(new ContractRelayService(null, null, null, null, auditService));
+        contractRelayService = spy(new ContractRelayService(null, null, null, auditService));
         HandlerMethodArgumentResolver authUser = new HandlerMethodArgumentResolver() {
             @Override
             public boolean supportsParameter(MethodParameter parameter) {
@@ -78,8 +79,13 @@ class MedicalFeeContractReadAuditTest {
                                 mock(ExcelExportService.class), medicalFeeRepository),
                         new ContractRelayController(contractRelayService))
                 .setCustomArgumentResolvers(authUser, new PageableHandlerMethodArgumentResolver())
-                .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment()))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @AfterEach
+    void leaveInstitution() {
+        TenantContext.clear();
     }
 
     @Test
@@ -133,8 +139,10 @@ class MedicalFeeContractReadAuditTest {
     @DisplayName("진료비 내보내기는 조건이 기록 대상에 남는다")
     void medicalFeeExportRecordsCriteria() throws Exception {
         // given
-        when(medicalFeeRepository.findAll()).thenReturn(List.<MedicalFeeEntity>of());
-        when(medicalFeeRepository.findByMedicalTypeEntity_MedicalTypeId(2L)).thenReturn(List.<MedicalFeeEntity>of());
+        TenantContext.setTenantId("T001");
+        when(medicalFeeRepository.findByTreatmentEntity_InttCd("T001")).thenReturn(List.<MedicalFeeEntity>of());
+        when(medicalFeeRepository.findByMedicalTypeEntity_MedicalTypeIdAndTreatmentEntity_InttCd(2L, "T001"))
+                .thenReturn(List.<MedicalFeeEntity>of());
 
         // when
         mockMvc.perform(get("/api/medicalfee/export")).andReturn();

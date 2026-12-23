@@ -38,6 +38,8 @@ class DiagnosisCertificateRevokeEventTest {
     private DiagnosisCertificateService service;
     private DiagnosisCertificateEntity certificate;
 
+    private final AuditService auditService = mock(AuditService.class);
+
     @BeforeEach
     void setUp() {
         TenantContext.clear();
@@ -45,7 +47,7 @@ class DiagnosisCertificateRevokeEventTest {
         certificateRepository = mock(DiagnosisCertificateRepository.class);
         eventPublisher = mock(EventPublisher.class);
         service = new DiagnosisCertificateService(certificateRepository, mock(KcdCodeService.class),
-                mock(PatientRepository.class), mock(UserRepository.class), mock(AuditService.class),
+                mock(PatientRepository.class), mock(UserRepository.class), auditService,
                 mock(DiagnosisCertificateNumberIssuer.class));
         ReflectionTestUtils.setField(service, "eventPublisher", eventPublisher);
         certificate = DiagnosisCertificateEntity.builder().certificateNumber("T001-20261221-0001").build();
@@ -60,6 +62,23 @@ class DiagnosisCertificateRevokeEventTest {
     }
 
     @Test
+    @DisplayName("증명서 폐기는 사유가 없으면 거부하고 사유가 있으면 감사 기록을 한 줄 남긴다")
+    void revokeRequiresReasonAndLeavesAudit() {
+        // given
+        String reason = "발급 오류";
+
+        // when
+        Throwable missing = org.assertj.core.api.Assertions.catchThrowable(() -> service.revoke(1L, 7L, " "));
+        service.revoke(1L, 7L, reason);
+
+        // then
+        org.assertj.core.api.Assertions.assertThat(missing)
+                .isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class);
+        org.mockito.Mockito.verify(auditService, org.mockito.Mockito.times(1)).logAuditRequired(
+                1L, "UPDATE", "DiagnosisCertificate", "7", "발급", "폐기 사유 " + reason, null, null);
+    }
+
+    @Test
     @DisplayName("진단서를 취소하면 기관과 진단서 번호가 담긴 취소 이벤트가 나간다")
     void revokePublishesEvent() {
         // given
@@ -67,7 +86,7 @@ class DiagnosisCertificateRevokeEventTest {
                 ArgumentCaptor.forClass(DiagnosisCertificateRevokedEvent.class);
 
         // when
-        service.revoke(7L);
+        service.revoke(1L, 7L, "발급 오류");
 
         // then
         verify(eventPublisher).publish(captor.capture());
@@ -82,9 +101,9 @@ class DiagnosisCertificateRevokeEventTest {
     void revokeIsIdempotentAndPublishesOnce() {
         // given
         // when
-        service.revoke(7L);
-        service.revoke(7L);
-        service.revoke(7L);
+        service.revoke(1L, 7L, "발급 오류");
+        service.revoke(1L, 7L, "발급 오류");
+        service.revoke(1L, 7L, "발급 오류");
 
         // then
         verify(eventPublisher, org.mockito.Mockito.times(1)).publish(any());
@@ -98,7 +117,7 @@ class DiagnosisCertificateRevokeEventTest {
         certificate.reissue();
 
         // when
-        service.revoke(7L);
+        service.revoke(1L, 7L, "발급 오류");
 
         // then
         verify(eventPublisher, org.mockito.Mockito.times(1)).publish(any());
@@ -110,7 +129,7 @@ class DiagnosisCertificateRevokeEventTest {
     void revokeUsesWriteLockedLookupOnly() {
         // given
         // when
-        service.revoke(7L);
+        service.revoke(1L, 7L, "발급 오류");
 
         // then
         verify(certificateRepository).findByIdAndInttCdForUpdate(7L, "T001");
@@ -124,7 +143,7 @@ class DiagnosisCertificateRevokeEventTest {
         TenantContext.setTenantId("T002");
 
         // when
-        Throwable thrown = catchThrowable(() -> service.revoke(7L));
+        Throwable thrown = catchThrowable(() -> service.revoke(1L, 7L, "발급 오류"));
 
         // then
         assertThat(thrown).isInstanceOf(NotFoundException.class);
@@ -138,7 +157,7 @@ class DiagnosisCertificateRevokeEventTest {
         ReflectionTestUtils.setField(service, "eventPublisher", null);
 
         // when
-        service.revoke(7L);
+        service.revoke(1L, 7L, "발급 오류");
 
         // then
         assertThat(certificate.getStatus()).isEqualTo(DiagnosisCertificateEntity.CertificateStatus.REVOKED);

@@ -29,6 +29,7 @@ public class TreatmentRepositoryImpl implements TreatmentRepositoryCustom {
 
     @Override
     public List<TreatmentEntity> findByConditions(
+            String inttCd,
             Long patientNo,
             Long doctorId,
             Long departmentId,
@@ -39,7 +40,8 @@ public class TreatmentRepositoryImpl implements TreatmentRepositoryCustom {
     ) {
         BooleanBuilder builder = buildConditions(
                 patientNo, doctorId, departmentId, treatmentType, treatmentStatus, startDate, endDate
-        );
+        )
+                .and(treatment.inttCd.eq(inttCd));
 
         return queryFactory
                 .selectFrom(treatment)

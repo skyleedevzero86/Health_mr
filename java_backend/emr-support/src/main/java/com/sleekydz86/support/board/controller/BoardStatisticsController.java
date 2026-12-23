@@ -1,5 +1,6 @@
 package com.sleekydz86.support.board.controller;
 
+import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.support.board.dto.response.BoardStatisticsResponse;
@@ -29,6 +30,8 @@ public class BoardStatisticsController {
                     "message", "일별 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "일별 통계 조회 실패",
@@ -49,6 +52,8 @@ public class BoardStatisticsController {
                     "message", "주별 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "주별 통계 조회 실패",
@@ -69,6 +74,8 @@ public class BoardStatisticsController {
                     "message", "월별 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "월별 통계 조회 실패",
@@ -89,6 +96,8 @@ public class BoardStatisticsController {
                     "message", "사용자별 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "사용자별 통계 조회 실패",
@@ -98,7 +107,7 @@ public class BoardStatisticsController {
     }
 
     @GetMapping("/admin")
-    @AuthRole(roles = {"ADMIN"})
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAdminStatistics(
             @AuthUser Long userId,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate startDate,
@@ -109,6 +118,8 @@ public class BoardStatisticsController {
                     "message", "관리자 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "관리자 통계 조회 실패",

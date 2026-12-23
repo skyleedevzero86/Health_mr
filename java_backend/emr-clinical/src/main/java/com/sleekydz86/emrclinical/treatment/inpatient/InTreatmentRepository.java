@@ -7,7 +7,7 @@ import java.util.List;
 @Repository
 public interface InTreatmentRepository extends BaseRepository<InTreatmentEntity, Long> {
 
-    InTreatmentEntity findByTreatmentId_TreatmentId(Long treatmentId);
+    InTreatmentEntity findByTreatmentId_TreatmentIdAndInttCd(Long treatmentId, String inttCd);
 
-    List<InTreatmentEntity> findByCheckInEntity_CheckInId(Long checkInId);
+    List<InTreatmentEntity> findByCheckInEntity_CheckInIdAndInttCd(Long checkInId, String inttCd);
 }

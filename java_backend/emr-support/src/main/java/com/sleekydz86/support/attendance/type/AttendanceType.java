@@ -6,6 +6,7 @@ public enum AttendanceType {
     MEAL,
     CHECK_IN,
     CHECK_OUT,
-    FIELD_WORK
+    FIELD_WORK,
+    TREATMENT
 }
 

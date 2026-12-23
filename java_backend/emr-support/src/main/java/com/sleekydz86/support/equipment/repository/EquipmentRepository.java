@@ -11,6 +11,6 @@ public interface EquipmentRepository extends BaseRepository<EquipmentEntity, Lon
 
     Optional<EquipmentEntity> findByEquipmentId(Long equipmentId);
 
-    List<EquipmentEntity> findAllByEquipmentName(String equipmentName);
+    List<EquipmentEntity> findAllByEquipmentNameAndInttCd(String equipmentName, String inttCd);
+    List<EquipmentEntity> findAllByInttCd(String inttCd);
 }
-

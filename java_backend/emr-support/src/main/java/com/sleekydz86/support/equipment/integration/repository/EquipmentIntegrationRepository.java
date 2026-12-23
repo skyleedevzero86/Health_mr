@@ -14,9 +14,9 @@ public interface EquipmentIntegrationRepository extends BaseRepository<Equipment
 
     Optional<EquipmentIntegrationEntity> findByEquipmentEntity_EquipmentId(Long equipmentId);
 
-    List<EquipmentIntegrationEntity> findByIntegrationType(IntegrationType type);
+    List<EquipmentIntegrationEntity> findByIntegrationTypeAndInttCd(IntegrationType type, String inttCd);
 
-    List<EquipmentIntegrationEntity> findByIntegrationProtocol(IntegrationProtocol protocol);
+    List<EquipmentIntegrationEntity> findByIntegrationProtocolAndInttCd(IntegrationProtocol protocol, String inttCd);
 
     List<EquipmentIntegrationEntity> findByIntegrationStatus(IntegrationStatus status);
 }

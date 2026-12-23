@@ -1,11 +1,15 @@
 package com.sleekydz86.support.healthcheckup.dto;
 
+import lombok.AllArgsConstructor;
+import lombok.NoArgsConstructor;
 import com.sleekydz86.support.healthcheckup.entity.HealthCheckupInstitutionEntity;
 import lombok.Builder;
 import lombok.Getter;
 
 @Getter
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class HealthCheckupInstitutionResponse {
     private Long institutionId;
     private String regionCode;

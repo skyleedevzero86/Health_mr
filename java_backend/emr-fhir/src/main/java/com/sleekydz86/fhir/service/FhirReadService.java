@@ -1,5 +1,7 @@
 package com.sleekydz86.fhir.service;
 
+import org.springframework.data.domain.Pageable;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.type.RoleType;
@@ -54,38 +56,38 @@ public class FhirReadService {
     }
 
     public Patient patient(Long id) {
-        return patientMapper.toFhir(patients.findByPatientNo(id).orElseThrow(() -> new FhirResourceNotFoundException("Patient", id)));
+        return patientMapper.toFhir(patients.findByPatientNoAndInttCd(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("Patient", id)));
     }
 
     public Practitioner practitioner(Long id) {
-        return practitionerMapper.toFhir(users.findById(id).orElseThrow(() -> new FhirResourceNotFoundException("Practitioner", id)));
+        return practitionerMapper.toFhir(users.findMemberById(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("Practitioner", id)));
     }
 
     public Encounter encounter(Long id) {
-        return encounterMapper.toFhir(treatments.findById(id).orElseThrow(() -> new FhirResourceNotFoundException("Encounter", id)));
+        return encounterMapper.toFhir(treatments.findById(id).filter(item -> institution().equals(item.getInttCd())).orElseThrow(() -> new FhirResourceNotFoundException("Encounter", id)));
     }
 
     public Observation observation(Long id) {
-        return observationMapper.toFhir(observations.findById(id).orElseThrow(() -> new FhirResourceNotFoundException("Observation", id)));
+        return observationMapper.toFhir(observations.findById(id).filter(item -> institution().equals(item.getInttCd())).orElseThrow(() -> new FhirResourceNotFoundException("Observation", id)));
     }
 
     public Condition condition(Long id) {
-        return conditionMapper.toFhir(conditions.findById(id).orElseThrow(() -> new FhirResourceNotFoundException("Condition", id)));
+        return conditionMapper.toFhir(conditions.findByIdAndInttCd(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("Condition", id)));
     }
 
     public MedicationRequest medicationRequest(Long id) {
-        return medicationMapper.toFhir(medicationRequests.findById(id).orElseThrow(() -> new FhirResourceNotFoundException("MedicationRequest", id)));
+        return medicationMapper.toFhir(medicationRequests.findByItemIdAndInttCd(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("MedicationRequest", id)));
     }
 
     public Bundle patients(String name) {
         var sources = name == null || name.isBlank()
-                ? patients.findAll()
-                : patients.findByPatientNameContaining(name);
+                ? patients.findAllByInttCd(institution())
+                : patients.findByPatientNameContainingAndInttCd(name, institution());
         return bundle("Patient", sources, patientMapper::toFhir);
     }
 
     public Bundle practitioners(String name) {
-        var sources = users.findByRoleIn(List.of(RoleType.DOCTOR, RoleType.NURSE)).stream()
+        var sources = users.findMembersByRoleIn(List.of(RoleType.DOCTOR, RoleType.NURSE), institution()).stream()
                 .filter(user -> name == null || name.isBlank()
                         || user.getName().toLowerCase(java.util.Locale.ROOT)
                         .contains(name.toLowerCase(java.util.Locale.ROOT)))
@@ -95,12 +97,12 @@ public class FhirReadService {
 
     public Bundle encounters(String subject) {
         Long patientNo = patientNo(subject);
-        return bundle("Encounter", treatments.findByPatientEntity_PatientNo(patientNo), encounterMapper::toFhir);
+        return bundle("Encounter", treatments.findByPatientNoAndInttCd(patientNo, institution(), Pageable.unpaged()).getContent(), encounterMapper::toFhir);
     }
 
     public Bundle observations(String subject, String code) {
         Long patientNo = patientNo(subject);
-        List<Observation> resources = observations.findByPatientEntity_PatientNo(patientNo).stream()
+        List<Observation> resources = observations.findByPatientEntity_PatientNoAndInttCd(patientNo, institution()).stream()
                 .map(observationMapper::toFhir)
                 .filter(item -> matchesCode(item.getCode(), code))
                 .toList();
@@ -109,12 +111,16 @@ public class FhirReadService {
 
     public Bundle conditions(String subject) {
         Long patientNo = patientNo(subject);
-        return bundle("Condition", conditions.findByPatientNo(patientNo), conditionMapper::toFhir);
+        return bundle("Condition", conditions.findListByPatientNoAndInttCd(patientNo, institution()), conditionMapper::toFhir);
     }
 
     public Bundle medicationRequests(String subject) {
         Long patientNo = patientNo(subject);
-        return bundle("MedicationRequest", medicationRequests.findByPrescriptionEntity_PatientEntity_PatientNo(patientNo), medicationMapper::toFhir);
+        return bundle("MedicationRequest", medicationRequests.findByPatientNoAndInttCd(patientNo, institution()), medicationMapper::toFhir);
+    }
+
+    private static String institution() {
+        return TenantContext.requireTenantId();
     }
 
     private Long patientNo(String subject) {

@@ -34,6 +34,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String ADMIN_ROLE = "ADMIN";
 
     @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
+
+    @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         try {
@@ -67,8 +72,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                     TenantContext.setAdmin(isAdmin);
 
-                    if (!isAdmin && userId != null) {
-                        List<String> institutionCodes = tenantResolver.findInstitutionCodesByUserId(userId);
+                    if (isAdmin) {
+                        if (StringUtils.hasText(primaryInttCd) && tenantResolver.isActiveInstitution(primaryInttCd)) {
+                            TenantContext.setTenantIds(List.of(primaryInttCd));
+                            TenantContext.setTenantId(primaryInttCd);
+                        }
+                    } else if (userId != null) {
+                        if (StringUtils.hasText(primaryInttCd) && !tenantResolver.isActiveInstitution(primaryInttCd)) {
+                            throw new CustomAuthenticationException("사용이 중지된 병원입니다.");
+                        }
+                        List<String> institutionCodes = tenantResolver.findInstitutionCodesByUserId(userId).stream()
+                                .filter(tenantResolver::isActiveInstitution)
+                                .toList();
                         if (!institutionCodes.isEmpty()) {
                             TenantContext.setTenantIds(institutionCodes);
 

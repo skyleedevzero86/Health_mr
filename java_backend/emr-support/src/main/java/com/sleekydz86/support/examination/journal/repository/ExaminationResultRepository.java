@@ -1,5 +1,9 @@
 package com.sleekydz86.support.examination.journal.repository;
 
+import java.util.Optional;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Modifying;
 import com.sleekydz86.domain.common.repository.BaseRepository;
 import com.sleekydz86.support.examination.entity.ExaminationResultEntity;
 import org.springframework.data.jpa.repository.Query;
@@ -11,17 +15,26 @@ import java.util.List;
 @Repository
 public interface ExaminationResultRepository extends BaseRepository<ExaminationResultEntity, Long> {
 
-    @Query("SELECT r FROM Examination_Result r WHERE r.patientEntity.patientNo.value = :patientNo")
-    List<ExaminationResultEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
+    @Query("SELECT r FROM Examination_Result r WHERE r.patientEntity.patientNo.value = :patientNo AND r.inttCd = :inttCd")
+    List<ExaminationResultEntity> findByPatientEntity_PatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
 
-    List<ExaminationResultEntity> findByExaminationEntity_ExaminationId(Long examinationId);
+    List<ExaminationResultEntity> findByExaminationEntity_ExaminationIdAndInttCd(Long examinationId, String inttCd);
 
     List<ExaminationResultEntity> findByTreatmentEntity_TreatmentId(Long treatmentId);
 
-    List<ExaminationResultEntity> findByExaminationDate(LocalDate date);
+    List<ExaminationResultEntity> findByExaminationDateAndInttCd(LocalDate date, String inttCd);
 
     List<ExaminationResultEntity> findByExaminationDateBetween(LocalDate start, LocalDate end);
 
     List<ExaminationResultEntity> findByExaminationNormal(Boolean normal);
-}
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Examination_Result r WHERE r.examinationResultId = :id")
+    Optional<ExaminationResultEntity> lockById(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE Examination_Result r SET r.cancelledAt = :at, r.cancelledBy = :actorId, r.cancelReason = :reason "
+            + "WHERE r.examinationResultId = :id AND r.cancelledAt IS NULL")
+    int cancelIfActive(@Param("id") Long id, @Param("actorId") Long actorId,
+                       @Param("at") java.time.LocalDateTime at, @Param("reason") String reason);
+}

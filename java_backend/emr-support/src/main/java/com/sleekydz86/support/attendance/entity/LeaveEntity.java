@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDate;
 
 @Entity(name = "Leave")
-@Table(name = "leave")
+@Table(name = "`leave`")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class LeaveEntity extends BaseEntity {
@@ -58,6 +58,10 @@ public class LeaveEntity extends BaseEntity {
         this.endDate = endDate;
         this.reason = reason;
         this.status = status != null ? status : "PENDING";
+    }
+
+    public boolean isPending() {
+        return "PENDING".equals(status);
     }
 
     public void approve() {

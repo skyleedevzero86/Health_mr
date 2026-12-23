@@ -7,7 +7,6 @@ import com.sleekydz86.core.security.jwt.CustomAuthenticationException;
 import com.sleekydz86.core.security.jwt.CustomErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.env.Environment;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -23,12 +22,6 @@ import java.util.stream.Collectors;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
-    private final Environment environment;
-
-    public GlobalExceptionHandler(Environment environment) {
-        this.environment = environment;
-    }
 
     @ExceptionHandler(BaseException.class)
     public ResponseEntity<CustomErrorResponse> handleBaseException(
@@ -124,39 +117,12 @@ public class GlobalExceptionHandler {
             Exception e, HttpServletRequest request) {
         log.error("예상치 못한 예외 발생: {}", e.getMessage(), e);
 
-        String stackTrace = null;
-        if (isDevelopment()) {
-            stackTrace = getStackTrace(e);
-        }
-
         CustomErrorResponse response = CustomErrorResponse.of(
                 ErrorCode.INTERNAL_SERVER_ERROR.getStatus(),
                 ErrorCode.INTERNAL_SERVER_ERROR.getMessage(),
                 ErrorCode.INTERNAL_SERVER_ERROR.name(),
-                request.getRequestURI(),
-                stackTrace
+                request.getRequestURI()
         );
         return ResponseEntity.status(ErrorCode.INTERNAL_SERVER_ERROR.getStatus()).body(response);
     }
-
-    private boolean isDevelopment() {
-        String[] activeProfiles = environment.getActiveProfiles();
-        if (activeProfiles.length == 0) {
-            return true;
-        }
-        for (String profile : activeProfiles) {
-            if (profile.equals("dev") || profile.equals("local")) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private String getStackTrace(Exception e) {
-        java.io.StringWriter sw = new java.io.StringWriter();
-        java.io.PrintWriter pw = new java.io.PrintWriter(sw);
-        e.printStackTrace(pw);
-        return sw.toString();
-    }
 }
-

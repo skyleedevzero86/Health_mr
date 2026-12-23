@@ -244,7 +244,7 @@ public class PatientService implements BaseService<PatientEntity, Long> {
 
     @Transactional
     public void deletePatient(Long patientNo) {
-        PatientEntity patient = getPatientByNo(patientNo);
+        PatientEntity patient = getPatientInCurrentInstitution(patientNo);
         patientRepository.delete(patient);
     }
 }

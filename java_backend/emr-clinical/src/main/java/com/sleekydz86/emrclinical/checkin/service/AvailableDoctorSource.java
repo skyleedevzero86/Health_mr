@@ -4,4 +4,6 @@ import java.util.List;
 
 public interface AvailableDoctorSource {
     List<Long> availableDoctorIds(String institution, Long departmentId);
+
+    boolean isOnDuty(String institution, Long userId);
 }

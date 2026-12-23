@@ -25,7 +25,7 @@ import static org.mockito.Mockito.when;
 class CheckInCompleteWaitingTest {
 
     private final CheckInRepository repository = mock(CheckInRepository.class);
-    private final CheckInService service = new CheckInService(repository, null, null, null, null, null, null);
+    private final CheckInService service = new CheckInService(repository, null, null, null, null, null, null, null);
 
     @BeforeEach
     void setUp() {

@@ -1,5 +1,6 @@
 package com.sleekydz86.support.holiday.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import jakarta.persistence.*;
@@ -14,6 +15,7 @@ import java.time.LocalDate;
 @Table(name = "holiday")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NotInstitutionOwned
 public class HolidayEntity extends BaseEntity {
 
     @Id

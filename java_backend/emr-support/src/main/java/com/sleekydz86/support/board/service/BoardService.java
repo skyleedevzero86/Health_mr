@@ -41,6 +41,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
@@ -135,7 +136,7 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         return toResponse(saved, fileCount);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BoardDetailResponse getBoard(Long boardId, Long userId) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
@@ -146,7 +147,7 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         BoardEntity board = boardRepository.findByBoardId(boardId)
                 .orElseThrow(() -> new NotFoundException(BoardAccessPolicy.NOT_FOUND_MESSAGE));
 
-        if (boardViewRepository.lockByBoardAndUser(boardId, userId).isEmpty()) {
+        if (!boardViewRepository.existsByBoard_BoardIdAndUser_Id(boardId, userId)) {
             BoardViewEntity boardView = BoardViewEntity.builder()
                     .board(board)
                     .user(userRepository.getReferenceById(userId))
@@ -219,11 +220,11 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         return new BoardListResponse(boardPage.getTotalElements(), responses);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BoardResponse updateBoard(Long boardId, Long userId, BoardUpdateRequest request) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
-        BoardEntity board = loadReadableBoard(boardId, user);
+        BoardEntity board = lockReadableBoard(boardId, user);
 
         BoardPermissionStrategy strategy = findStrategy(board.getBoardType());
         if (!strategy.canUpdate(board, user)) {
@@ -249,11 +250,11 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         return toResponse(board, fileCount);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteBoard(Long boardId, Long userId) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
-        BoardEntity board = loadReadableBoard(boardId, user);
+        BoardEntity board = lockReadableBoard(boardId, user);
 
         BoardPermissionStrategy strategy = findStrategy(board.getBoardType());
         if (!strategy.canDelete(board, user)) {
@@ -263,11 +264,11 @@ public class BoardService implements BaseService<BoardEntity, Long> {
         board.delete();
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void toggleLike(Long boardId, Long userId) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다."));
-        BoardEntity board = loadReadableBoard(boardId, user);
+        BoardEntity board = lockReadableBoard(boardId, user);
 
         boardLikeRepository.findByBoard_BoardIdAndUser_Id(boardId, userId)
                 .ifPresentOrElse(
@@ -441,6 +442,12 @@ public class BoardService implements BaseService<BoardEntity, Long> {
             throw new NotFoundException("파일을 찾을 수 없습니다.");
         }
         return boardFile;
+    }
+
+    private BoardEntity lockReadableBoard(Long boardId, UserEntity user) {
+        BoardEntity board = boardRepository.lockByBoardId(boardId)
+                .orElseThrow(() -> new NotFoundException(BoardAccessPolicy.NOT_FOUND_MESSAGE));
+        return boardAccessPolicy.requireReadable(board, user);
     }
 
     private BoardEntity loadReadableBoard(Long boardId, UserEntity user) {

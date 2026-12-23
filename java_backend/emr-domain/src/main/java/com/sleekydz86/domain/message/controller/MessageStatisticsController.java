@@ -21,8 +21,9 @@ public class MessageStatisticsController {
     @GetMapping("/daily")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
+            @AuthUser Long actorId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate date) {
-        MessageStatisticsResponse response = messageStatisticsService.getDailyStatistics(date);
+        MessageStatisticsResponse response = messageStatisticsService.getDailyStatistics(actorId, date);
         return ResponseEntity.ok(Map.of(
                 "message", "일별 통계 조회 성공",
                 "data", response
@@ -32,9 +33,10 @@ public class MessageStatisticsController {
     @GetMapping("/weekly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getWeeklyStatistics(
+            @AuthUser Long actorId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate startDate,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate endDate) {
-        MessageStatisticsResponse response = messageStatisticsService.getWeeklyStatistics(startDate, endDate);
+        MessageStatisticsResponse response = messageStatisticsService.getWeeklyStatistics(actorId, startDate, endDate);
         return ResponseEntity.ok(Map.of(
                 "message", "주별 통계 조회 성공",
                 "data", response
@@ -44,9 +46,10 @@ public class MessageStatisticsController {
     @GetMapping("/monthly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getMonthlyStatistics(
+            @AuthUser Long actorId,
             @RequestParam int year,
             @RequestParam int month) {
-        MessageStatisticsResponse response = messageStatisticsService.getMonthlyStatistics(year, month);
+        MessageStatisticsResponse response = messageStatisticsService.getMonthlyStatistics(actorId, year, month);
         return ResponseEntity.ok(Map.of(
                 "message", "월별 통계 조회 성공",
                 "data", response
@@ -67,11 +70,12 @@ public class MessageStatisticsController {
     }
 
     @GetMapping("/admin")
-    @AuthRole(roles = {"ADMIN"})
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAdminStatistics(
+            @AuthUser Long actorId,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate endDate) {
-        MessageStatisticsResponse response = messageStatisticsService.getAdminStatistics(startDate, endDate);
+        MessageStatisticsResponse response = messageStatisticsService.getAdminStatistics(actorId, startDate, endDate);
         return ResponseEntity.ok(Map.of(
                 "message", "관리자 통계 조회 성공",
                 "data", response

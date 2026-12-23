@@ -161,7 +161,7 @@ class DiagnosisCertificateIssueTest {
 
         // when
         NotFoundException findThrown = assertThrows(NotFoundException.class, () -> service.findById(5L));
-        NotFoundException revokeThrown = assertThrows(NotFoundException.class, () -> service.revoke(5L));
+        NotFoundException revokeThrown = assertThrows(NotFoundException.class, () -> service.revoke(7L, 5L, "발급 오류"));
 
         // then
         assertNotNull(findThrown);
@@ -195,7 +195,7 @@ class DiagnosisCertificateIssueTest {
         // when
         ForbiddenException findThrown = assertThrows(ForbiddenException.class, () -> service.findById(5L));
         ForbiddenException listThrown = assertThrows(ForbiddenException.class, () -> service.findByPatient(100L, org.springframework.data.domain.Pageable.unpaged()));
-        ForbiddenException revokeThrown = assertThrows(ForbiddenException.class, () -> service.revoke(5L));
+        ForbiddenException revokeThrown = assertThrows(ForbiddenException.class, () -> service.revoke(7L, 5L, "발급 오류"));
 
         // then
         assertNotNull(findThrown);

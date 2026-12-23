@@ -1,5 +1,6 @@
 package com.sleekydz86.support.equipment.integration.controller;
 
+import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.equipment.integration.dto.EquipmentIntegrationRequest;
 import com.sleekydz86.support.equipment.integration.dto.EquipmentIntegrationResponse;
@@ -31,6 +32,8 @@ public class EquipmentIntegrationController {
                     "message", "장비 연동이 등록되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "장비 연동 등록 실패",
@@ -53,6 +56,8 @@ public class EquipmentIntegrationController {
                     "message", "장비 연동 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
                     "message", "장비 연동 조회 실패",
@@ -70,6 +75,8 @@ public class EquipmentIntegrationController {
                     "message", "장비 연동 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
                     "message", "장비 연동 조회 실패",
@@ -87,6 +94,8 @@ public class EquipmentIntegrationController {
                     "message", "장비 연동 목록 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "장비 연동 목록 조회 중 오류가 발생했습니다.",
@@ -104,6 +113,8 @@ public class EquipmentIntegrationController {
                     "message", "장비 연동 목록 조회 성공",
                     "data", responses
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "message", "장비 연동 목록 조회 중 오류가 발생했습니다.",
@@ -123,6 +134,8 @@ public class EquipmentIntegrationController {
                     "message", "장비 연동 상태가 변경되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "장비 연동 상태 변경 실패",

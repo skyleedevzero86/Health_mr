@@ -15,7 +15,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -124,11 +123,16 @@ class CrossInstitutionAccessMySqlTest {
     private StringRedisTemplate redis;
 
     @Autowired
+    private com.sleekydz86.domain.auth.service.RefreshTokenService refreshTokenService;
+
+    @Autowired
     @Qualifier("mysqlDataSource")
     private DataSource dataSource;
 
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
+
+    private static final AtomicInteger clients = new AtomicInteger();
 
     private JdbcTemplate jdbc;
     private Long homeStaff;
@@ -149,6 +153,10 @@ class CrossInstitutionAccessMySqlTest {
     @BeforeEach
     void seed() throws Exception {
         jdbc = new JdbcTemplate(dataSource);
+        for (String migration : List.of("V10__Create_ai_review_item_table.sql", "V37__Create_payment_recovery_attempt_table.sql")) {
+            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                    new org.springframework.core.io.FileSystemResource("../db/mysql/migration/" + migration)).execute(dataSource);
+        }
         clear();
         jdbc.update("INSERT INTO patient_number_counter (counter_name, current_value, updated_at) VALUES ('patient', 0, NOW(6))");
         Long homeInstitution = institution(HOME, "합성 병원 일");
@@ -172,7 +180,8 @@ class CrossInstitutionAccessMySqlTest {
     @AfterEach
     void clear() {
         REDIS.clear(redis.getRequiredConnectionFactory());
-        for (String table : List.of("audit_log", "patient", "user_institution", "`user`", "institution", "patient_number_counter")) {
+        for (String table : List.of("examination_result", "examination_journal", "blood_bank", "examination_schedule", "examination", "equipment", "audit_log", "contract_relay", "contract", "ai_review_item", "finance_permission_grant",
+                "finance_permission_denial", "message", "attendance", "`leave`", "prescription", "treatments", "check_in", "patient", "user_institution", "`user`", "institution", "patient_number_counter")) {
             jdbc.update("DELETE FROM " + table);
         }
     }
@@ -220,9 +229,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(json.readTree(response.body()).path("id").asText()).isEqualTo(String.valueOf(homePatientA));
     }
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("N9 수정 전 보류 자기 기관 환자의 건강보험 자격 조회는 외부 서버를 한 번 부른다")
+    @DisplayName("N9 자기 기관 환자의 건강보험 자격 조회는 외부 서버를 한 번 부른다")
     void qualificationForOwnPatientCallsExternalOnce() throws Exception {
         // given
         String token = token(homeStaff, "STAFF", HOME);
@@ -469,9 +477,8 @@ class CrossInstitutionAccessMySqlTest {
     }
 
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R1 재현 이름 없는 FHIR 환자 검색에는 다른 기관 환자가 나오지 않는다")
+    @DisplayName("R1 이름 없는 FHIR 환자 검색에는 다른 기관 환자가 나오지 않는다")
     void fhirSearchExcludesOtherInstitution() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
@@ -485,9 +492,8 @@ class CrossInstitutionAccessMySqlTest {
                 .doesNotContain(String.valueOf(homePatientA), String.valueOf(homePatientB));
     }
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R2 재현 다른 기관 환자의 FHIR 환자 자원은 404 이다")
+    @DisplayName("R2 다른 기관 환자의 FHIR 환자 자원은 404 이다")
     void fhirReadOfOtherInstitutionIsHidden() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
@@ -501,9 +507,8 @@ class CrossInstitutionAccessMySqlTest {
     }
 
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R4 재현 다른 기관 환자의 건강보험 자격 조회는 외부 서버를 부르지 않는다")
+    @DisplayName("R4 다른 기관 환자의 건강보험 자격 조회는 외부 서버를 부르지 않는다")
     void healthInsuranceForOtherInstitutionNeverLeavesServer() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
@@ -516,9 +521,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(response.statusCode()).as("보안 다른 기관 404").isEqualTo(404);
     }
 
-    @EnabledIfEnvironmentVariable(named = "SEC2_REPRO", matches = "true")
     @Test
-    @DisplayName("R4 재현 다른 기관 환자의 전체 자격 조회도 외부 서버를 부르지 않는다")
+    @DisplayName("R4 다른 기관 환자의 전체 자격 조회도 외부 서버를 부르지 않는다")
     void allQualificationsForOtherInstitutionNeverLeavesServer() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
@@ -529,6 +533,350 @@ class CrossInstitutionAccessMySqlTest {
         // then
         assertThat(QUALIFICATION.totalHits()).as("보안 외부 전송 0회 실제 상태 " + response.statusCode()).isZero();
         assertThat(response.statusCode()).as("보안 다른 기관 404").isEqualTo(404);
+    }
+
+    private static final int HOME_ROWS = 3;
+    private static final int OTHER_ROWS = 1;
+
+    private void seedWork() {
+        for (int row = 0; row < HOME_ROWS; row++) {
+            seedVisit(HOME, homePatientA, homeDoctor, homeStaff);
+        }
+        for (int row = 0; row < OTHER_ROWS; row++) {
+            seedVisit(OTHER, otherPatient, otherDoctor, otherStaff);
+        }
+        jdbc.update("INSERT INTO contract (contract_code, contract_name, contract_relationship, contract_status, contract_discount, intt_cd, created_date, last_modified_date) "
+                + "VALUES (7001, '한빛상사', '기업', 'ACTIVE', 10, 'T001', NOW(6), NOW(6)), (7002, '가온물산', '기업', 'ACTIVE', 20, 'T002', NOW(6), NOW(6)), "
+                + "(7003, '이전상사', '기업', 'ACTIVE', 5, NULL, NOW(6), NOW(6))");
+        for (Long patientNo : List.of(homePatientA, homePatientB, otherPatient)) {
+            jdbc.update("INSERT INTO contract_relay (patient_no, contract_code, is_active, created_date, last_modified_date) "
+                    + "VALUES (?, ?, true, NOW(6), NOW(6))", patientNo, patientNo.equals(otherPatient) ? 7002 : 7001);
+        }
+    }
+
+    private void seedVisit(String institution, Long patientNo, Long doctor, Long staff) {
+        jdbc.update("INSERT INTO check_in (patient_no, user_id, check_in_date, check_in_status, intt_cd, created_date, last_modified_date) "
+                + "VALUES (?, ?, NOW(6), 'COMPLETED', ?, NOW(6), NOW(6))", patientNo, doctor, institution);
+        Long checkIn = jdbc.queryForObject("SELECT MAX(check_in_id) FROM check_in", Long.class);
+        jdbc.update("INSERT INTO treatments (check_in_id, patient_no, treatment_doc, treatment_type, treatment_status, treatment_date, "
+                + "treatment_end_time, intt_cd, created_date, last_modified_date) "
+                + "VALUES (?, ?, ?, 'OUTPATIENT', 'COMPLETED', NOW(6), NOW(6), ?, NOW(6), NOW(6))", checkIn, patientNo, doctor, institution);
+        Long treatment = jdbc.queryForObject("SELECT MAX(treatment_id) FROM treatments", Long.class);
+        jdbc.update("INSERT INTO prescription (treatment_id, patient_no, prescription_doc, prescription_date, prescription_status, "
+                + "prescription_type, intt_cd, created_date, last_modified_date) "
+                + "VALUES (?, ?, ?, NOW(6), 'PENDING', 'OUTPATIENT', ?, NOW(6), NOW(6))", treatment, patientNo, doctor, institution);
+        jdbc.update("INSERT INTO message (sender_id, receiver_id, subject, content, status, sent_at, sender_deleted, receiver_deleted, "
+                + "intt_cd, created_date, last_modified_date) VALUES (?, ?, '전달', '확인', 'SENT', NOW(6), false, false, ?, NOW(6), NOW(6))",
+                staff, doctor, institution);
+        jdbc.update("INSERT INTO attendance (user_id, attendance_type, attendance_time, intt_cd, created_date, last_modified_date) "
+                + "VALUES (?, 'CHECK_IN', NOW(6), ?, NOW(6), NOW(6))", staff, institution);
+        jdbc.update("INSERT INTO `leave` (user_id, leave_type, start_date, end_date, status, intt_cd, created_date, last_modified_date) "
+                + "VALUES (?, 'ANNUAL', CURDATE(), CURDATE(), 'PENDING', ?, NOW(6), NOW(6))", staff, institution);
+        jdbc.update("INSERT INTO ai_review_item (rule_code, target_type, target_id, detail, status, detected_window, created_at) "
+                + "VALUES ('TREATMENT_COMPLETED_WITHOUT_PAYMENT', 'TREATMENT', ?, '수납 없음', 'PENDING', ?, NOW(6))",
+                treatment, java.time.LocalDate.now().toString());
+    }
+
+    private String adminOf(String institution) {
+        return token(admin, "ADMIN", institution);
+    }
+
+    private long number(HttpResponse<String> response, String field) throws IOException {
+        assertThat(response.statusCode()).as("응답 상태 " + field).isEqualTo(200);
+        JsonNode value = json.readTree(response.body()).findValue(field);
+        assertThat(value).as("응답 항목 " + field).isNotNull();
+        return value.asLong();
+    }
+
+    private void assertCounts(String field, java.util.function.Function<String, HttpResponse<String>> call) throws IOException {
+        assertThat(number(call.apply(adminOf(HOME)), field)).as("첫 병원").isEqualTo(HOME_ROWS);
+        assertThat(number(call.apply(adminOf(OTHER)), field)).as("전환한 병원").isEqualTo(OTHER_ROWS);
+        assertThat(number(call.apply(adminOf(HOME)), field)).as("돌아온 병원").isEqualTo(HOME_ROWS);
+        assertThat(call.apply(adminOf(null)).statusCode()).as("병원 미선택").isEqualTo(403);
+    }
+
+    private HttpResponse<String> read(String path, String token) {
+        try {
+            return get(path, token);
+        } catch (Exception error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private HttpResponse<String> send(String path, String token, String body) {
+        try {
+            return post(path, token, body);
+        } catch (Exception error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private void grantPermission(Long userId, String institution, String permission) {
+        jdbc.update("INSERT INTO finance_permission_grant (intt_cd, user_id, permission, granted_by, granted_at, grant_reason, "
+                + "active_marker) VALUES (?, ?, ?, ?, NOW(6), '운영 담당', 1)", institution, userId, permission, admin);
+    }
+
+    @Test
+    @DisplayName("관리자가 고른 병원의 통계만 나오고 병원을 바꾸면 이전 병원 캐시가 섞이지 않는다")
+    void statisticsFollowSelectedInstitution() throws Exception {
+        // given
+        seedWork();
+        String today = java.time.LocalDate.now().toString();
+        String year = today.substring(0, 4);
+        String range = "startDate=" + today + "&endDate=" + today;
+
+        // when then
+        assertCounts("totalCount", token -> read("/api/prescription/statistics/daily?date=" + today, token));
+        assertCounts("treatmentCount", token -> read("/api/treatment/inpatient-statistics/search?year=" + year, token));
+        assertCounts("treatmentCount", token -> read("/api/treatment/department-statistics/search?year=" + year, token));
+        assertCounts("totalMessages", token -> read("/api/messages/statistics/admin?" + range, token));
+        assertCounts("totalAttendances", token -> read("/api/attendance/statistics/admin?" + range, token));
+        assertCounts("totalLeaves", token -> read("/api/attendance/statistics/admin?" + range, token));
+    }
+
+    @Test
+    @DisplayName("계약처 환자 연결 건수는 고른 병원의 환자만 센다")
+    void contractCountsFollowSelectedInstitution() throws Exception {
+        // given
+        seedWork();
+
+        // when
+        JsonNode home = json.readTree(get("/api/contract/statistics", adminOf(HOME)).body()).findValue("patientCountByContract");
+        JsonNode other = json.readTree(get("/api/contract/statistics", adminOf(OTHER)).body()).findValue("patientCountByContract");
+        HttpResponse<String> foreign = get("/api/contract/relay/patient/" + homePatientA, adminOf(OTHER));
+
+        // then
+        assertThat(home.path("7001").asInt()).isEqualTo(2);
+        assertThat(other.path("7002").asInt()).isEqualTo(1);
+        assertThat(home.has("7002")).isFalse();
+        assertThat(other.has("7001")).isFalse();
+        assertThat(foreign.statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    @DisplayName("AI 분석과 보고서는 고른 병원의 진료만 쓰고 다른 병원 환자 이력은 404 이다")
+    void aiAnalysisFollowsSelectedInstitution() throws Exception {
+        // given
+        seedWork();
+        String today = java.time.LocalDate.now().toString();
+        String range = "{\"startDate\":\"" + today + "\",\"endDate\":\"" + today + "\"}";
+
+        // when
+        HttpResponse<String> own = get("/api/ai/analysis/patient/" + homePatientA, adminOf(HOME));
+        HttpResponse<String> foreignAdmin = get("/api/ai/analysis/patient/" + homePatientA, adminOf(OTHER));
+        HttpResponse<String> foreignStaff = get("/api/ai/analysis/patient/" + homePatientA, token(otherStaff, "STAFF", OTHER));
+
+        // then
+        assertThat(number(own, "totalTreatments")).isEqualTo(HOME_ROWS);
+        assertThat(foreignAdmin.statusCode()).isEqualTo(404);
+        assertThat(foreignStaff.statusCode()).isEqualTo(404);
+        assertThat(foreignStaff.body()).doesNotContain(HOME_NAME_A);
+        assertCounts("totalTreatments", token -> send("/api/ai/analysis/pattern", token, range));
+        assertCounts("totalTreatments", token -> send("/api/ai/report/generate", token, "{\"reportType\":\"daily\"}"));
+        assertCounts("totalTreatments", token -> send("/api/ai/schedule/optimize", token, "{\"date\":\"" + today + "\"}"));
+    }
+
+    @Test
+    @DisplayName("엑셀에는 고른 병원의 처방과 진료만 들어간다")
+    void excelFollowsSelectedInstitution() throws Exception {
+        // given
+        seedWork();
+        String today = java.time.LocalDate.now().toString();
+        String range = "?startDate=" + today + "&endDate=" + today;
+
+        // when then
+        for (String path : List.of("/api/prescription/export", "/api/treatment/export")) {
+            assertThat(excelRows(path + range, adminOf(HOME))).as(path).isEqualTo(HOME_ROWS + 1);
+            assertThat(excelRows(path + range, adminOf(OTHER))).as(path).isEqualTo(OTHER_ROWS + 1);
+        }
+    }
+
+    private int excelRows(String path, String token) throws Exception {
+        HttpResponse<byte[]> response = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path))
+                .header("Authorization", "Bearer " + token).header("X-Forwarded-For", nextClient()).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(response.statusCode()).as(path).isEqualTo(200);
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("export", ".xlsx");
+        try {
+            java.nio.file.Files.write(file, response.body());
+            try (var zip = new java.util.zip.ZipFile(file.toFile());
+                 var sheet = zip.getInputStream(zip.getEntry("xl/worksheets/sheet1.xml"))) {
+                return new String(sheet.readAllBytes(), StandardCharsets.UTF_8).split("<row ").length - 1;
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    @DisplayName("한 병원에서 저장된 자격 조회 캐시는 다른 병원에 나가지 않는다")
+    void qualificationCacheIsSeparated() throws Exception {
+        // given
+        HttpResponse<String> own = get("/api/qualification/patient/" + homePatientA, token(homeStaff, "STAFF", HOME));
+
+        // when
+        HttpResponse<String> foreign = get("/api/qualification/patient/" + homePatientA, token(otherStaff, "STAFF", OTHER));
+
+        // then
+        assertThat(own.statusCode()).isEqualTo(200);
+        assertThat(foreign.statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    @DisplayName("직원 목록과 상세는 고른 병원 직원만 나오고 다른 병원 직원은 바꿀 수 없다")
+    void staffDirectoryFollowsSelectedInstitution() throws Exception {
+        // given
+        // when
+        String home = get("/api/users?page=0&size=50", adminOf(HOME)).body();
+        HttpResponse<String> foreign = get("/api/users/" + homeStaff, adminOf(OTHER));
+        HttpResponse<String> suspend = post("/api/users/" + homeStaff + "/deactivate", adminOf(OTHER), "");
+        HttpResponse<String> unselected = get("/api/users?page=0&size=50", adminOf(null));
+
+        // then
+        assertThat(home).contains("repro-home-staff").doesNotContain("repro-other-staff");
+        assertThat(foreign.statusCode()).isEqualTo(404);
+        assertThat(suspend.statusCode()).isEqualTo(404);
+        assertThat(jdbc.queryForObject("SELECT account_status FROM `user` WHERE id = ?", String.class, homeStaff)).isEqualTo("ACTIVE");
+        assertThat(unselected.statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("직원 관리 권한은 부여받은 병원에서만 쓰이고 역할 변경과 삭제는 관리자만 한다")
+    void staffManagementPermissionIsScoped() throws Exception {
+        // given
+        String manager = token(homeStaff, "STAFF", HOME);
+        int before = get("/api/users?page=0&size=50", manager).statusCode();
+        grantPermission(homeStaff, HOME, "STAFF_MANAGE");
+
+        // when
+        HttpResponse<String> list = get("/api/users?page=0&size=50", manager);
+        HttpResponse<String> own = post("/api/users/" + homeDoctor + "/deactivate", manager, "");
+        HttpResponse<String> foreign = post("/api/users/" + otherDoctor + "/deactivate", manager, "");
+        HttpResponse<String> adminAccount = post("/api/users/" + admin + "/deactivate", manager, "");
+        HttpResponse<String> reset = post("/api/users/" + homeDoctor + "/reset-password", manager, "{\"newPassword\":\"Abcd1234!@\"}");
+
+        // then
+        assertThat(before).isEqualTo(403);
+        assertThat(list.statusCode()).isEqualTo(200);
+        assertThat(list.body()).doesNotContain("repro-other-staff").doesNotContain("repro-admin");
+        assertThat(own.statusCode()).isEqualTo(200);
+        assertThat(foreign.statusCode()).isEqualTo(404);
+        assertThat(adminAccount.statusCode()).isEqualTo(404);
+        assertThat(reset.statusCode()).isEqualTo(403);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity_type = 'User' AND action_type = 'DEACTIVATE'",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("권한 관리자는 자기가 가진 권한만 줄 수 있고 권한 관리자는 시스템 관리자만 지정한다")
+    void delegationNeverEscalates() throws Exception {
+        // given
+        String manager = token(homeStaff, "STAFF", HOME);
+        String body = "{\"userId\":%d,\"permission\":\"%s\",\"reason\":\"업무 분담\"}";
+        HttpResponse<String> appointed = post("/api/finance-permissions", adminOf(HOME), body.formatted(homeStaff, "PERMISSION_MANAGE"));
+
+        // when
+        HttpResponse<String> notHeld = post("/api/finance-permissions", manager, body.formatted(homeDoctor, "STAFF_MANAGE"));
+        HttpResponse<String> newManager = post("/api/finance-permissions", manager, body.formatted(homeDoctor, "PERMISSION_MANAGE"));
+        HttpResponse<String> self = post("/api/finance-permissions", manager, body.formatted(homeStaff, "FEE_REFUND"));
+        HttpResponse<String> foreign = post("/api/finance-permissions", adminOf(HOME), body.formatted(otherStaff, "FEE_REFUND"));
+
+        // then
+        assertThat(appointed.statusCode()).isEqualTo(201);
+        assertThat(notHeld.statusCode()).isEqualTo(403);
+        assertThat(newManager.statusCode()).isEqualTo(403);
+        assertThat(self.statusCode()).isEqualTo(403);
+        assertThat(foreign.statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    @DisplayName("운영 현황은 관리자에게 병원별로 모두 보이고 담당자에게는 부여받은 병원만 보인다")
+    void operationStatusScope() throws Exception {
+        // given
+        seedWork();
+        String staff = token(homeStaff, "STAFF", HOME);
+        int before = get("/api/operations/status", staff).statusCode();
+        grantPermission(homeStaff, HOME, "OPERATION_STATUS_VIEW");
+
+        // when
+        JsonNode all = json.readTree(get("/api/operations/status", adminOf(null)).body()).path("institutions");
+        JsonNode own = json.readTree(get("/api/operations/status", staff).body()).path("institutions");
+        JsonNode items = json.readTree(get("/api/admin/ai/review-items", adminOf(OTHER)).body());
+        HttpResponse<String> unselected = get("/api/admin/ai/review-items", adminOf(null));
+        Long homeItem = jdbc.queryForObject("SELECT MIN(item_id) FROM ai_review_item", Long.class);
+        HttpResponse<String> foreignDecision = post("/api/admin/ai/review-items/" + homeItem + "/decision", adminOf(OTHER),
+                "{\"approve\":true,\"note\":\"확인\"}");
+
+        // then
+        assertThat(before).isEqualTo(403);
+        assertThat(all).hasSize(2);
+        assertThat(all.get(0).path("reviewItems").path("PENDING").asInt()).isEqualTo(HOME_ROWS);
+        assertThat(all.get(1).path("reviewItems").path("PENDING").asInt()).isEqualTo(OTHER_ROWS);
+        assertThat(all.get(0).path("paymentRecovery").path("PENDING").asInt()).isEqualTo(HOME_ROWS);
+        assertThat(own).hasSize(1);
+        assertThat(own.get(0).path("institutionCode").asText()).isEqualTo(HOME);
+        assertThat(items).hasSize(OTHER_ROWS);
+        assertThat(unselected.statusCode()).isEqualTo(403);
+        assertThat(foreignDecision.statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    @DisplayName("관리자가 병원을 전환하면 새 토큰으로 그 병원 환자만 보이고 전환이 감사 기록에 남으며 이전 토큰은 못 쓴다")
+    void adminSwitchesInstitution() throws Exception {
+        // given
+        var tokens = jwtUtil.generateTokenPair(admin, "ADMIN", null);
+        String access = tokens.getAccessToken().getValue();
+        String refresh = tokens.getRefreshToken().getValue();
+        refreshTokenService.saveRefreshToken(admin, refresh);
+        String body = "{\"institutionCode\":\"%s\",\"refreshToken\":\"%s\"}";
+
+        // when
+        HttpResponse<String> unknown = post("/api/institution-selection", access, body.formatted("T999", refresh));
+        HttpResponse<String> switched = post("/api/institution-selection", access, body.formatted(OTHER, refresh));
+        String selected = json.readTree(switched.body()).path("accessToken").asText();
+        HttpResponse<String> list = get("/api/patient?page=0&size=50", selected);
+        HttpResponse<String> foreign = get("/api/patient/" + homePatientA, selected);
+        HttpResponse<String> oldToken = get("/api/patient?page=0&size=50", access);
+        HttpResponse<String> replay = post("/api/institution-selection", selected, body.formatted(HOME, refresh));
+
+        // then
+        assertThat(unknown.statusCode()).isEqualTo(404);
+        assertThat(switched.statusCode()).isEqualTo(200);
+        assertThat(listedPatientNos(list.body())).containsExactly(otherPatient);
+        assertThat(foreign.statusCode()).isEqualTo(404);
+        assertThat(oldToken.statusCode()).isEqualTo(401);
+        assertThat(replay.statusCode()).isEqualTo(401);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action_type = 'SWITCH' AND entity_id = ?",
+                Integer.class, OTHER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("일반 직원은 병원을 전환할 수 없다")
+    void staffCannotSwitchInstitution() throws Exception {
+        // given
+        String token = token(homeStaff, "STAFF", HOME);
+
+        // when
+        HttpResponse<String> response = post("/api/institution-selection", token,
+                "{\"institutionCode\":\"" + OTHER + "\",\"refreshToken\":\"none\"}");
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    @DisplayName("병원을 고른 관리자는 그 병원 환자를 등록하고 수정하며 다른 병원 환자는 바꾸거나 지울 수 없다")
+    void adminWritesOnlyInSelectedInstitution() throws Exception {
+        // given
+        Long created = registerWithToken(adminOf(HOME), "합성사", SYNTHETIC_RRN_EXTRA, 7);
+
+        // when
+        HttpResponse<String> own = put("/api/patient/" + created, adminOf(HOME), "{\"patientAddress\":\"합성시 새로구\"}");
+        HttpResponse<String> foreign = put("/api/patient/" + created, adminOf(OTHER), "{\"patientAddress\":\"합성시 침범구\"}");
+
+        // then
+        assertThat(storedInstitution(created)).isEqualTo(HOME);
+        assertThat(own.statusCode()).isEqualTo(200);
+        assertThat(foreign.statusCode()).isEqualTo(404);
     }
 
     private Long institution(String code, String name) {
@@ -560,6 +908,1351 @@ class CrossInstitutionAccessMySqlTest {
         return keys.getKey().longValue();
     }
 
+    private record Tab(String access, String refresh) {
+    }
+
+    private Tab openTab(String institution) {
+        var tokens = jwtUtil.generateTokenPair(admin, "ADMIN", institution);
+        refreshTokenService.saveRefreshToken(admin, tokens.getRefreshToken().getValue());
+        return new Tab(tokens.getAccessToken().getValue(), tokens.getRefreshToken().getValue());
+    }
+
+    private HttpResponse<String> switchTo(Tab tab, String institution) throws Exception {
+        return post("/api/institution-selection", tab.access(),
+                "{\"institutionCode\":\"" + institution + "\",\"refreshToken\":\"" + tab.refresh() + "\"}");
+    }
+
+    private HttpResponse<String> refresh(Tab tab) throws Exception {
+        return post("/api/auth/refresh", tab.access(), "{\"refreshToken\":\"" + tab.refresh() + "\"}");
+    }
+
+    private Tab tabOf(HttpResponse<String> response) throws IOException {
+        JsonNode body = json.readTree(response.body());
+        return new Tab(body.path("accessToken").asText(), body.path("refreshToken").asText());
+    }
+
+    @Test
+    @DisplayName("한 탭에서 병원을 바꿔도 다른 탭은 원래 병원 자료만 보고 갱신한 뒤에도 병원이 섞이지 않는다")
+    void tabsKeepTheirOwnInstitution() throws Exception {
+        // given
+        Tab first = openTab(HOME);
+        Tab second = openTab(HOME);
+
+        // when
+        Tab switched = tabOf(switchTo(first, OTHER));
+        HttpResponse<String> secondList = get("/api/patient?page=0&size=50", second.access());
+        Tab secondRefreshed = tabOf(refresh(second));
+        Tab switchedRefreshed = tabOf(refresh(switched));
+        HttpResponse<String> secondAfter = get("/api/patient?page=0&size=50", secondRefreshed.access());
+        HttpResponse<String> switchedAfter = get("/api/patient?page=0&size=50", switchedRefreshed.access());
+
+        // then
+        assertThat(listedPatientNos(secondList.body())).containsExactlyInAnyOrder(homePatientA, homePatientB);
+        assertThat(listedPatientNos(secondAfter.body())).containsExactlyInAnyOrder(homePatientA, homePatientB);
+        assertThat(listedPatientNos(switchedAfter.body())).containsExactly(otherPatient);
+    }
+
+    @Test
+    @DisplayName("전환에 쓴 액세스 토큰과 갱신 토큰은 모두 다시 쓸 수 없다")
+    void switchedTokensCannotBeReused() throws Exception {
+        // given
+        Tab before = openTab(HOME);
+        int usable = get("/api/patient?page=0&size=50", before.access()).statusCode();
+
+        // when
+        HttpResponse<String> switched = switchTo(before, OTHER);
+        HttpResponse<String> oldAccess = get("/api/patient?page=0&size=50", before.access());
+        HttpResponse<String> oldRefresh = post("/api/auth/refresh", tabOf(switched).access(),
+                "{\"refreshToken\":\"" + before.refresh() + "\"}");
+
+        // then
+        assertThat(usable).isEqualTo(200);
+        assertThat(switched.statusCode()).isEqualTo(200);
+        assertThat(oldAccess.statusCode()).isEqualTo(401);
+        assertThat(oldAccess.body()).doesNotContain(HOME_NAME_A);
+        assertThat(oldRefresh.statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("같은 갱신 토큰으로 동시에 여덟 번 전환하면 한 번만 성공하고 감사 기록도 한 줄이다")
+    void concurrentSwitchSucceedsOnce() throws Exception {
+        // given
+        Tab tab = openTab(HOME);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<Integer>> results = new ArrayList<>();
+
+        // when
+        for (int i = 0; i < 8; i++) {
+            results.add(pool.submit(() -> {
+                start.await();
+                return switchTo(tab, OTHER).statusCode();
+            }));
+        }
+        start.countDown();
+        List<Integer> statuses = new ArrayList<>();
+        for (var result : results) {
+            statuses.add(result.get(60, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        pool.shutdown();
+
+        // then
+        assertThat(statuses).filteredOn(status -> status == 200).hasSize(1);
+        assertThat(statuses).filteredOn(status -> status != 200).hasSize(7).allMatch(status -> status == 401);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action_type = 'SWITCH'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("남의 갱신 토큰으로는 전환할 수 없고 전환 기록도 남지 않는다")
+    void switchRejectsRefreshTokenOfAnotherUser() throws Exception {
+        // given
+        Tab own = openTab(HOME);
+        var stolen = jwtUtil.generateTokenPair(homeStaff, "STAFF", HOME);
+        refreshTokenService.saveRefreshToken(homeStaff, stolen.getRefreshToken().getValue());
+
+        // when
+        HttpResponse<String> response = switchTo(new Tab(own.access(), stolen.getRefreshToken().getValue()), OTHER);
+
+        // then
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action_type = 'SWITCH'", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("업무 권한을 회수하거나 소속을 빼면 이미 받은 토큰으로도 다음 요청부터 막힌다")
+    void revocationAppliesToIssuedTokens() throws Exception {
+        // given
+        String staff = token(homeStaff, "STAFF", HOME);
+        grantPermission(homeStaff, HOME, "OPERATION_STATUS_VIEW");
+        int granted = get("/api/operations/status", staff).statusCode();
+        Long grantId = jdbc.queryForObject("SELECT MAX(grant_id) FROM finance_permission_grant", Long.class);
+
+        // when
+        HttpResponse<String> revoked = post("/api/finance-permissions/" + grantId + "/revoke", openTab(HOME).access(),
+                "{\"reason\":\"담당 변경\"}");
+        int afterRevoke = get("/api/operations/status", staff).statusCode();
+        int patientsBefore = get("/api/patient/" + homePatientA, staff).statusCode();
+        jdbc.update("DELETE FROM user_institution WHERE user_id = ?", homeStaff);
+        HttpResponse<String> patientsAfter = get("/api/patient/" + homePatientA, staff);
+
+        // then
+        assertThat(granted).isEqualTo(200);
+        assertThat(revoked.statusCode()).isLessThan(300);
+        assertThat(afterRevoke).isEqualTo(403);
+        assertThat(patientsBefore).isEqualTo(200);
+        assertThat(patientsAfter.statusCode()).isEqualTo(403);
+        assertThat(patientsAfter.body()).doesNotContain(SYNTHETIC_HOME_RRN_A);
+    }
+
+    @Test
+    @DisplayName("정지된 직원과 정지된 관리자는 이미 받은 토큰으로 조회와 갱신과 전환을 못 한다")
+    void suspendedAccountsLoseEverySession() throws Exception {
+        // given
+        Long secondAdmin = user("repro-second-admin", "ADMIN", null);
+        Tab operator = new Tab(jwtUtil.generateTokenPair(secondAdmin, "ADMIN", HOME).getAccessToken().getValue(), "");
+        Tab target = openTab(HOME);
+        String staff = token(homeStaff, "STAFF", HOME);
+        Thread.sleep(1100);
+
+        // when
+        int staffStopped = post("/api/users/" + homeStaff + "/deactivate", operator.access(), "").statusCode();
+        int adminStopped = post("/api/users/" + admin + "/deactivate", operator.access(), "").statusCode();
+
+        // then
+        assertThat(staffStopped).isEqualTo(200);
+        assertThat(adminStopped).isEqualTo(200);
+        assertThat(get("/api/patient/" + homePatientA, staff).statusCode()).isEqualTo(401);
+        assertThat(get("/api/patient?page=0&size=50", target.access()).statusCode()).isEqualTo(401);
+        assertThat(refresh(target).statusCode()).isEqualTo(401);
+        assertThat(switchTo(target, OTHER).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("고른 병원이 사용 중지되면 관리자의 기존 토큰은 그 병원 자료를 받지 못한다")
+    void deactivatedInstitutionClosesSelection() throws Exception {
+        // given
+        Tab tab = openTab(OTHER);
+        int before = get("/api/patient/" + otherPatient, tab.access()).statusCode();
+        jdbc.update("UPDATE institution SET is_active = false WHERE institution_code = ?", OTHER);
+
+        // when
+        HttpResponse<String> after = get("/api/patient/" + otherPatient, tab.access());
+        HttpResponse<String> renewed = get("/api/patient/" + otherPatient, tabOf(refresh(tab)).access());
+
+        // then
+        assertThat(before).isEqualTo(200);
+        assertThat(after.statusCode()).isEqualTo(403);
+        assertThat(renewed.statusCode()).isEqualTo(403);
+        assertThat(after.body()).doesNotContain(SYNTHETIC_OTHER_RRN);
+    }
+
+    @Test
+    @DisplayName("병원을 고른 관리자도 처방과 진료 시작과 동의서와 검사 결과 등록은 할 수 없고 의사는 진료를 시작할 수 있다")
+    void adminCannotPerformMedicalActs() throws Exception {
+        // given
+        seedWork();
+        String selected = token(admin, "ADMIN", HOME);
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+        Long prescription = jdbc.queryForObject("SELECT MAX(prescription_id) FROM prescription WHERE intt_cd = ?", Long.class, HOME);
+        Long treatment = jdbc.queryForObject("SELECT MAX(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, HOME);
+        jdbc.update("UPDATE treatments SET treatment_status = 'PENDING', treatment_end_time = NULL WHERE treatment_id = ?", treatment);
+        String prescriptionBody = "{\"treatmentId\":" + treatment + ",\"patientNo\":" + homePatientA + ",\"prescriptionDocId\":"
+                + homeDoctor + ",\"prescriptionType\":\"OUTPATIENT\",\"prescriptionItems\":[]}";
+
+        // when
+        int registered = post("/api/prescription/register", selected, prescriptionBody).statusCode();
+        int cancelled = post("/api/prescription/" + prescription + "/cancel", selected, "{\"cancelReason\":\"정리\"}").statusCode();
+        int dispensed = post("/api/prescription/" + prescription + "/dispense", selected, "").statusCode();
+        int started = post("/api/treatment/" + treatment + "/start", selected, "").statusCode();
+        int consent = post("/api/consents", selected, "{\"patientNo\":" + homePatientA + ",\"templateCode\":\"SURGERY\"}").statusCode();
+        int prescribed = post("/api/prescription/" + prescription + "/prescribe", selected, "").statusCode();
+        int completed = post("/api/treatment/" + treatment + "/complete", selected, "{\"treatmentComment\":\"정리\"}").statusCode();
+        int updated = put("/api/treatment/" + treatment, selected, "{}").statusCode();
+        int explained = put("/api/consents/1/explanation", selected, "{}").statusCode();
+        int signed = post("/api/consents/1/signature", selected, "{}").statusCode();
+        int confirmed = post("/api/consents/1/confirm", selected, "").statusCode();
+        int doctorStarted = post("/api/treatment/" + treatment + "/start", doctor, "").statusCode();
+
+        // then
+        assertThat(List.of(registered, cancelled, dispensed, started, consent)).containsOnly(403);
+        for (String kind : List.of("blood-bank", "result", "journal")) {
+            assertThat(post("/api/examination/" + kind + "/register", selected, "{}").statusCode()).as(kind + " 등록").isEqualTo(403);
+            assertThat(put("/api/examination/" + kind + "/1", selected, "{}").statusCode()).as(kind + " 수정").isEqualTo(403);
+        }
+        assertThat(List.of(prescribed, completed, updated, explained, signed, confirmed)).containsOnly(403);
+        assertThat(jdbc.queryForObject("SELECT prescription_status FROM prescription WHERE prescription_id = ?", String.class,
+                prescription)).isEqualTo("PENDING");
+        assertThat(doctorStarted).isLessThan(300);
+    }
+
+    @Test
+    @DisplayName("휴가 승인은 권한을 받은 병원의 대기 신청만 되고 자기 신청과 처리된 신청은 거절된다")
+    void leaveApprovalIsScopedAndSingleUse() throws Exception {
+        // given
+        seedWork();
+        Long homeLeave = jdbc.queryForObject("SELECT MAX(leave_id) FROM `leave` WHERE intt_cd = ?", Long.class, HOME);
+        Long otherLeave = jdbc.queryForObject("SELECT MAX(leave_id) FROM `leave` WHERE intt_cd = ?", Long.class, OTHER);
+        Long approver = user("repro-approver", "STAFF", HOME);
+        membership(approver, jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME));
+        String token = token(approver, "STAFF", HOME);
+        String owner = token(homeStaff, "STAFF", HOME);
+
+        // when
+        int withoutGrant = put("/api/attendance/leave/" + homeLeave + "/approve", token, "").statusCode();
+        grantPermission(approver, HOME, "LEAVE_APPROVE");
+        grantPermission(homeStaff, HOME, "LEAVE_APPROVE");
+        int own = put("/api/attendance/leave/" + homeLeave + "/approve", owner, "").statusCode();
+        int foreign = put("/api/attendance/leave/" + otherLeave + "/approve", token, "").statusCode();
+        int approved = put("/api/attendance/leave/" + homeLeave + "/approve", token, "").statusCode();
+        int reversed = put("/api/attendance/leave/" + homeLeave + "/reject", token, "").statusCode();
+
+        // then
+        assertThat(withoutGrant).isEqualTo(403);
+        assertThat(own).isEqualTo(403);
+        assertThat(foreign).isEqualTo(404);
+        assertThat(approved).isEqualTo(200);
+        assertThat(reversed).isBetween(400, 499);
+        assertThat(jdbc.queryForObject("SELECT status FROM `leave` WHERE leave_id = ?", String.class, homeLeave)).isEqualTo("APPROVED");
+    }
+
+    @Test
+    @DisplayName("같은 휴가를 두 담당자가 동시에 승인하고 반려하는 일을 열 번 반복해도 매번 하나만 처리된다")
+    void concurrentLeaveDecisionKeepsFirstResult() throws Exception {
+        // given
+        seedWork();
+        Long homeId = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME);
+        List<String> tokens = new ArrayList<>();
+        for (String login : List.of("repro-approver-a", "repro-approver-b")) {
+            Long approver = user(login, "STAFF", HOME);
+            membership(approver, homeId);
+            grantPermission(approver, HOME, "LEAVE_APPROVE");
+            tokens.add(token(approver, "STAFF", HOME));
+        }
+        Long leave = jdbc.queryForObject("SELECT MAX(leave_id) FROM `leave` WHERE intt_cd = ?", Long.class, HOME);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        List<Integer> successes = new ArrayList<>();
+        List<String> mismatches = new ArrayList<>();
+
+        // when
+        for (int round = 0; round < 10; round++) {
+            jdbc.update("UPDATE `leave` SET status = 'PENDING' WHERE leave_id = ?", leave);
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var approve = pool.submit(() -> {
+                start.await();
+                return put("/api/attendance/leave/" + leave + "/approve", tokens.get(0), "").statusCode();
+            });
+            var reject = pool.submit(() -> {
+                start.await();
+                return put("/api/attendance/leave/" + leave + "/reject", tokens.get(1), "").statusCode();
+            });
+            start.countDown();
+            boolean approved = approve.get(60, java.util.concurrent.TimeUnit.SECONDS) == 200;
+            boolean rejected = reject.get(60, java.util.concurrent.TimeUnit.SECONDS) == 200;
+            successes.add((approved ? 1 : 0) + (rejected ? 1 : 0));
+            String stored = jdbc.queryForObject("SELECT status FROM `leave` WHERE leave_id = ?", String.class, leave);
+            if (!stored.equals(approved ? "APPROVED" : "REJECTED")) {
+                mismatches.add(round + " " + stored);
+            }
+        }
+        pool.shutdown();
+
+        // then
+        assertThat(successes).containsOnly(1);
+        assertThat(mismatches).isEmpty();
+    }
+
+    @Test
+    @DisplayName("직원 관리 담당자는 권한 관리자와 겸직 직원을 정지할 수 없고 퇴직하면 받은 권한이 모두 회수된다")
+    void staffManagerCannotRemoveManagersAndRetirementRevokesGrants() throws Exception {
+        // given
+        Long homeId = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME);
+        Long otherId = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, OTHER);
+        Long permissionManager = user("repro-permission-manager", "STAFF", HOME);
+        membership(permissionManager, homeId);
+        grantPermission(permissionManager, HOME, "PERMISSION_MANAGE");
+        Long shared = user("repro-shared", "STAFF", HOME);
+        membership(shared, homeId);
+        membership(shared, otherId);
+        grantPermission(homeStaff, HOME, "STAFF_MANAGE");
+        String manager = token(homeStaff, "STAFF", HOME);
+
+        // when
+        int managerStopped = post("/api/users/" + permissionManager + "/deactivate", manager, "").statusCode();
+        int sharedStopped = post("/api/users/" + shared + "/retire", manager, "").statusCode();
+        int doctorStopped = post("/api/users/" + homeDoctor + "/deactivate", manager, "").statusCode();
+        int reactivated = post("/api/users/" + homeDoctor + "/activate", manager, "").statusCode();
+        int retired = post("/api/users/" + permissionManager + "/retire", token(admin, "ADMIN", HOME), "").statusCode();
+
+        // then
+        assertThat(List.of(managerStopped, sharedStopped, reactivated)).containsOnly(403);
+        assertThat(doctorStopped).isEqualTo(200);
+        assertThat(retired).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM finance_permission_grant WHERE user_id = ? AND active_marker = 1",
+                Integer.class, permissionManager)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity_type = 'FinancePermissionGrant' "
+                + "AND after_data LIKE '%퇴직 처리%'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("관리자는 고른 병원에 소속된 겸직 직원을 관리하고 소속이 없는 병원에서는 찾지 못한다")
+    void adminManagesSharedMemberOnlyWhereTheyBelong() throws Exception {
+        // given
+        Long homeId = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME);
+        Long otherId = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, OTHER);
+        Long shared = user("repro-shared-admin", "STAFF", HOME);
+        membership(shared, homeId);
+        membership(shared, otherId);
+        Long homeOnly = user("repro-home-only", "STAFF", HOME);
+        membership(homeOnly, homeId);
+
+        // when
+        int sharedStopped = post("/api/users/" + shared + "/deactivate", token(admin, "ADMIN", OTHER), "").statusCode();
+        int homeOnlyStopped = post("/api/users/" + homeOnly + "/deactivate", token(admin, "ADMIN", OTHER), "").statusCode();
+
+        // then
+        assertThat(sharedStopped).isEqualTo(200);
+        assertThat(homeOnlyStopped).isEqualTo(404);
+    }
+
+    private HttpResponse<String> delete(String path, String token) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path))
+                .header("Authorization", "Bearer " + token).header("X-Forwarded-For", nextClient())
+                .DELETE().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private Long grantId(Long userId, String permission) {
+        return jdbc.queryForObject("SELECT MAX(grant_id) FROM finance_permission_grant WHERE user_id = ? AND permission = ?",
+                Long.class, userId, permission);
+    }
+
+    @Test
+    @DisplayName("직원 관리 권한은 관리자만 주고 거두며 담당자는 다른 운영 담당자의 권한을 거두거나 계정을 멈출 수 없다")
+    void staffManagerCannotTouchOtherOperators() throws Exception {
+        // given
+        grantPermission(homeStaff, HOME, "PERMISSION_MANAGE");
+        grantPermission(homeStaff, HOME, "STAFF_MANAGE");
+        grantPermission(homeStaff, HOME, "FEE_REFUND");
+        Long operator = user("repro-operator", "STAFF", HOME);
+        Long clerk = user("repro-clerk", "STAFF", HOME);
+        Long homeId = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME);
+        membership(operator, homeId);
+        membership(clerk, homeId);
+        grantPermission(operator, HOME, "STATISTICS_VIEW");
+        grantPermission(operator, HOME, "FEE_REFUND");
+        grantPermission(clerk, HOME, "FEE_REFUND");
+        String manager = token(homeStaff, "STAFF", HOME);
+        String reason = "{\"reason\":\"업무 조정\"}";
+        String body = "{\"userId\":%d,\"permission\":\"%s\",\"reason\":\"업무 분담\"}";
+
+        // when
+        int granted = post("/api/finance-permissions", manager, body.formatted(clerk, "STAFF_MANAGE")).statusCode();
+        int ownStaffManage = post("/api/finance-permissions/" + grantId(homeStaff, "STAFF_MANAGE") + "/revoke", manager, reason).statusCode();
+        int operatorStatistics = post("/api/finance-permissions/" + grantId(operator, "STATISTICS_VIEW") + "/revoke", manager, reason).statusCode();
+        int operatorFee = post("/api/finance-permissions/" + grantId(operator, "FEE_REFUND") + "/revoke", manager, reason).statusCode();
+        int clerkFee = post("/api/finance-permissions/" + grantId(clerk, "FEE_REFUND") + "/revoke", manager, reason).statusCode();
+        int operatorStopped = post("/api/users/" + operator + "/deactivate", manager, "").statusCode();
+        int operatorRetired = post("/api/users/" + operator + "/retire", manager, "").statusCode();
+        int byAdminGrant = post("/api/finance-permissions", adminOf(HOME), body.formatted(clerk, "STAFF_MANAGE")).statusCode();
+        int byAdminRevoke = post("/api/finance-permissions/" + grantId(homeStaff, "STAFF_MANAGE") + "/revoke", adminOf(HOME), reason).statusCode();
+
+        // then
+        assertThat(List.of(granted, ownStaffManage, operatorStatistics, operatorFee, operatorStopped, operatorRetired)).containsOnly(403);
+        assertThat(clerkFee).isLessThan(300);
+        assertThat(byAdminGrant).isEqualTo(201);
+        assertThat(byAdminRevoke).isLessThan(300);
+        assertThat(jdbc.queryForObject("SELECT account_status FROM `user` WHERE id = ?", String.class, operator)).isEqualTo("ACTIVE");
+    }
+
+    @Autowired
+    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+
+    @Test
+    @DisplayName("병원을 사용 중지하면 그 병원 직원의 로그인과 토큰과 갱신이 막히고 관리자가 다시 사용하면 새로 로그인할 수 있다")
+    void suspendedInstitutionBlocksStaffAndKeepsRecords() throws Exception {
+        // given
+        String password = java.util.UUID.randomUUID().toString();
+        jdbc.update("UPDATE `user` SET password = ? WHERE id = ?", passwordEncoder.encode(password), homeStaff);
+        String login = "{\"loginId\":\"repro-home-staff\",\"password\":\"" + password + "\"}";
+        Long homeId = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME);
+        HttpResponse<String> opened = post("/api/auth/login", adminOf(null), login);
+        String access = json.readTree(opened.body()).path("accessToken").asText();
+        String refreshBody = "{\"refreshToken\":\"" + json.readTree(opened.body()).path("refreshToken").asText() + "\"}";
+        int before = get("/api/patient/" + homePatientA, access).statusCode();
+        int patients = patientCount(null);
+
+        // when
+        int byStaff = post("/api/institutions/" + homeId + "/deactivate", access, "").statusCode();
+        int suspended = post("/api/institutions/" + homeId + "/deactivate", adminOf(null), "").statusCode();
+        int oldAccess = get("/api/patient/" + homePatientA, access).statusCode();
+        int freshAccess = get("/api/patient/" + homePatientA, token(homeStaff, "STAFF", HOME)).statusCode();
+        int refreshed = post("/api/auth/refresh", adminOf(null), refreshBody).statusCode();
+        int loginBlocked = post("/api/auth/login", adminOf(null), login).statusCode();
+        int adminData = get("/api/patient/" + homePatientA, adminOf(HOME)).statusCode();
+        int otherStaffWorks = get("/api/patient/" + otherPatient, token(otherStaff, "STAFF", OTHER)).statusCode();
+        int auditWhileSuspended = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity_type = 'InstitutionStatus'", Integer.class);
+        int activated = post("/api/institutions/" + homeId + "/activate", adminOf(null), "").statusCode();
+        int oldAfterActivation = get("/api/patient/" + homePatientA, access).statusCode();
+        Thread.sleep(1100);
+        HttpResponse<String> again = post("/api/auth/login", adminOf(null), login);
+        int newAccess = get("/api/patient/" + homePatientA, json.readTree(again.body()).path("accessToken").asText()).statusCode();
+
+        // then
+        assertThat(List.of(opened.statusCode(), before)).containsOnly(200);
+        assertThat(byStaff).isEqualTo(403);
+        assertThat(suspended).isEqualTo(200);
+        assertThat(List.of(oldAccess, freshAccess, refreshed, loginBlocked)).containsOnly(401);
+        assertThat(adminData).isEqualTo(403);
+        assertThat(otherStaffWorks).isEqualTo(200);
+        assertThat(auditWhileSuspended).isEqualTo(1);
+        assertThat(activated).isEqualTo(200);
+        assertThat(oldAfterActivation).isEqualTo(401);
+        assertThat(List.of(again.statusCode(), newAccess)).containsOnly(200);
+        assertThat(patientCount(null)).isEqualTo(patients);
+    }
+
+    @Test
+    @DisplayName("계약처는 고른 병원 것만 보이고 바뀌며 소속이 없는 계약처는 어느 병원에도 나오지 않는다")
+    void contractsAreScopedByInstitution() throws Exception {
+        // given
+        seedWork();
+        String staff = token(homeStaff, "STAFF", HOME);
+        String created = "{\"contractCode\":7010,\"contractName\":\"새빛상사\",\"contractRelationship\":\"기업\",\"contractDiscount\":15}";
+        String relay = "{\"patientNo\":" + homePatientB + ",\"contractCode\":%d}";
+
+        // when
+        String list = get("/api/contract/list?page=0&size=50", staff).body();
+        String search = get("/api/contract/search?keyword=" + encode("상사"), staff).body();
+        List<Integer> hidden = List.of(get("/api/contract/7002", staff).statusCode(), get("/api/contract/7003", staff).statusCode(),
+                post("/api/contract/7002/deactivate", adminOf(HOME), "").statusCode(),
+                post("/api/contract/7003/activate", adminOf(HOME), "").statusCode(),
+                post("/api/contract/relay", adminOf(HOME), relay.formatted(7002)).statusCode(),
+                post("/api/contract/relay", adminOf(HOME), relay.formatted(7003)).statusCode());
+        int register = post("/api/contract/create", adminOf(HOME), created).statusCode();
+        int unselected = post("/api/contract/create", adminOf(null), created.replace("7010", "7011")).statusCode();
+
+        // then
+        assertThat(list).contains("한빛상사").doesNotContain("가온물산").doesNotContain("이전상사");
+        assertThat(search).contains("한빛상사").doesNotContain("이전상사");
+        assertThat(hidden).containsOnly(404);
+        assertThat(register).isLessThan(300);
+        assertThat(unselected).isEqualTo(403);
+        assertThat(jdbc.queryForObject("SELECT intt_cd FROM contract WHERE contract_code = 7010", String.class)).isEqualTo(HOME);
+        assertThat(jdbc.queryForObject("SELECT contract_status FROM contract WHERE contract_code = 7002", String.class)).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM contract WHERE contract_code = 7003 AND intt_cd IS NULL", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("근태와 쪽지의 기관 통계는 통계 조회 권한이 있어야 보이고 그 권한으로 남의 쪽지는 열 수 없다")
+    void institutionStatisticsNeedPermission() throws Exception {
+        // given
+        seedWork();
+        String today = java.time.LocalDate.now().toString();
+        String staff = token(homeStaff, "STAFF", HOME);
+        List<String> paths = new ArrayList<>();
+        for (String base : List.of("/api/attendance/statistics", "/api/messages/statistics")) {
+            paths.add(base + "/daily?date=" + today);
+            paths.add(base + "/weekly?startDate=" + today + "&endDate=" + today);
+            paths.add(base + "/monthly?year=" + today.substring(0, 4) + "&month=" + Integer.parseInt(today.substring(5, 7)));
+        }
+        Long viewer = user("repro-viewer", "STAFF", HOME);
+        membership(viewer, jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME));
+        grantPermission(viewer, HOME, "STATISTICS_VIEW");
+        String viewerToken = token(viewer, "STAFF", HOME);
+        Long message = jdbc.queryForObject("SELECT MAX(message_id) FROM message WHERE intt_cd = ?", Long.class, HOME);
+
+        // when
+        List<Integer> plain = new ArrayList<>();
+        List<Integer> granted = new ArrayList<>();
+        List<Integer> selected = new ArrayList<>();
+        for (String path : paths) {
+            plain.add(get(path, staff).statusCode());
+            granted.add(get(path, viewerToken).statusCode());
+            selected.add(get(path, adminOf(HOME)).statusCode());
+        }
+        int own = get("/api/attendance/statistics/user", staff).statusCode();
+        int ownMessages = get("/api/messages/statistics/user", staff).statusCode();
+        int ownBody = get("/api/messages/" + message, staff).statusCode();
+        HttpResponse<String> foreignBody = get("/api/messages/" + message, viewerToken);
+        HttpResponse<String> all = get("/api/messages/all", viewerToken);
+
+        // then
+        assertThat(plain).containsOnly(403);
+        assertThat(granted).containsOnly(200);
+        assertThat(selected).containsOnly(200);
+        assertThat(List.of(own, ownMessages, ownBody)).containsOnly(200);
+        assertThat(foreignBody.statusCode()).isGreaterThanOrEqualTo(400);
+        assertThat(foreignBody.body()).doesNotContain("\"확인\"");
+        assertThat(all.body()).doesNotContain("\"확인\"");
+    }
+
+    @Test
+    @DisplayName("근태이력은 본인 것만 보이고 직원 관리 권한을 받은 원무는 자기 병원만 보며 관리자는 병원을 골라야 개별 기록을 본다")
+    void attendanceRecordsFollowPermissionAndInstitution() throws Exception {
+        // given
+        Long homeInstitution = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME);
+        Long manager = user("repro-attendance-manager", "STAFF", HOME);
+        membership(manager, homeInstitution);
+        grantPermission(manager, HOME, "STAFF_MANAGE");
+        grantPermission(homeDoctor, HOME, "STAFF_MANAGE");
+        Long nurse = user("repro-attendance-nurse", "NURSE", HOME);
+        membership(nurse, homeInstitution);
+        String staff = token(homeStaff, "STAFF", HOME);
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+        String managerToken = token(manager, "STAFF", HOME);
+        String today = java.time.LocalDate.now().toString();
+        java.util.function.IntFunction<String> ago = minutes -> java.time.LocalDateTime.now().minusMinutes(minutes)
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+        String leftAt = ago.apply(0);
+        String education = "{\"attendanceType\":\"EDUCATION\",\"attendanceTime\":\"" + ago.apply(8) + "\"}";
+        String treatment = "{\"attendanceType\":\"TREATMENT\",\"attendanceTime\":\"" + ago.apply(6) + "\"}";
+        String checkOut = "{\"attendanceType\":\"CHECK_OUT\",\"attendanceTime\":\"" + leftAt + "\",\"endTime\":\"" + leftAt + "\"}";
+        String path = "/api/attendance/records?from=" + java.time.LocalDate.now().minusDays(1) + "&to=" + today;
+
+        // when
+        java.time.LocalDateTime started = java.time.LocalDateTime.now().minusMinutes(10);
+        checkedIn(homeStaff, HOME, started);
+        checkedIn(homeDoctor, HOME, started);
+        checkedIn(nurse, HOME, started);
+        checkedIn(otherStaff, OTHER, started);
+        List<Integer> saved = List.of(
+                post("/api/attendance", staff, education).statusCode(),
+                post("/api/attendance", doctor, treatment).statusCode(),
+                post("/api/attendance", token(nurse, "NURSE", HOME), treatment.replace(ago.apply(6), ago.apply(4))).statusCode(),
+                post("/api/attendance", token(otherStaff, "STAFF", OTHER), education).statusCode());
+        int staffTreatment = post("/api/attendance", staff, treatment).statusCode();
+        JsonNode own = json.readTree(get(path, staff).body());
+        int peek = get(path + "&userId=" + homeDoctor, staff).statusCode();
+        JsonNode doctorOwn = json.readTree(get(path, doctor).body());
+        JsonNode managed = json.readTree(get(path, managerToken).body());
+        JsonNode foreign = json.readTree(get(path + "&userId=" + otherStaff, managerToken).body());
+        JsonNode onlyTreatment = json.readTree(get(path + "&type=TREATMENT", managerToken).body());
+        int unselected = get(path, token(admin, "ADMIN", null)).statusCode();
+        JsonNode selected = json.readTree(get(path, adminOf(OTHER)).body());
+        HttpResponse<String> overview = get("/api/attendance/institutions/today", token(admin, "ADMIN", null));
+        int managerOverview = get("/api/attendance/institutions/today", managerToken).statusCode();
+        int wrongPeriod = get("/api/attendance/records?from=" + today + "&to=2020-01-01", staff).statusCode();
+        int left = post("/api/attendance", doctor, checkOut).statusCode();
+
+        // then
+        assertThat(saved).containsOnly(201);
+        assertThat(staffTreatment).isEqualTo(403);
+        assertThat(own.path("manager").asBoolean()).isFalse();
+        assertThat(own.path("records").findValuesAsText("userId")).containsExactly(homeStaff.toString(), homeStaff.toString());
+        assertThat(peek).isEqualTo(403);
+        assertThat(doctorOwn.path("records").findValuesAsText("userId")).containsExactly(homeDoctor.toString(), homeDoctor.toString());
+        assertThat(managed.path("manager").asBoolean()).isTrue();
+        assertThat(managed.path("records").findValuesAsText("userId")).containsExactly(nurse.toString(), homeDoctor.toString(), homeStaff.toString(),
+                nurse.toString(), homeDoctor.toString(), homeStaff.toString());
+        assertThat(foreign.path("totalCount").asLong()).isZero();
+        assertThat(onlyTreatment.path("records").findValuesAsText("userId")).containsExactly(nurse.toString(), homeDoctor.toString());
+        assertThat(unselected).isEqualTo(403);
+        assertThat(selected.path("records").findValuesAsText("userId")).containsExactly(otherStaff.toString(), otherStaff.toString());
+        assertThat(overview.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(overview.body()).findValuesAsText("institutionCode")).contains(HOME, OTHER);
+        for (JsonNode row : json.readTree(overview.body())) {
+            boolean home = HOME.equals(row.path("institutionCode").asText());
+            assertThat(row.path("staffCount").asInt()).isEqualTo(home ? 4 : 2);
+            assertThat(row.path("education").asInt()).isEqualTo(1);
+            assertThat(row.path("working").asInt()).isEqualTo(home ? 2 : 0);
+            assertThat(row.path("notStarted").asInt()).isEqualTo(1);
+        }
+        assertThat(overview.body()).doesNotContain("userName");
+        assertThat(managerOverview).isEqualTo(403);
+        assertThat(wrongPeriod).isEqualTo(400);
+        assertThat(left).isEqualTo(201);
+    }
+
+    @Test
+    @DisplayName("출근한 뒤에만 다른 근태를 등록하고 교육과 출장과 식사와 자리 비움에서도 퇴근하면 이전 상태가 끝난 시각과 함께 남는다")
+    void attendanceTransitionsAreEnforcedAndPreserved() throws Exception {
+        // given
+        seedWork();
+        jdbc.update("DELETE FROM attendance");
+        jdbc.update("UPDATE treatments SET treatment_status = 'IN_PROGRESS', treatment_end_time = NULL WHERE treatment_doc = ?", homeDoctor);
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+        List<Integer> beforeCheckIn = new ArrayList<>();
+        List<Integer> checkOuts = new ArrayList<>();
+        List<Integer> afterCheckOut = new ArrayList<>();
+        List<Integer> wrongEnds = new ArrayList<>();
+
+        // when
+        for (String type : List.of("TREATMENT", "EDUCATION", "FIELD_WORK", "MEAL", "AWAY", "CHECK_OUT")) {
+            beforeCheckIn.add(post("/api/attendance", doctor, attendance(type, 1, 0)).statusCode());
+        }
+        int day = 1;
+        for (String type : List.of("EDUCATION", "FIELD_WORK", "MEAL", "AWAY", "TREATMENT")) {
+            checkedIn(homeDoctor, HOME, dayAt(day, 8));
+            checkOuts.add(post("/api/attendance", doctor, attendance(type, day, 9)).statusCode());
+            checkOuts.add(post("/api/attendance", doctor, attendance("CHECK_OUT", day, 18)).statusCode());
+            afterCheckOut.add(post("/api/attendance", doctor, attendance(type, day, 19)).statusCode());
+            wrongEnds.add(jdbc.queryForObject("SELECT COUNT(*) FROM attendance WHERE user_id = ? AND attendance_type = ? "
+                    + "AND NOT (end_time <=> DATE_ADD(attendance_time, INTERVAL 9 HOUR))", Integer.class, homeDoctor, type));
+            day++;
+        }
+        int rows = jdbc.queryForObject("SELECT COUNT(*) FROM attendance WHERE user_id = ?", Integer.class, homeDoctor);
+        Long ended = jdbc.queryForObject("SELECT MAX(attendance_id) FROM attendance WHERE user_id = ? AND attendance_type = 'MEAL'", Long.class, homeDoctor);
+        HttpResponse<String> erased = put("/api/attendance/" + ended, doctor, attendance("MEAL", 3, 9));
+        HttpResponse<String> future = post("/api/attendance", doctor, attendance("CHECK_IN", 60, 8));
+        HttpResponse<String> backdated = post("/api/attendance", doctor, attendance("CHECK_IN", day, 8));
+        checkedIn(homeDoctor, HOME, dayAt(day, 8));
+        int nextMeal = post("/api/attendance", doctor, attendance("MEAL", day, 9)).statusCode();
+        Long open = jdbc.queryForObject("SELECT MAX(attendance_id) FROM attendance WHERE user_id = ?", Long.class, homeDoctor);
+        String back = attendance("CHECK_OUT", day, 10).replace("CHECK_OUT", "MEAL");
+        int cameBack = put("/api/attendance/" + open, doctor, back).statusCode();
+        membership(homeDoctor, jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, OTHER));
+        String elsewhere = token(homeDoctor, "DOCTOR", OTHER);
+        int beforeLeaving = post("/api/attendance", elsewhere, checkIn(java.time.LocalDateTime.now(), null)).statusCode();
+        int left = post("/api/attendance", doctor, attendance("CHECK_OUT", day, 11)).statusCode();
+        int otherHospital = post("/api/attendance", elsewhere, checkIn(java.time.LocalDateTime.now(), null)).statusCode();
+        int ongoing = jdbc.queryForObject("SELECT COUNT(*) FROM treatments WHERE treatment_doc = ? AND treatment_status = 'IN_PROGRESS' "
+                + "AND treatment_end_time IS NULL", Integer.class, homeDoctor);
+
+        // then
+        assertThat(beforeCheckIn).containsOnly(400);
+        assertThat(checkOuts).containsOnly(201);
+        assertThat(afterCheckOut).containsOnly(400);
+        assertThat(wrongEnds).containsOnly(0);
+        assertThat(rows).isEqualTo(15);
+        assertThat(ongoing).isEqualTo(HOME_ROWS);
+        assertThat(erased.statusCode()).isEqualTo(400);
+        assertThat(erased.body()).contains("이미 끝난 근태의 종료 시각은 바꿀 수 없습니다.");
+        assertThat(future.statusCode()).isEqualTo(400);
+        assertThat(backdated.statusCode()).isEqualTo(400);
+        assertThat(backdated.body()).contains("출근은 지금 시각으로만 등록할 수 있습니다.");
+        assertThat(future.body()).contains("앞으로의 시각으로는 근태를 등록할 수 없습니다.");
+        assertThat(List.of(nextMeal, left, otherHospital)).containsOnly(201);
+        assertThat(beforeLeaving).isEqualTo(400);
+        assertThat(cameBack).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("같은 직원의 출근 요청이 동시에 여덟 번 와도 한 번만 등록된다")
+    void concurrentCheckInIsRegisteredOnce() throws Exception {
+        // given
+        String staff = token(homeStaff, "STAFF", HOME);
+        String body = checkIn(java.time.LocalDateTime.now(), null);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<Integer>> calls = new ArrayList<>();
+
+        // when
+        for (int call = 0; call < 8; call++) {
+            calls.add(pool.submit(() -> {
+                start.await();
+                return post("/api/attendance", staff, body).statusCode();
+            }));
+        }
+        start.countDown();
+        List<Integer> statuses = new ArrayList<>();
+        for (var call : calls) {
+            statuses.add(call.get(60, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        pool.shutdown();
+
+        // then
+        assertThat(statuses).containsOnly(201, 400);
+        assertThat(statuses.stream().filter(status -> status == 201).count()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM attendance WHERE user_id = ?", Integer.class, homeStaff)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("밤 근무 의사는 자정이 지나도 배정 대상이고 근무 종료를 알 수 없으면 확인 필요로 빠지며 기록은 바뀌지 않는다")
+    void nightShiftDoctorStaysAssignableUntilPlannedEnd() throws Exception {
+        // given
+        Long department = departmentOf(homeDoctor);
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        java.time.LocalDateTime lastNight = java.util.Collections.max(
+                List.of(now.toLocalDate().atStartOfDay().minusHours(2), now.minusHours(20)));
+
+        // when
+        checkedIn(homeDoctor, HOME, lastNight);
+        Long night = jdbc.queryForObject("SELECT attendance_id FROM attendance WHERE user_id = ?", Long.class, homeDoctor);
+        int overtime = put("/api/attendance/" + night, doctor, checkIn(lastNight, now.plusHours(2))).statusCode();
+        String working = json.readTree(get("/api/attendance/status/me", doctor).body()).path("status").asText();
+        List<Long> atNight = doctors.availableDoctorIds(HOME, department);
+        List<Long> elsewhere = doctors.availableDoctorIds(OTHER, department);
+        List<Long> otherDepartment = doctors.availableDoctorIds(HOME, department + 1);
+        int twice = post("/api/attendance", doctor, checkIn(now, null)).statusCode();
+        jdbc.update("INSERT INTO recess (intt_cd, user_id, recess_start, recess_end) VALUES (?, ?, ?, ?)",
+                HOME, homeDoctor, now.minusHours(1), now.plusHours(1));
+        List<Long> inRecess = doctors.availableDoctorIds(HOME, department);
+        jdbc.update("DELETE FROM recess WHERE user_id = ?", homeDoctor);
+        jdbc.update("UPDATE attendance SET end_time = ? WHERE user_id = ?", now.minusMinutes(1), homeDoctor);
+        String overdue = json.readTree(get("/api/attendance/status/me", doctor).body()).path("status").asText();
+        List<Long> afterEnd = doctors.availableDoctorIds(HOME, department);
+        int meal = post("/api/attendance", doctor, "{\"attendanceType\":\"MEAL\",\"attendanceTime\":\"" + minute(now) + "\"}").statusCode();
+        jdbc.update("UPDATE attendance SET end_time = NULL, attendance_time = ? WHERE user_id = ?", now.minusHours(8), homeDoctor);
+        List<Long> withinStandard = doctors.availableDoctorIds(HOME, department);
+        jdbc.update("UPDATE attendance SET attendance_time = ? WHERE user_id = ?", now.minusHours(9).minusMinutes(1), homeDoctor);
+        String unknown = json.readTree(get("/api/attendance/status/me", doctor).body()).path("status").asText();
+        List<Long> unknownEnd = doctors.availableDoctorIds(HOME, department);
+        int rows = jdbc.queryForObject("SELECT COUNT(*) FROM attendance WHERE user_id = ? AND end_time IS NULL", Integer.class, homeDoctor);
+        Long record = jdbc.queryForObject("SELECT attendance_id FROM attendance WHERE user_id = ?", Long.class, homeDoctor);
+        int past = put("/api/attendance/" + record, doctor, checkIn(lastNight, now.minusHours(1))).statusCode();
+        int tooLong = put("/api/attendance/" + record, doctor, checkIn(lastNight, now.minusHours(9).plusHours(24).plusMinutes(1))).statusCode();
+        int extended = put("/api/attendance/" + record, doctor, checkIn(lastNight, now.plusHours(3))).statusCode();
+        List<Long> afterExtension = doctors.availableDoctorIds(HOME, department);
+
+        // then
+        assertThat(overtime).isEqualTo(200);
+        assertThat(working).isEqualTo("WORKING");
+        assertThat(atNight).containsExactly(homeDoctor);
+        assertThat(elsewhere).doesNotContain(homeDoctor);
+        assertThat(List.of(otherDepartment, inRecess, afterEnd, unknownEnd)).containsOnly(List.of());
+        assertThat(List.of(twice, meal, past, tooLong)).containsOnly(400);
+        assertThat(List.of(overdue, unknown)).containsOnly("NEEDS_CHECK");
+        assertThat(rows).isEqualTo(1);
+        assertThat(withinStandard).containsExactly(homeDoctor);
+        assertThat(extended).isEqualTo(200);
+        assertThat(afterExtension).containsExactly(homeDoctor);
+        assertThat(jdbc.queryForList("SELECT after_data FROM audit_log WHERE entity_type = 'AttendancePlannedEnd' AND entity_id = ?",
+                String.class, String.valueOf(record))).hasSize(2).allMatch(data -> data.contains(HOME) && data.contains("endTime"));
+    }
+
+    @Test
+    @DisplayName("한 병원의 근무를 끝내야 다른 병원에 출근할 수 있고 두 병원에서 함께 배정되지 않는다")
+    void doctorWorksInOneInstitutionAtATime() throws Exception {
+        // given
+        Long department = departmentOf(homeDoctor);
+        membership(homeDoctor, jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, OTHER));
+        String home = token(homeDoctor, "DOCTOR", HOME);
+        String other = token(homeDoctor, "DOCTOR", OTHER);
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var together = new java.util.concurrent.CyclicBarrier(2);
+
+        // when
+        List<java.util.concurrent.Future<Integer>> requests = new ArrayList<>();
+        for (String token : List.of(home, other)) {
+            requests.add(pool.submit(() -> {
+                together.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                return post("/api/attendance", token, checkIn(now, null)).statusCode();
+            }));
+        }
+        List<Integer> simultaneous = new ArrayList<>();
+        for (var request : requests) {
+            simultaneous.add(request.get(60, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        pool.shutdown();
+        int created = jdbc.queryForObject("SELECT COUNT(*) FROM attendance WHERE user_id = ?", Integer.class, homeDoctor);
+        jdbc.update("DELETE FROM attendance");
+        checkedIn(homeDoctor, HOME, now.minusHours(10));
+        String before = jdbc.queryForList("SELECT * FROM attendance WHERE user_id = ?", homeDoctor).toString();
+        int unfinished = post("/api/attendance", other, checkIn(now, null)).statusCode();
+        String untouched = jdbc.queryForList("SELECT * FROM attendance WHERE user_id = ?", homeDoctor).toString();
+        int left = post("/api/attendance", home, "{\"attendanceType\":\"CHECK_OUT\",\"attendanceTime\":\"" + minute(now)
+                + "\",\"endTime\":\"" + minute(now) + "\"}").statusCode();
+        int moved = post("/api/attendance", other, checkIn(now, null)).statusCode();
+        int back = post("/api/attendance", home, checkIn(now, null)).statusCode();
+        List<Long> atOther = doctors.availableDoctorIds(OTHER, department);
+        List<Long> atHome = doctors.availableDoctorIds(HOME, department);
+        jdbc.update("DELETE FROM attendance");
+        checkedIn(homeDoctor, HOME, now.minusHours(10));
+        checkedIn(homeDoctor, OTHER, now.minusHours(1));
+        Long old = jdbc.queryForObject("SELECT attendance_id FROM attendance WHERE intt_cd = ?", Long.class, HOME);
+        int extendOld = put("/api/attendance/" + old, home, checkIn(now.minusHours(10), now.plusHours(1))).statusCode();
+        jdbc.update("UPDATE attendance SET end_time = ?", now.plusHours(1));
+        List<List<Long>> doubled = List.of(doctors.availableDoctorIds(HOME, department), doctors.availableDoctorIds(OTHER, department));
+
+        jdbc.update("DELETE FROM attendance");
+        var single = java.util.concurrent.Executors.newSingleThreadExecutor();
+        java.util.concurrent.Future<Integer> late;
+        boolean waited;
+        try (java.sql.Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("SELECT id FROM `user` WHERE id = " + homeDoctor + " FOR UPDATE");
+                 var first = connection.prepareStatement("INSERT INTO attendance (user_id, intt_cd, attendance_type, attendance_time, end_time) "
+                         + "VALUES (" + homeDoctor + ", '" + HOME + "', 'CHECK_IN', NOW(6), DATE_ADD(NOW(6), INTERVAL 9 HOUR))")) {
+                lock.executeQuery();
+                late = single.submit(() -> post("/api/attendance", other, checkIn(now, null)).statusCode());
+                Thread.sleep(2000);
+                waited = !late.isDone();
+                first.executeUpdate();
+                connection.commit();
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+        int lateStatus = late.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        single.shutdown();
+
+        // then
+        assertThat(waited).isTrue();
+        assertThat(lateStatus).isEqualTo(400);
+        assertThat(simultaneous).containsExactlyInAnyOrder(201, 400);
+        assertThat(created).isEqualTo(1);
+        assertThat(List.of(unfinished, back, extendOld)).containsOnly(400);
+        assertThat(untouched).isEqualTo(before);
+        assertThat(List.of(left, moved)).containsOnly(201);
+        assertThat(atOther).containsExactly(homeDoctor);
+        assertThat(atHome).isEmpty();
+        assertThat(doubled).containsOnly(List.of());
+    }
+
+    @Test
+    @DisplayName("배정할 의사가 없으면 접수한 사람을 담당자로 두지 않고 대기로 남기며 진료과 간호사에게 알린다")
+    void checkInWaitsWithoutDoctor() throws Exception {
+        // given
+        Long department = departmentOf(homeDoctor);
+        Long home = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME);
+        Long nurse = user("repro-waiting-nurse", "NURSE", HOME);
+        membership(nurse, home);
+        jdbc.update("UPDATE `user` SET department_id = ? WHERE id = ?", department, nurse);
+        String path = "/api/check-in/register";
+        String body = "{\"patientNo\":%d,\"departmentId\":" + department + "%s}";
+
+        // when
+        HttpResponse<String> byStaff = post(path, token(homeStaff, "STAFF", HOME), body.formatted(homePatientA, ""));
+        HttpResponse<String> byOffDutyDoctor = post(path, token(homeDoctor, "DOCTOR", HOME), body.formatted(homePatientB, ""));
+        Long waiting = json.readTree(byStaff.body()).path("checkInId").asLong();
+        int completed = post("/api/check-in/" + waiting + "/complete", token(homeStaff, "STAFF", HOME), "").statusCode();
+        int tooEarly = post("/api/check-in/" + waiting + "/reassign", token(nurse, "NURSE", HOME), "{\"doctorId\":" + homeDoctor + "}").statusCode();
+        checkedIn(homeDoctor, HOME, java.time.LocalDateTime.now().minusHours(1));
+        int assigned = post("/api/check-in/" + waiting + "/reassign", token(nurse, "NURSE", HOME), "{\"doctorId\":" + homeDoctor + "}").statusCode();
+        int staffAsDoctor = post(path, token(homeStaff, "STAFF", HOME), body.formatted(homePatientB, ",\"userId\":" + homeStaff)).statusCode();
+
+        // then
+        for (HttpResponse<String> response : List.of(byStaff, byOffDutyDoctor)) {
+            assertThat(response.statusCode()).isEqualTo(201);
+            assertThat(json.readTree(response.body()).path("userId").isNull()).isTrue();
+            assertThat(json.readTree(response.body()).path("waitingDoctor").asBoolean()).isTrue();
+        }
+        assertThat(List.of(completed, tooEarly, staffAsDoctor)).containsOnly(400);
+        assertThat(assigned).isBetween(200, 204);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient_user_id = ? AND title = '담당의 대기'", Integer.class, nurse)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("퇴근을 빠뜨린 직원이 새로 출근해도 지난 기록은 그대로 남고 퇴근한 의사는 다음 날에도 퇴근 상태다")
+    void forgottenCheckOutIsKeptWhenCheckingInAgain() throws Exception {
+        // given
+        Long department = departmentOf(homeDoctor);
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+
+        // when
+        checkedIn(homeDoctor, HOME, dayAt(28, 8));
+        int meal = post("/api/attendance", doctor, attendance("MEAL", 28, 12)).statusCode();
+        int again = post("/api/attendance", doctor, checkIn(now, now.plusYears(1))).statusCode();
+        int nineHours = jdbc.queryForObject("SELECT COUNT(*) FROM attendance WHERE user_id = ? AND attendance_type = 'CHECK_IN' "
+                + "AND end_time = DATE_ADD(attendance_time, INTERVAL 9 HOUR)", Integer.class, homeDoctor);
+        List<Long> working = doctors.availableDoctorIds(HOME, department);
+        int untouched = jdbc.queryForObject("SELECT COUNT(*) FROM attendance WHERE user_id = ? AND attendance_time < ? "
+                        + "AND (attendance_type = 'CHECK_IN' OR end_time IS NULL)",
+                Integer.class, homeDoctor, now.minusHours(1));
+        int checkOuts = jdbc.queryForObject("SELECT COUNT(*) FROM attendance WHERE user_id = ? AND attendance_type = 'CHECK_OUT'",
+                Integer.class, homeDoctor);
+        jdbc.update("DELETE FROM attendance WHERE user_id = ? AND attendance_time >= ?", homeDoctor, now.minusHours(1));
+        int left = post("/api/attendance", doctor, attendance("CHECK_OUT", 28, 18)).statusCode();
+        String status = json.readTree(get("/api/attendance/status/me", doctor).body()).path("status").asText();
+
+        // then
+        assertThat(List.of(meal, again, left)).containsOnly(201);
+        assertThat(working).containsExactly(homeDoctor);
+        assertThat(nineHours).isEqualTo(2);
+        assertThat(untouched).isEqualTo(2);
+        assertThat(checkOuts).isZero();
+        assertThat(status).isEqualTo("OFF_DUTY");
+    }
+
+    @Test
+    @DisplayName("퇴근이 처리되는 동안 들어온 종료 예정 변경은 퇴근을 확인하고 거절된다")
+    void plannedEndChangeSeesConcurrentCheckOut() throws Exception {
+        // given
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        checkedIn(homeDoctor, HOME, now.minusHours(1));
+        Long record = jdbc.queryForObject("SELECT attendance_id FROM attendance WHERE user_id = ?", Long.class, homeDoctor);
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        java.util.concurrent.Future<Integer> change;
+        boolean waiting;
+
+        // when
+        try (java.sql.Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("SELECT id FROM `user` WHERE id = " + homeDoctor + " FOR UPDATE");
+                 var leave = connection.prepareStatement("INSERT INTO attendance (user_id, intt_cd, attendance_type, attendance_time, end_time) "
+                         + "VALUES (" + homeDoctor + ", '" + HOME + "', 'CHECK_OUT', NOW(6), NOW(6))")) {
+                lock.executeQuery();
+                change = pool.submit(() -> put("/api/attendance/" + record, doctor, checkIn(now.minusHours(1), now.plusHours(12))).statusCode());
+                Thread.sleep(2000);
+                waiting = !change.isDone();
+                leave.executeUpdate();
+                connection.commit();
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        }
+        int status = change.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        pool.shutdown();
+
+        // then
+        assertThat(waiting).isTrue();
+        assertThat(status).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM attendance WHERE attendance_id = ? "
+                + "AND end_time = DATE_ADD(attendance_time, INTERVAL 9 HOUR)", Integer.class, record)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("즐겨찾기는 관리자와 직원 관리 권한을 받은 원무만 자기 병원에 등록하고 고른 권한의 직원만 본다")
+    void sharedFavoritesBelongToInstitution() throws Exception {
+        // given
+        jdbc.update("DELETE FROM shared_favorite");
+        jdbc.update("DELETE FROM audit_log WHERE entity_type = 'SharedFavorite'");
+        Long manager = user("repro-favorite-manager", "STAFF", HOME);
+        membership(manager, jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME));
+        grantPermission(manager, HOME, "STAFF_MANAGE");
+        grantPermission(homeDoctor, HOME, "STAFF_MANAGE");
+        String managerToken = token(manager, "STAFF", HOME);
+        String staff = token(homeStaff, "STAFF", HOME);
+        String path = "/api/shared-favorites";
+        String forStaff = "{\"roles\":[\"STAFF\"]}";
+        String forCare = "{\"roles\":[\"DOCTOR\",\"NURSE\"]}";
+
+        // when
+        List<Integer> denied = List.of(
+                put(path + "/payments", staff, forStaff).statusCode(),
+                put(path + "/payments", token(homeDoctor, "DOCTOR", HOME), forStaff).statusCode(),
+                put(path + "/payments", token(admin, "ADMIN", null), forStaff).statusCode(),
+                get(path, token(admin, "ADMIN", null)).statusCode());
+        List<Integer> allowed = new ArrayList<>(List.of(
+                put(path + "/payments", managerToken, forStaff).statusCode(),
+                put(path + "/payments", managerToken, forStaff).statusCode(),
+                put(path + "/check-ins", adminOf(HOME), forStaff).statusCode(),
+                put(path + "/treatments", managerToken, forCare).statusCode(),
+                put(path + "/boards", adminOf(OTHER), forStaff).statusCode()));
+        int noRole = put(path + "/payments", managerToken, "{\"roles\":[]}").statusCode();
+        int waitRole = put(path + "/payments", managerToken, "{\"roles\":[\"WAIT\"]}").statusCode();
+        String forDoctor = get(path, token(homeDoctor, "DOCTOR", HOME)).body();
+        String forManager = get(path, managerToken).body();
+        int wrong = put(path + "/A_B", managerToken, forStaff).statusCode();
+        String home = get(path, staff).body();
+        String other = get(path, token(otherStaff, "STAFF", OTHER)).body();
+        int removedByStaff = delete(path + "/payments", staff).statusCode();
+        allowed.add(delete(path + "/boards", managerToken).statusCode());
+        allowed.add(delete(path + "/payments", managerToken).statusCode());
+        String homeLeft = get(path, staff).body();
+        String otherLeft = get(path, token(otherStaff, "STAFF", OTHER)).body();
+        for (int index = 0; index < 9; index++) {
+            allowed.add(put(path + "/menu-" + index, managerToken, forStaff).statusCode());
+        }
+        allowed.add(put(path + "/menu-9", managerToken, forCare).statusCode());
+        allowed.add(put(path + "/treatments", managerToken, "{\"roles\":[\"NURSE\"]}").statusCode());
+        String doctorAfterChange = get(path, token(homeDoctor, "DOCTOR", HOME)).body();
+        int eleventh = put(path + "/menu-9", managerToken, forStaff).statusCode();
+        int audits = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity_type = 'SharedFavorite' "
+                + "AND entity_id IN ('payments', 'check-ins', 'boards', 'treatments')", Integer.class);
+
+        // then
+        assertThat(denied).containsOnly(403);
+        assertThat(removedByStaff).isEqualTo(403);
+        assertThat(allowed).containsOnly(200);
+        assertThat(List.of(noRole, waitRole, wrong, eleventh)).containsOnly(400);
+        assertThat(home).isEqualTo("[" + favorite("payments", "STAFF") + "," + favorite("check-ins", "STAFF") + "]");
+        assertThat(forDoctor).isEqualTo("[" + favorite("treatments", "DOCTOR") + "]");
+        assertThat(forManager).contains("\"menuKey\":\"treatments\",\"roles\":[\"DOCTOR\",\"NURSE\"]").contains("payments");
+        assertThat(doctorAfterChange).isEqualTo("[" + favorite("menu-9", "DOCTOR") + "]");
+        assertThat(other).isEqualTo("[" + favorite("boards", "STAFF") + "]").isEqualTo(otherLeft);
+        assertThat(homeLeft).isEqualTo("[" + favorite("check-ins", "STAFF") + "]");
+        assertThat(audits).isEqualTo(6);
+        assertThat(jdbc.queryForObject("SELECT after_data FROM audit_log WHERE entity_type = 'SharedFavorite' AND entity_id = 'boards'", String.class))
+                .contains(OTHER).contains("STAFF");
+    }
+
+    @Test
+    @DisplayName("간호사가 없는 진료과의 배정 대기는 권한 받은 원무에게 알리고 아무도 없으면 관리자 화면에 미처리로 남는다")
+    void waitingNoticeFallsBackToStaffManagerThenAdmin() throws Exception {
+        // given
+        jdbc.update("DELETE FROM notification");
+        jdbc.update("DELETE FROM unhandled_notification");
+        departmentOf(homeDoctor);
+        jdbc.update("INSERT INTO department (department_code, department_name) SELECT 'NONURSE', '간호사없는과' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM department WHERE department_code = 'NONURSE')");
+        Long department = jdbc.queryForObject("SELECT id FROM department WHERE department_code = 'NONURSE'", Long.class);
+        Long home = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME);
+        Long manager = user("repro-notice-manager", "STAFF", HOME);
+        Long suspended = user("repro-notice-suspended", "STAFF", HOME);
+        membership(manager, home);
+        membership(suspended, home);
+        jdbc.update("UPDATE `user` SET account_status = 'SUSPENDED' WHERE id = ?", suspended);
+        grantPermission(manager, HOME, "STAFF_MANAGE");
+        grantPermission(suspended, HOME, "STAFF_MANAGE");
+        grantPermission(otherStaff, OTHER, "STAFF_MANAGE");
+        String managerToken = token(manager, "STAFF", HOME);
+        String staff = token(homeStaff, "STAFF", HOME);
+        String body = "{\"patientNo\":%d,\"departmentId\":" + department + "}";
+        String unhandled = "/api/admin/unhandled-notifications";
+
+        // when
+        HttpResponse<String> first = post("/api/check-in/register", staff, body.formatted(homePatientA));
+        Long checkIn = json.readTree(first.body()).path("checkInId").asLong();
+        List<java.util.Map<String, Object>> notices = jdbc.queryForList("SELECT recipient_user_id, title, body, ref_type, ref_id FROM notification");
+        String request = "/api/check-in/" + checkIn + "/assignment-request";
+        int byOrdinaryStaff = post(request, staff, "").statusCode();
+        int byOtherInstitution = post(request, token(otherStaff, "STAFF", OTHER), "").statusCode();
+        int requested = post(request, managerToken, "").statusCode();
+        int again = post(request, managerToken, "").statusCode();
+        checkedIn(homeDoctor, HOME, java.time.LocalDateTime.now().minusHours(1));
+        int reassignByManager = post("/api/check-in/" + checkIn + "/reassign", managerToken, "{\"doctorId\":" + homeDoctor + "}").statusCode();
+        jdbc.update("DELETE FROM attendance");
+        jdbc.update("UPDATE finance_permission_grant SET active_marker = NULL WHERE user_id = ?", manager);
+        HttpResponse<String> second = post("/api/check-in/register", staff, body.formatted(homePatientB));
+        Long unattended = json.readTree(second.body()).path("checkInId").asLong();
+        int noticesAfterRevoke = jdbc.queryForObject("SELECT COUNT(*) FROM notification", Integer.class);
+        var everywhere = json.readTree(get(unhandled, token(admin, "ADMIN", null)).body());
+        var otherHospital = json.readTree(get(unhandled, adminOf(OTHER)).body());
+        int byStaff = get(unhandled, managerToken).statusCode();
+        jdbc.update("UPDATE `user` SET department_id = ? WHERE id = ?", department, homeDoctor);
+        checkedIn(homeDoctor, HOME, java.time.LocalDateTime.now().minusHours(1));
+        int assignedByAdmin = post("/api/check-in/" + checkIn + "/reassign", adminOf(HOME),
+                "{\"doctorId\":" + homeDoctor + ",\"reason\":\"간호사 없음\"}").statusCode();
+        var left = json.readTree(get(unhandled, adminOf(HOME)).body());
+        Long leftId = left.path(0).path("id").asLong();
+        int fromOtherHospital = post(unhandled + "/" + leftId + "/resolve", adminOf(OTHER), "").statusCode();
+        int resolved = post(unhandled + "/" + leftId + "/resolve", adminOf(HOME), "").statusCode();
+        int resolvedTwice = post(unhandled + "/" + leftId + "/resolve", adminOf(HOME), "").statusCode();
+
+        jdbc.update("UPDATE finance_permission_grant SET active_marker = 1 WHERE user_id = ?", manager);
+        String askAgain = "/api/check-in/" + unattended + "/assignment-request";
+        List<Integer> reopened = new ArrayList<>();
+        for (int round = 0; round < 2; round++) {
+            post(askAgain, managerToken, "");
+            var open = json.readTree(get(unhandled, adminOf(HOME)).body());
+            reopened.add(open.size());
+            post(unhandled + "/" + open.path(0).path("id").asLong() + "/resolve", adminOf(HOME), "");
+        }
+
+        // then
+        assertThat(reopened).containsExactly(1, 1);
+        assertThat(List.of(first.statusCode(), second.statusCode())).containsOnly(201);
+        assertThat(notices).hasSize(1);
+        assertThat(((Number) notices.get(0).get("recipient_user_id")).longValue()).isEqualTo(manager);
+        assertThat(notices.get(0)).containsEntry("ref_type", "CHECKIN").containsEntry("ref_id", String.valueOf(checkIn));
+        assertThat(notices.toString()).doesNotContain(HOME_NAME_A);
+        assertThat(List.of(byOrdinaryStaff, reassignByManager, byStaff)).containsOnly(403);
+        assertThat(List.of(byOtherInstitution, fromOtherHospital, resolvedTwice)).containsOnly(404);
+        assertThat(List.of(requested, again, resolved)).containsOnly(204);
+        assertThat(noticesAfterRevoke).isEqualTo(1);
+        assertThat(everywhere).hasSize(2);
+        assertThat(everywhere.toString()).contains("배정 요청", "담당의 대기", "받을 직원 없음").doesNotContain(HOME_NAME_A, HOME_NAME_B);
+        assertThat(otherHospital).isEmpty();
+        assertThat(assignedByAdmin).isBetween(200, 204);
+        assertThat(left).hasSize(1);
+        assertThat(left.path(0).path("refId").asText()).isEqualTo(String.valueOf(unattended));
+    }
+
+    @Test
+    @DisplayName("배정 요청을 동시에 보내도 한 건만 남고 간호사에게 전달되면 미처리에서 빠진다")
+    void concurrentAssignmentRequestsLeaveOneNotice() throws Exception {
+        // given
+        jdbc.update("DELETE FROM notification");
+        jdbc.update("DELETE FROM unhandled_notification");
+        departmentOf(homeDoctor);
+        jdbc.update("INSERT INTO department (department_code, department_name) VALUES ('REQNURSE', '요청확인과')");
+        Long department = jdbc.queryForObject("SELECT id FROM department WHERE department_code = 'REQNURSE'", Long.class);
+        Long home = jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME);
+        Long manager = user("repro-request-manager", "STAFF", HOME);
+        membership(manager, home);
+        grantPermission(manager, HOME, "STAFF_MANAGE");
+        String managerToken = token(manager, "STAFF", HOME);
+        HttpResponse<String> registered = post("/api/check-in/register", token(homeStaff, "STAFF", HOME),
+                "{\"patientNo\":" + homePatientA + ",\"departmentId\":" + department + "}");
+        Long checkIn = json.readTree(registered.body()).path("checkInId").asLong();
+        String request = "/api/check-in/" + checkIn + "/assignment-request";
+        String open = "SELECT COUNT(*) FROM unhandled_notification WHERE title = '배정 요청' AND resolved_at IS NULL";
+
+        // when
+        List<Integer> withoutNurse = postTogether(request, managerToken);
+        int openWithoutNurse = jdbc.queryForObject(open, Integer.class);
+        Long nurse = user("repro-request-nurse", "NURSE", HOME);
+        membership(nurse, home);
+        jdbc.update("UPDATE `user` SET department_id = ? WHERE id = ?", department, nurse);
+        List<Integer> withNurse = postTogether(request, managerToken);
+        int openWithNurse = jdbc.queryForObject(open, Integer.class);
+        jdbc.update("UPDATE check_in SET department_id = NULL WHERE check_in_id = ?", checkIn);
+        int withoutDepartment = post(request, managerToken, "").statusCode();
+
+        // then
+        assertThat(registered.statusCode()).isEqualTo(201);
+        assertThat(withoutNurse).containsOnly(204);
+        assertThat(openWithoutNurse).isEqualTo(1);
+        assertThat(withNurse).containsOnly(204);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE title = '배정 요청' AND recipient_user_id = ?",
+                Integer.class, nurse)).isEqualTo(1);
+        assertThat(openWithNurse).isZero();
+        assertThat(withoutDepartment).isEqualTo(400);
+    }
+
+    private List<Integer> postTogether(String path, String token) throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        var together = new java.util.concurrent.CyclicBarrier(4);
+        try {
+            List<java.util.concurrent.Future<Integer>> requests = new ArrayList<>();
+            for (int index = 0; index < 4; index++) {
+                requests.add(pool.submit(() -> {
+                    together.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                    return post(path, token, "").statusCode();
+                }));
+            }
+            List<Integer> statuses = new ArrayList<>();
+            for (var request : requests) {
+                statuses.add(request.get(60, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return statuses;
+        } finally {
+            pool.shutdown();
+        }
+    }
+
+    @Test
+    @DisplayName("즐겨찾기를 동시에 등록해도 권한마다 10개를 넘지 않는다")
+    void sharedFavoriteLimitHoldsUnderConcurrency() throws Exception {
+        // given
+        jdbc.update("DELETE FROM shared_favorite");
+        for (int index = 0; index < 9; index++) {
+            jdbc.update("INSERT INTO shared_favorite (intt_cd, role_type, menu_key) VALUES (?, 'STAFF', ?)", HOME, "menu-" + index);
+        }
+        String token = adminOf(HOME);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        var together = new java.util.concurrent.CyclicBarrier(4);
+
+        // when
+        List<java.util.concurrent.Future<Integer>> requests = new ArrayList<>();
+        for (int index = 0; index < 4; index++) {
+            String path = "/api/shared-favorites/extra-" + index;
+            requests.add(pool.submit(() -> {
+                together.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                return put(path, token, "{\"roles\":[\"STAFF\"]}").statusCode();
+            }));
+        }
+        List<Integer> statuses = new ArrayList<>();
+        for (var request : requests) {
+            statuses.add(request.get(60, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        pool.shutdown();
+
+        // then
+        assertThat(statuses).containsExactlyInAnyOrder(200, 400, 400, 400);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shared_favorite WHERE intt_cd = ?", Integer.class, HOME)).isEqualTo(10);
+    }
+
+    private static String favorite(String menuKey, String role) {
+        return "{\"menuKey\":\"" + menuKey + "\",\"roles\":[\"" + role + "\"]}";
+    }
+
+    private void checkedIn(Long userId, String institution, java.time.LocalDateTime time) {
+        jdbc.update("INSERT INTO attendance (user_id, intt_cd, attendance_type, attendance_time, end_time) VALUES (?, ?, 'CHECK_IN', ?, ?)",
+                userId, institution, time, time.plusHours(9));
+    }
+
+    private static java.time.LocalDateTime dayAt(int day, int hour) {
+        return java.time.LocalDate.now().minusDays(30).plusDays(day).atTime(hour, 0);
+    }
+
+    @Autowired
+    private com.sleekydz86.emrclinical.checkin.service.AvailableDoctorSource doctors;
+
+    private Long departmentOf(Long doctor) {
+        jdbc.update("DELETE FROM attendance");
+        jdbc.update("DELETE FROM recess");
+        jdbc.update("UPDATE treatments SET treatment_status = 'COMPLETED' WHERE treatment_doc = ? AND treatment_status = 'IN_PROGRESS'", doctor);
+        jdbc.update("INSERT INTO department (department_code, department_name) SELECT 'NIGHT', '야간진료과' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM department WHERE department_code = 'NIGHT')");
+        Long department = jdbc.queryForObject("SELECT MAX(id) FROM department", Long.class);
+        jdbc.update("UPDATE `user` SET department_id = ? WHERE id = ?", department, doctor);
+        return department;
+    }
+
+    private static String minute(java.time.LocalDateTime time) {
+        return time.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+    }
+
+    private static String checkIn(java.time.LocalDateTime time, java.time.LocalDateTime end) {
+        return "{\"attendanceType\":\"CHECK_IN\",\"attendanceTime\":\"" + minute(time) + "\""
+                + (end == null ? "" : ",\"endTime\":\"" + minute(end) + "\"") + "}";
+    }
+
+    private String attendance(String type, int day, int hour) {
+        String time = dayAt(day, hour)
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+        return "{\"attendanceType\":\"" + type + "\",\"attendanceTime\":\"" + time + "\",\"location\":\"보건소\""
+                + ("CHECK_OUT".equals(type) ? ",\"endTime\":\"" + time + "\"" : "") + "}";
+    }
+
+    @Test
+    @DisplayName("검사 결과 삭제는 사유를 받아 취소로 남기고 기록이 있는 검사와 다른 병원 기록은 지울 수 없다")
+    void examinationRecordIsCancelledNotDeleted() throws Exception {
+        // given
+        seedWork();
+        Long treatment = jdbc.queryForObject("SELECT MAX(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, HOME);
+        jdbc.update("INSERT INTO examination (examination_name, examination_type, examination_location, examination_price, intt_cd, "
+                + "created_date, last_modified_date) VALUES ('혈액', '검체', '2층', 5000, ?, NOW(6), NOW(6))", HOME);
+        Long examination = jdbc.queryForObject("SELECT MAX(examination_id) FROM examination", Long.class);
+        jdbc.update("INSERT INTO examination_result (examination_id, patient_no, treatment_id, examination_result, intt_cd, "
+                + "created_date, last_modified_date) VALUES (?, ?, ?, '정상', ?, NOW(6), NOW(6))", examination, homePatientA, treatment, HOME);
+        Long result = jdbc.queryForObject("SELECT MAX(examination_result_id) FROM examination_result", Long.class);
+        String path = "/api/examination/result/" + result;
+        String reason = "?reason=" + encode("중복 입력");
+
+        // when
+        int noReason = delete(path, adminOf(HOME)).statusCode();
+        int foreign = delete(path + reason, adminOf(OTHER)).statusCode();
+        int cancelled = delete(path + reason, adminOf(HOME)).statusCode();
+        int repeated = delete(path + reason, adminOf(HOME)).statusCode();
+        int hidden = get(path, token(homeDoctor, "DOCTOR", HOME)).statusCode();
+        int examinationDelete = post("/api/examination/delete/" + examination + reason, adminOf(HOME), "").statusCode();
+
+        // then
+        assertThat(noReason).isEqualTo(400);
+        assertThat(foreign).isEqualTo(404);
+        assertThat(cancelled).isEqualTo(200);
+        assertThat(List.of(repeated, hidden)).containsOnly(404);
+        assertThat(examinationDelete).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM examination_result WHERE examination_result_id = ? AND cancelled_by = ? "
+                + "AND cancel_reason = '중복 입력' AND cancelled_at IS NOT NULL AND examination_result = '정상'", Integer.class, result, admin)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity_type = 'ExaminationResult' AND action_type = 'DELETE'",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("관리자의 진료 취소는 사유가 필요하고 완료된 진료는 취소할 수 없으며 감사 기록이 남는다")
+    void treatmentCancelNeedsReason() throws Exception {
+        // given
+        seedWork();
+        List<Long> treatments = jdbc.queryForList("SELECT treatment_id FROM treatments WHERE intt_cd = ? ORDER BY treatment_id", Long.class, HOME);
+        Long pending = treatments.get(0);
+        jdbc.update("UPDATE treatments SET treatment_status = 'PENDING', treatment_end_time = NULL WHERE treatment_id = ?", pending);
+        String reason = "?cancelReason=" + encode("환자 요청");
+
+        // when
+        int noReason = post("/api/treatment/" + pending + "/cancel", adminOf(HOME), "").statusCode();
+        int completed = post("/api/treatment/" + treatments.get(1) + "/cancel" + reason, adminOf(HOME), "").statusCode();
+        int foreign = post("/api/treatment/" + pending + "/cancel" + reason, adminOf(OTHER), "").statusCode();
+        int cancelled = post("/api/treatment/" + pending + "/cancel" + reason, adminOf(HOME), "").statusCode();
+
+        // then
+        assertThat(List.of(noReason, completed)).containsOnly(400);
+        assertThat(foreign).isEqualTo(404);
+        assertThat(cancelled).isLessThan(300);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity_type = 'Treatment' AND after_data LIKE '%환자 요청%'",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("검사 기록 취소가 먼저 끝나면 기다리던 수정은 거절되고 취소 이력이 지워지지 않는다")
+    void waitingUpdateNeverRevivesCancelledRecord() throws Exception {
+        // given
+        seedWork();
+        Long treatment = jdbc.queryForObject("SELECT MAX(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, HOME);
+        jdbc.update("INSERT INTO examination (examination_name, examination_type, examination_location, examination_price, intt_cd, "
+                + "created_date, last_modified_date) VALUES ('혈액', '검체', '2층', 5000, ?, NOW(6), NOW(6))", HOME);
+        Long examination = jdbc.queryForObject("SELECT MAX(examination_id) FROM examination", Long.class);
+        jdbc.update("INSERT INTO equipment (equipment_name, equipment_product_number, equipment_manufacturer, equipment_location, "
+                + "equipment_state, intt_cd, created_date, last_modified_date) VALUES ('분석기', 'P-1', '가온', '2층', '정상', ?, NOW(6), NOW(6))", HOME);
+        Long equipment = jdbc.queryForObject("SELECT MAX(equipment_id) FROM equipment", Long.class);
+        String common = "(examination_id, patient_no, treatment_id, intt_cd, created_date, last_modified_date";
+        String values = " VALUES (" + examination + ", " + homePatientA + ", " + treatment + ", 'T001', NOW(6), NOW(6)";
+        jdbc.update("INSERT INTO examination_result " + common + ", examination_result)" + values + ", '정상')");
+        jdbc.update("INSERT INTO examination_journal " + common + ", user_id, equipment_id)" + values + ", " + homeDoctor + ", " + equipment + ")");
+        jdbc.update("INSERT INTO blood_bank " + common + ", user_id, blood_type)" + values + ", " + homeDoctor + ", 'A')");
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+        List<String[]> kinds = List.of(new String[]{"result", "examination_result", "examination_result_id"},
+                new String[]{"journal", "examination_journal", "examination_journal_id"},
+                new String[]{"blood-bank", "blood_bank", "blood_bank_id"});
+
+        // when
+        Map<String, Integer> statuses = new ConcurrentHashMap<>();
+        Map<String, Integer> kept = new ConcurrentHashMap<>();
+        for (String[] kind : kinds) {
+            Long id = jdbc.queryForObject("SELECT MAX(" + kind[2] + ") FROM " + kind[1], Long.class);
+            try (java.sql.Connection holder = dataSource.getConnection(); Statement work = holder.createStatement()) {
+                holder.setAutoCommit(false);
+                work.execute("SELECT 1 FROM " + kind[1] + " WHERE " + kind[2] + " = " + id + " FOR UPDATE");
+                var update = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return put("/api/examination/" + kind[0] + "/" + id, doctor, "{}").statusCode();
+                    } catch (Exception error) {
+                        throw new IllegalStateException(error);
+                    }
+                });
+                Thread.sleep(1500);
+                assertThat(update.isDone()).as("수정이 기다림 " + kind[0]).isFalse();
+                work.execute("UPDATE " + kind[1] + " SET cancelled_at = NOW(6), cancelled_by = " + admin
+                        + ", cancel_reason = '중복 입력' WHERE " + kind[2] + " = " + id);
+                holder.commit();
+                holder.setAutoCommit(true);
+                statuses.put(kind[0], update.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            kept.put(kind[0], jdbc.queryForObject("SELECT COUNT(*) FROM " + kind[1] + " WHERE " + kind[2] + " = ? "
+                    + "AND cancelled_at IS NOT NULL AND cancel_reason = '중복 입력'", Integer.class, id));
+        }
+
+        // then
+        assertThat(kept.values()).hasSize(3).containsOnly(1);
+        assertThat(statuses.values()).hasSize(3).containsOnly(404);
+    }
+
+    @Test
+    @DisplayName("소속이 없는 옛 계약처의 해제된 환자 연결은 다시 켤 수 없고 자기 병원 계약처 연결은 켤 수 있다")
+    void unassignedContractRelayCannotBeReactivated() throws Exception {
+        // given
+        seedWork();
+        jdbc.update("INSERT INTO contract_relay (patient_no, contract_code, is_active, created_date, last_modified_date) "
+                + "VALUES (?, 7003, false, NOW(6), NOW(6))", homePatientA);
+        Long unassigned = jdbc.queryForObject("SELECT MAX(contract_relay_id) FROM contract_relay", Long.class);
+        Long own = jdbc.queryForObject("SELECT MIN(contract_relay_id) FROM contract_relay WHERE contract_code = 7001", Long.class);
+        jdbc.update("UPDATE contract_relay SET is_active = false WHERE contract_relay_id = ?", own);
+
+        // when
+        int activated = post("/api/contract/relay/" + unassigned + "/activate", adminOf(HOME), "").statusCode();
+        int updated = put("/api/contract/relay/" + unassigned, adminOf(HOME), "{\"isActive\":true}").statusCode();
+        int ownActivated = post("/api/contract/relay/" + own + "/activate", adminOf(HOME), "").statusCode();
+
+        // then
+        assertThat(List.of(activated, updated)).containsOnly(404);
+        assertThat(ownActivated).isLessThan(300);
+        assertThat(jdbc.queryForObject("SELECT is_active FROM contract_relay WHERE contract_relay_id = ?", Boolean.class, unassigned)).isFalse();
+    }
+
     private void membership(Long userId, Long institutionId) {
         jdbc.update("INSERT INTO user_institution (user_id, institution_id, is_primary, created_date, last_modified_date) "
                 + "VALUES (?, ?, true, NOW(6), NOW(6))", userId, institutionId);
@@ -579,6 +2272,11 @@ class CrossInstitutionAccessMySqlTest {
         return "{\"patientName\":\"" + name + "\",\"patientRrn\":\"" + rrn + "\",\"patientGender\":\"F\","
                 + "\"patientBirth\":\"1988-02-02\",\"patientEmail\":\"synthetic-repro-" + index + "@example.com\","
                 + "\"patientTel\":\"010-0000-000" + index + "\",\"patientForeign\":\"N\"}";
+    }
+
+    private String nextClient() {
+        int number = clients.incrementAndGet();
+        return "10.0." + number / 250 + "." + (number % 250 + 1);
     }
 
     private int patientCount(String inttCd) {
@@ -623,19 +2321,19 @@ class CrossInstitutionAccessMySqlTest {
 
     private HttpResponse<String> get(String path, String token) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path))
-                .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofString());
+                .header("Authorization", "Bearer " + token).header("X-Forwarded-For", nextClient()).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> put(String path, String token, String body) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path))
-                .header("Authorization", "Bearer " + token)
+                .header("Authorization", "Bearer " + token).header("X-Forwarded-For", nextClient())
                 .header("Content-Type", "application/json")
                 .PUT(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpResponse<String> post(String path, String token, String body) throws Exception {
         return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path))
-                .header("Authorization", "Bearer " + token)
+                .header("Authorization", "Bearer " + token).header("X-Forwarded-For", nextClient())
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }

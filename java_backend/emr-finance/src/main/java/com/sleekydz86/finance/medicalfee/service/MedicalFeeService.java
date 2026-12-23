@@ -6,6 +6,7 @@ import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.finance.common.valueobject.Money;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
@@ -110,8 +111,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     }
 
     public MedicalFeeResponse getMedicalFeeById(Long medicalFeeId) {
-        MedicalFeeEntity medicalFee = validateExists(medicalFeeRepository, medicalFeeId,
-                "진료비를 찾을 수 없습니다. ID: " + medicalFeeId);
+        MedicalFeeEntity medicalFee = getFeeInInstitution(medicalFeeId);
         return MedicalFeeResponse.from(medicalFee);
     }
 
@@ -146,12 +146,13 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     @Transactional
     public List<MedicalFeeEntity> readMedicalFeesForExport(Long userId, java.time.LocalDate startDate,
                                                            java.time.LocalDate endDate, Long medicalTypeId, String reason) {
+        String institution = TenantContext.requireTenantId();
         List<MedicalFeeEntity> medicalFees;
         String target;
         if (startDate != null && endDate != null) {
             java.time.LocalDateTime start = startDate.atStartOfDay();
             java.time.LocalDateTime end = endDate.atTime(java.time.LocalTime.MAX);
-            medicalFees = medicalFeeRepository.findAll().stream()
+            medicalFees = medicalFeeRepository.findByTreatmentEntity_InttCd(institution).stream()
                     .filter(mf -> mf.getCreatedDate() != null &&
                             mf.getCreatedDate().isAfter(start) &&
                             mf.getCreatedDate().isBefore(end))
@@ -164,10 +165,11 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
             }
             target = "export:date-range:" + startDate + "~" + endDate + (medicalTypeId != null ? ":type:" + medicalTypeId : "");
         } else if (medicalTypeId != null) {
-            medicalFees = medicalFeeRepository.findByMedicalTypeEntity_MedicalTypeId(medicalTypeId);
+            medicalFees = medicalFeeRepository.findByMedicalTypeEntity_MedicalTypeIdAndTreatmentEntity_InttCd(
+                    medicalTypeId, institution);
             target = "export:type:" + medicalTypeId;
         } else {
-            medicalFees = medicalFeeRepository.findAll();
+            medicalFees = medicalFeeRepository.findByTreatmentEntity_InttCd(institution);
             target = "export:all";
         }
         auditService.logRead(userId, "MedicalFee", target, reason);
@@ -175,12 +177,12 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     }
 
     public MedicalFeeDetailResponse getMedicalFeeDetailById(Long medicalFeeId) {
-        MedicalFeeEntity medicalFee = validateExists(medicalFeeRepository, medicalFeeId,
-                "진료비를 찾을 수 없습니다. ID: " + medicalFeeId);
+        MedicalFeeEntity medicalFee = getFeeInInstitution(medicalFeeId);
         return MedicalFeeDetailResponse.from(medicalFee);
     }
 
     public List<MedicalFeeResponse> getMedicalFeesByTreatmentId(Long treatmentId) {
+        treatmentService.getTreatmentById(treatmentId);
         String cacheKey = CACHE_PREFIX_MEDICAL_FEE_TREATMENT + treatmentId;
 
         @SuppressWarnings("unchecked")
@@ -190,7 +192,6 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
             return cached;
         }
 
-        treatmentService.getTreatmentById(treatmentId);
         List<MedicalFeeEntity> medicalFees = medicalFeeRepository.findByTreatmentEntity_TreatmentId(treatmentId);
         List<MedicalFeeResponse> response = medicalFees.stream().map(MedicalFeeResponse::from)
                 .collect(Collectors.toList());
@@ -204,7 +205,8 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     public Page<MedicalFeeResponse> getMedicalFeesByMedicalTypeId(Long medicalTypeId, Pageable pageable) {
         medicalTypeRepository.findById(medicalTypeId)
                 .orElseThrow(() -> new NotFoundException("진료 유형을 찾을 수 없습니다. ID: " + medicalTypeId));
-        Page<MedicalFeeEntity> medicalFees = medicalFeeRepository.findByMedicalTypeEntity_MedicalTypeId(medicalTypeId)
+        Page<MedicalFeeEntity> medicalFees = medicalFeeRepository
+                .findByMedicalTypeEntity_MedicalTypeIdAndTreatmentEntity_InttCd(medicalTypeId, TenantContext.requireTenantId())
                 .stream()
                 .collect(Collectors.collectingAndThen(Collectors.toList(),
                         list -> new org.springframework.data.domain.PageImpl<>(list, pageable, list.size())));
@@ -220,8 +222,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     @Transactional
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public MedicalFeeResponse updateMedicalFee(Long medicalFeeId, MedicalFeeUpdateRequest request) {
-        MedicalFeeEntity medicalFee = validateExists(medicalFeeRepository, medicalFeeId,
-                "진료비를 찾을 수 없습니다. ID: " + medicalFeeId);
+        MedicalFeeEntity medicalFee = getFeeInInstitution(medicalFeeId);
 
         if (request.getMedicalTypeId() != null) {
             MedicalTypeEntity medicalType = medicalTypeRepository.findById(request.getMedicalTypeId())
@@ -265,8 +266,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     @Transactional
     @AuditLog(action = AuditLog.ActionType.DELETE)
     public void deleteMedicalFee(Long medicalFeeId) {
-        MedicalFeeEntity medicalFee = validateExists(medicalFeeRepository, medicalFeeId,
-                "진료비를 찾을 수 없습니다. ID: " + medicalFeeId);
+        MedicalFeeEntity medicalFee = getFeeInInstitution(medicalFeeId);
 
         medicalFeeRepository.delete(medicalFee);
 
@@ -278,8 +278,14 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     }
 
     public Page<MedicalFeeResponse> getAllMedicalFees(Pageable pageable) {
-        Page<MedicalFeeEntity> medicalFees = medicalFeeRepository.findAll(pageable);
+        Page<MedicalFeeEntity> medicalFees = medicalFeeRepository.findByTreatmentEntity_InttCd(
+                TenantContext.requireTenantId(), pageable);
         return medicalFees.map(MedicalFeeResponse::from);
+    }
+
+    private MedicalFeeEntity getFeeInInstitution(Long medicalFeeId) {
+        return medicalFeeRepository.findByMedicalFeeIdAndTreatmentEntity_InttCd(medicalFeeId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("진료비를 찾을 수 없습니다. ID: " + medicalFeeId));
     }
 
     private void invalidateMedicalFeeCache(MedicalFeeEntity medicalFee) {

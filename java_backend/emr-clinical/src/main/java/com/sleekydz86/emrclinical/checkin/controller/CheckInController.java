@@ -8,6 +8,7 @@ import com.sleekydz86.emrclinical.checkin.dto.CheckInResponse;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
 import com.sleekydz86.emrclinical.checkin.service.CheckInService;
 import com.sleekydz86.emrclinical.checkin.service.DoctorAssigner;
+import com.sleekydz86.emrclinical.checkin.service.AssignmentRequestService;
 import com.sleekydz86.emrclinical.checkin.service.AssignmentService;
 import com.sleekydz86.emrclinical.checkin.service.VisitSummaryService;
 import com.sleekydz86.emrclinical.checkin.dto.VisitSummaryResponse;
@@ -36,6 +37,7 @@ public class CheckInController {
     private final CheckInService checkInService;
     private final DoctorAssigner doctorAssigner;
     private final AssignmentService assignmentService;
+    private final AssignmentRequestService assignmentRequestService;
     private final VisitSummaryService visitSummaryService;
 
     @PostMapping("/register")
@@ -44,7 +46,7 @@ public class CheckInController {
     public ResponseEntity<CheckInResponse> registerCheckIn(
             @Valid @RequestBody CheckInCreateRequest request,
             @AuthUser Long userId) {
-        Long resolvedUserId = doctorAssigner.resolve(request.getUserId(), request.getDepartmentId(), userId);
+        Long resolvedUserId = doctorAssigner.resolve(request.getUserId(), request.getDepartmentId());
         CheckInEntity checkIn = checkInService.createCheckIn(
                 request.getPatientNo(), resolvedUserId, request.getDepartmentId());
         return ResponseEntity.status(HttpStatus.CREATED).body(CheckInResponse.from(checkIn));
@@ -60,6 +62,13 @@ public class CheckInController {
     @AuthRole({ "DOCTOR" })
     public ResponseEntity<Void> rejectAssignment(@AuthUser Long userId, @PathVariable Long checkInId) {
         assignmentService.reject(userId, checkInId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{checkInId}/assignment-request")
+    @AuthRole({ "STAFF" })
+    public ResponseEntity<Void> requestAssignment(@AuthUser Long userId, @PathVariable Long checkInId) {
+        assignmentRequestService.request(userId, checkInId);
         return ResponseEntity.noContent().build();
     }
 

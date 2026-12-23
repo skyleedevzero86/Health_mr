@@ -9,13 +9,13 @@ import java.util.List;
 @Repository
 public interface EquipmentJournalRepository extends BaseRepository<EquipmentJournalEntity, Long> {
 
-    List<EquipmentJournalEntity> findByEquipmentEntity_EquipmentId(Long equipmentId);
+    List<EquipmentJournalEntity> findByEquipmentEntity_EquipmentIdAndInttCd(Long equipmentId, String inttCd);
 
-    List<EquipmentJournalEntity> findByUserEntity_Id(Long userId);
+    List<EquipmentJournalEntity> findByUserEntity_IdAndInttCd(Long userId, String inttCd);
 
-    List<EquipmentJournalEntity> findByEquipmentInspectionDate(LocalDate inspectionDate);
+    List<EquipmentJournalEntity> findByEquipmentInspectionDateAndInttCd(LocalDate inspectionDate, String inttCd);
 
-    List<EquipmentJournalEntity> findByEquipmentEntity_EquipmentIdAndEquipmentInspectionDateBetween(
-            Long equipmentId, LocalDate start, LocalDate end);
+    List<EquipmentJournalEntity> findByEquipmentEntity_EquipmentIdAndEquipmentInspectionDateBetweenAndInttCd(
+            Long equipmentId, LocalDate start, LocalDate end, String inttCd);
 }
 

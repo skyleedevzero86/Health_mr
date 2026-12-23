@@ -1,5 +1,7 @@
 package com.sleekydz86.core.ai.ops;
 
+import com.sleekydz86.core.operation.ExternalServiceStatusReader;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.ai.AiGateway;
 import com.sleekydz86.core.ai.AiPromptMasker;
 import com.sleekydz86.core.ai.AiProvider;
@@ -19,7 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-public class AiOpsAdminService {
+public class AiOpsAdminService implements ExternalServiceStatusReader {
 
     private final AiGateway gateway;
     private final JdbcAiControlGate controlGate;
@@ -80,7 +82,7 @@ public class AiOpsAdminService {
     }
 
     public List<Map<String, Object>> reviewItems(String status, int limit) {
-        return reviewItemService.list(status, limit);
+        return reviewItemService.list(TenantContext.requireTenantId(), status, limit);
     }
 
     public Map<String, Object> updateControl(Long userId, AiControlUpdateRequest request, String ipAddress,
@@ -102,8 +104,9 @@ public class AiOpsAdminService {
 
     public Map<String, Object> decideReviewItem(Long userId, long itemId, AiReviewDecisionRequest request,
             String ipAddress, String userAgent) {
+        String institution = TenantContext.requireTenantId();
         return transactionTemplate.execute(status -> {
-            Map<String, Object> before = reviewItemService.find(itemId);
+            Map<String, Object> before = reviewItemService.find(institution, itemId);
             if (before == null) {
                 throw new NotFoundException("점검 결과를 찾을 수 없습니다");
             }
@@ -116,7 +119,7 @@ public class AiOpsAdminService {
             if (!decided) {
                 throw new DuplicateException("이미 판단한 점검 결과입니다");
             }
-            Map<String, Object> after = reviewItemService.find(itemId);
+            Map<String, Object> after = reviewItemService.find(institution, itemId);
             auditService.logAuditRequired(userId, request.approve() ? "AI_REVIEW_APPROVE" : "AI_REVIEW_REJECT",
                     "AI_REVIEW_ITEM", Long.toString(itemId), before, after, ipAddress, userAgent);
             return after;
@@ -143,5 +146,19 @@ public class AiOpsAdminService {
             }
         }
         return false;
+    }
+
+    @Override
+    public Map<String, String> circuitStates() {
+        Map<String, String> states = new LinkedHashMap<>();
+        for (AiProvider provider : AiProvider.values()) {
+            states.put(provider.name(), gateway.circuitState(provider).name());
+        }
+        return states;
+    }
+
+    @Override
+    public Map<String, Long> reviewCounts(String institution) {
+        return reviewItemService.countByStatus(institution);
     }
 }

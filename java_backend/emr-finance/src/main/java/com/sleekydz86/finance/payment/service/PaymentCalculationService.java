@@ -16,7 +16,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
-import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -117,13 +116,20 @@ public class PaymentCalculationService {
         List<ContractRelayEntity> activeContracts = contractRelayRepository
                 .findActiveContractRelaysByPatientNo(patientNo);
 
-        if (activeContracts.isEmpty()) {
+        ContractEntity contract = activeContracts.stream()
+                .filter(PaymentCalculationService::belongsToPatientInstitution)
+                .map(ContractRelayEntity::getContractEntity)
+                .findFirst()
+                .orElse(null);
+        if (contract == null) {
             return 0L;
         }
-
-        ContractEntity contract = activeContracts.get(0).getContractEntity();
         Long discountRate = contract.getContractDiscount();
         return discountRate != null ? discountRate : 0L;
     }
-}
 
+    private static boolean belongsToPatientInstitution(ContractRelayEntity relay) {
+        String contractInstitution = relay.getContractEntity().getInttCd();
+        return contractInstitution == null || contractInstitution.equals(relay.getPatientEntity().getInttCd());
+    }
+}

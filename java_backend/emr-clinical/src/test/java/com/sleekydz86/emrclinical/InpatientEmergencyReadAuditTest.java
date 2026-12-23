@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical;
 
+import org.junit.jupiter.api.AfterEach;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.emrclinical.treatment.emergency.EmergencyTreatmentController;
 import com.sleekydz86.emrclinical.treatment.emergency.EmergencyTreatmentEntity;
@@ -37,15 +39,21 @@ class InpatientEmergencyReadAuditTest {
         auditService = mock(AuditService.class);
         inRepository = mock(InTreatmentRepository.class);
         emergencyRepository = mock(EmergencyTreatmentRepository.class);
+        TenantContext.setTenantId("T001");
         inController = new InTreatmentController(inRepository, auditService);
         emergencyController = new EmergencyTreatmentController(emergencyRepository, auditService);
+    }
+
+    @AfterEach
+    void clearTenant() {
+        TenantContext.clear();
     }
 
     @Test
     @DisplayName("입원 진료를 진료 번호로 읽으면 기록이 한 줄 남는다")
     void inpatientDetailWritesOneRecord() {
         // given
-        when(inRepository.findByTreatmentId_TreatmentId(5L)).thenReturn(mock(InTreatmentEntity.class));
+        when(inRepository.findByTreatmentId_TreatmentIdAndInttCd(5L, "T001")).thenReturn(mock(InTreatmentEntity.class));
 
         // when
         ResponseEntity<InTreatmentEntity> response = inController.getInTreatmentByTreatmentId(9L, 5L, "회진");
@@ -59,7 +67,7 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("없는 입원 진료는 404이고 기록이 남지 않는다")
     void inpatientMissingWritesNoRecord() {
         // given
-        when(inRepository.findByTreatmentId_TreatmentId(7L)).thenReturn(null);
+        when(inRepository.findByTreatmentId_TreatmentIdAndInttCd(7L, "T001")).thenReturn(null);
 
         // when
         ResponseEntity<InTreatmentEntity> response = inController.getInTreatmentByTreatmentId(9L, 7L, null);
@@ -73,7 +81,7 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("접수별 입원 진료를 읽으면 접수 기준으로 기록이 남는다")
     void inpatientByCheckInWritesOneRecord() {
         // given
-        when(inRepository.findByCheckInEntity_CheckInId(3L)).thenReturn(List.of(mock(InTreatmentEntity.class)));
+        when(inRepository.findByCheckInEntity_CheckInIdAndInttCd(3L, "T001")).thenReturn(List.of(mock(InTreatmentEntity.class)));
 
         // when
         inController.getInTreatmentsByCheckInId(9L, 3L, null);
@@ -86,7 +94,7 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("기록을 못 남기면 입원 진료를 돌려주지 않는다")
     void inpatientAuditFailureBlocksRead() {
         // given
-        when(inRepository.findByTreatmentId_TreatmentId(5L)).thenReturn(mock(InTreatmentEntity.class));
+        when(inRepository.findByTreatmentId_TreatmentIdAndInttCd(5L, "T001")).thenReturn(mock(InTreatmentEntity.class));
         doThrow(new IllegalStateException("audit store down")).when(auditService).logRead(any(), any(), any(), any());
 
         // when
@@ -100,7 +108,7 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("응급 진료를 진료 번호로 읽으면 기록이 한 줄 남는다")
     void emergencyDetailWritesOneRecord() {
         // given
-        when(emergencyRepository.findByTreatmentId_TreatmentId(5L)).thenReturn(mock(EmergencyTreatmentEntity.class));
+        when(emergencyRepository.findByTreatmentId_TreatmentIdAndInttCd(5L, "T001")).thenReturn(mock(EmergencyTreatmentEntity.class));
 
         // when
         ResponseEntity<EmergencyTreatmentEntity> response = emergencyController.getEmergencyTreatmentByTreatmentId(9L, 5L, null);
@@ -114,7 +122,7 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("없는 응급 진료는 404이고 기록이 남지 않는다")
     void emergencyMissingWritesNoRecord() {
         // given
-        when(emergencyRepository.findByTreatmentId_TreatmentId(7L)).thenReturn(null);
+        when(emergencyRepository.findByTreatmentId_TreatmentIdAndInttCd(7L, "T001")).thenReturn(null);
 
         // when
         ResponseEntity<EmergencyTreatmentEntity> response = emergencyController.getEmergencyTreatmentByTreatmentId(9L, 7L, null);
@@ -128,7 +136,7 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("접수별 응급 진료를 읽으면 접수 기준으로 기록이 남는다")
     void emergencyByCheckInWritesOneRecord() {
         // given
-        when(emergencyRepository.findByCheckInEntity_CheckInId(3L)).thenReturn(List.of(mock(EmergencyTreatmentEntity.class)));
+        when(emergencyRepository.findByCheckInEntity_CheckInIdAndInttCd(3L, "T001")).thenReturn(List.of(mock(EmergencyTreatmentEntity.class)));
 
         // when
         emergencyController.getEmergencyTreatmentsByCheckInId(9L, 3L, null);

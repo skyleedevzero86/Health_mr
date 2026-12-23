@@ -1,5 +1,6 @@
 package com.sleekydz86.fhir.hl7v2;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -25,6 +26,7 @@ public class Hl7v2InboundService {
     private final TransactionTemplate transactionTemplate;
 
     public String receive(Long userId, String raw) {
+        String institution = TenantContext.requireTenantId();
         LocalDateTime now = LocalDateTime.now();
         Hl7v2AdtData data;
         try {
@@ -47,7 +49,7 @@ public class Hl7v2InboundService {
             transactionTemplate.executeWithoutResult(status -> {
                 repository.saveAndFlush(record);
                 auditService.logAuditRequired(userId, "HL7_RECEIVE", AUDIT_ENTITY, data.controlId(), null,
-                        "type=ADT^" + data.eventType() + " sha256=" + hash, null, null);
+                        "type=ADT^" + data.eventType() + " institution=" + institution + " sha256=" + hash, null, null);
             });
             return ack;
         } catch (DataIntegrityViolationException duplicate) {

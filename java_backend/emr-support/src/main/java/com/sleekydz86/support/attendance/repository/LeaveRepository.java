@@ -1,5 +1,7 @@
 package com.sleekydz86.support.attendance.repository;
 
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import com.sleekydz86.domain.common.repository.BaseRepository;
 import com.sleekydz86.support.attendance.entity.LeaveEntity;
 import com.sleekydz86.support.attendance.type.LeaveType;
@@ -13,6 +15,9 @@ public interface LeaveRepository extends BaseRepository<LeaveEntity, Long> {
 
     Optional<LeaveEntity> findByLeaveId(Long leaveId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<LeaveEntity> findWithLockByLeaveId(Long leaveId);
+
     List<LeaveEntity> findByUserEntity_Id(Long userId);
 
     List<LeaveEntity> findByUserEntity_IdAndStartDateBetween(
@@ -21,4 +26,8 @@ public interface LeaveRepository extends BaseRepository<LeaveEntity, Long> {
     List<LeaveEntity> findByLeaveType(LeaveType leaveType);
 
     List<LeaveEntity> findByStatus(String status);
+
+    List<LeaveEntity> findByInttCd(String inttCd);
+
+    List<LeaveEntity> findByInttCdAndStartDateBetween(String inttCd, LocalDate start, LocalDate end);
 }

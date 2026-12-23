@@ -6,7 +6,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -49,10 +48,10 @@ class Hl7v2ControllerHttpTest {
         };
         mockMvc = MockMvcBuilders.standaloneSetup(new Hl7v2Controller(mockService, mock(Hl7v2InboundService.class)))
                 .setCustomArgumentResolvers(authUser)
-                .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment())).build();
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
         realMvc = MockMvcBuilders.standaloneSetup(new Hl7v2Controller(service, mock(Hl7v2InboundService.class)))
                 .setCustomArgumentResolvers(authUser)
-                .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment())).build();
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
     @Test

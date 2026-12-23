@@ -10,6 +10,11 @@ import java.util.List;
 @Repository
 public interface RecessRepository extends BaseRepository<RecessEntity, Long> {
 
-    List<RecessEntity> findByUserEntity_Role(RoleType roleType);
+    @org.springframework.data.jpa.repository.Query("SELECT r.userEntity.id FROM DoctorRecessEntity r WHERE r.inttCd = :inttCd "
+            + "AND r.recessStart <= :now AND r.recessEnd > :now")
+    List<Long> findUserIdsInRecess(@org.springframework.data.repository.query.Param("inttCd") String inttCd,
+            @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
+
+    List<RecessEntity> findByUserEntity_RoleAndInttCd(RoleType roleType, String inttCd);
 }
 

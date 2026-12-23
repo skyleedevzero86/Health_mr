@@ -1,10 +1,10 @@
 package com.sleekydz86.core.file.excel.export;
 
+import org.apache.poi.xssf.streaming.SXSSFSheet;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -21,7 +21,8 @@ public class ExcelExportService {
         SXSSFWorkbook workbook = new SXSSFWorkbook(100);
 
         try {
-            Sheet sheet = workbook.createSheet("Sheet1");
+            SXSSFSheet sheet = workbook.createSheet("Sheet1");
+            sheet.trackAllColumnsForAutoSizing();
             CellStyle headerStyle = createHeaderStyle(workbook);
             CellStyle dataStyle = createDataStyle(workbook);
 

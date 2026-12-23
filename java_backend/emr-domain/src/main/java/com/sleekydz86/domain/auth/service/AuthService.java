@@ -21,7 +21,6 @@ import com.sleekydz86.domain.institution.service.InstitutionService;
 import com.sleekydz86.domain.user.entity.EmploymentHistoryEntity;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.type.AccountStatus;
-import com.sleekydz86.domain.user.entity.UserInstitution;
 import com.sleekydz86.domain.user.repository.EmploymentHistoryRepository;
 import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
 import com.sleekydz86.domain.user.repository.UserRepository;
@@ -144,17 +143,7 @@ public class AuthService {
 
         String primaryInstitutionCode = null;
         if (!user.isAdmin()) {
-            UserInstitution primaryInstitution = userInstitutionRepository.findPrimaryByUserId(user.getId())
-                    .orElse(null);
-            if (primaryInstitution != null) {
-                primaryInstitutionCode = primaryInstitution.getInstitutionCode();
-            } else {
-
-                List<UserInstitution> userInstitutions = userInstitutionRepository.findByUserId(user.getId());
-                if (!userInstitutions.isEmpty()) {
-                    primaryInstitutionCode = userInstitutions.get(0).getInstitutionCode();
-                }
-            }
+            primaryInstitutionCode = loginInstitution(user.getId());
         }
 
         TokenPair tokenPair = jwtUtil.generateTokens(user, primaryInstitutionCode);
@@ -169,6 +158,21 @@ public class AuthService {
                 user.getLoginIdValue()));
 
         return tokenResponse;
+    }
+
+    private String loginInstitution(Long userId) {
+        List<String> codes = new java.util.ArrayList<>();
+        userInstitutionRepository.findPrimaryByUserId(userId)
+                .ifPresent(primary -> codes.add(primary.getInstitutionCode()));
+        userInstitutionRepository.findByUserId(userId)
+                .forEach(membership -> codes.add(membership.getInstitutionCode()));
+        if (codes.isEmpty()) {
+            return null;
+        }
+        return codes.stream()
+                .filter(institutionService::existsActiveByCode)
+                .findFirst()
+                .orElseThrow(() -> new UnauthorizedException("사용이 중지된 병원입니다. 관리자에게 문의하세요."));
     }
 
     @Transactional
@@ -218,7 +222,8 @@ public class AuthService {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        String institutionCode = user.isAdmin() ? null : keepVerifiedInstitution(userId, parsed.getInttCd());
+        String institutionCode = user.isAdmin()
+                ? keepActiveInstitution(parsed.getInttCd()) : keepVerifiedInstitution(userId, parsed.getInttCd());
 
         TokenPair tokenPair = jwtUtil.generateTokens(user, institutionCode);
         TokenResponse tokenResponse = TokenResponse.of(
@@ -230,12 +235,18 @@ public class AuthService {
         return tokenResponse;
     }
 
+    private String keepActiveInstitution(String tokenInstitution) {
+        return tokenInstitution != null && institutionService.existsActiveByCode(tokenInstitution)
+                ? tokenInstitution : null;
+    }
+
     private String keepVerifiedInstitution(Long userId, String tokenInstitution) {
         List<String> memberships = userInstitutionRepository.findInstitutionCodesByUserId(userId);
         if (memberships == null || memberships.isEmpty()) {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
-        if (tokenInstitution == null || !memberships.contains(tokenInstitution)) {
+        if (tokenInstitution == null || !memberships.contains(tokenInstitution)
+                || !institutionService.existsActiveByCode(tokenInstitution)) {
             throw new UnauthorizedException(REAUTHENTICATION_REQUIRED);
         }
         return tokenInstitution;

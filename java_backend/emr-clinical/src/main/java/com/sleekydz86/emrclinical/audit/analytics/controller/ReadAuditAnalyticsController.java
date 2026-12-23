@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.audit.analytics.controller;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.emrclinical.audit.analytics.service.ReadAuditAnalyticsService;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +17,7 @@ import java.util.Map;
 
 @RestController
 @Profile("clickhouse")
+@ConditionalOnProperty(name = "audit.analytics.read.institution-scoped", havingValue = "true")
 @RequestMapping("/api/audit/analytics/reads")
 @RequiredArgsConstructor
 public class ReadAuditAnalyticsController {

@@ -1,5 +1,9 @@
 package com.sleekydz86.support.examination;
 
+import com.sleekydz86.core.audit.service.AuditService;
+import org.junit.jupiter.api.AfterEach;
+import java.util.List;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler;
 import com.sleekydz86.support.equipment.repository.EquipmentRepository;
 import com.sleekydz86.support.examination.controller.ExaminationController;
@@ -12,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -32,12 +35,20 @@ class ExaminationRegisterValidationTest {
 
     @BeforeEach
     void setUp() {
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of("T001"));
+        TenantContext.setTenantId("T001");
         examinationRepository = mock(ExaminationRepository.class);
         when(examinationRepository.save(any(ExaminationEntity.class))).thenAnswer(call -> call.getArgument(0));
-        ExaminationService service = new ExaminationService(examinationRepository, mock(EquipmentRepository.class));
+        ExaminationService service = new ExaminationService(examinationRepository, mock(EquipmentRepository.class), mock(AuditService.class));
         mockMvc = MockMvcBuilders.standaloneSetup(new ExaminationController(service))
-                .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment()))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
+    }
+
+    @AfterEach
+    void leaveInstitution() {
+        TenantContext.clear();
     }
 
     private String body(String name, String type, String location, String price) {

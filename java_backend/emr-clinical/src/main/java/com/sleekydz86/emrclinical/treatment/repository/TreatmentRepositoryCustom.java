@@ -11,6 +11,7 @@ import java.util.List;
 
 public interface TreatmentRepositoryCustom {
     List<TreatmentEntity> findByConditions(
+            String inttCd,
             Long patientNo,
             Long doctorId,
             Long departmentId,

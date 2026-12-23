@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.user.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.sleekydz86.core.event.domain.UserRoleChangedEvent;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.domain.common.entity.BaseEntity;
@@ -28,6 +29,7 @@ import java.time.LocalDateTime;
 })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NotInstitutionOwned
 public class UserEntity extends BaseEntity {
 
     @Id

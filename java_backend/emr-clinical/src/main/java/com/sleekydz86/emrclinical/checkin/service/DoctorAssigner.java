@@ -29,19 +29,19 @@ public class DoctorAssigner {
                 .toList();
     }
 
-    public Long resolve(Long requestedUserId, Long departmentId, Long actorId) {
+    public boolean isOnDuty(String institution, Long userId) {
+        AvailableDoctorSource source = sources.getIfAvailable();
+        return source != null && source.isOnDuty(institution, userId);
+    }
+
+    public Long resolve(Long requestedUserId, Long departmentId) {
         if (requestedUserId != null) {
             return requestedUserId;
         }
-        String institution = TenantContext.getTenantId();
-        AvailableDoctorSource source = sources.getIfAvailable();
-        if (source == null || institution == null || departmentId == null) {
-            return actorId;
-        }
-        List<Long> candidates = source.availableDoctorIds(institution, departmentId);
+        List<Long> candidates = candidates(TenantContext.getTenantId(), departmentId, Set.of());
         if (candidates.isEmpty()) {
-            log.info("업무 대기 중인 의사가 없어 접수한 직원을 담당자로 둡니다 진료과={}", departmentId);
-            return actorId;
+            log.info("배정할 수 있는 의사가 없어 담당의 없이 배정 대기로 둡니다 진료과={}", departmentId);
+            return null;
         }
         return candidates.get(ThreadLocalRandom.current().nextInt(candidates.size()));
     }

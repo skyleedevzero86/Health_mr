@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -13,7 +14,8 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity(name = "Notification")
-@Table(name = "notification")
+@Table(name = "notification",
+        uniqueConstraints = @UniqueConstraint(name = "uk_notification_recipient_dedupe", columnNames = {"recipient_user_id", "dedupe_key"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class NotificationEntity {

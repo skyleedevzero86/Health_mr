@@ -23,7 +23,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.MediaType;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -108,7 +107,8 @@ class RolePermissionTableTest {
             "Recess,update,STAFF,true", "Recess,update,NURSE,false", "Recess,list,WAIT,true",
             "User,getUserById,PHARMACIST,true", "User,getUserById,WAIT,false",
             "User,getUsersByRole,STAFF,true", "User,getUsersByRole,PHARMACIST,false",
-            "User,changeDepartment,ADMIN,true", "User,changeDepartment,STAFF,false"
+            "User,changeDepartment,ADMIN,true", "User,changeDepartment,STAFF,true",
+            "User,changeDepartment,NURSE,false", "User,deleteUser,STAFF,false"
     })
     @DisplayName("역할별 허용 여부가 권한 표와 같다")
     void rolesFollowPermissionTable(String controller, String method, String role, boolean allowed) throws Exception {
@@ -168,7 +168,7 @@ class RolePermissionTableTest {
         };
         return MockMvcBuilders.standaloneSetup(new UserController(userService))
                 .setCustomArgumentResolvers(authUser)
-                .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment()))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 
@@ -188,7 +188,7 @@ class RolePermissionTableTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(403);
-        verify(userService, never()).updateUser(anyLong(), any());
+        verify(userService, never()).updateUser(anyLong(), anyLong(), any());
     }
 
     @Test
@@ -196,14 +196,14 @@ class RolePermissionTableTest {
     void selfUpdateIsAllowed() throws Exception {
         // given
         UserService userService = mock(UserService.class);
-        org.mockito.Mockito.when(userService.updateUser(anyLong(), any())).thenReturn(mock(UserEntity.class));
+        org.mockito.Mockito.when(userService.updateUser(anyLong(), anyLong(), any())).thenReturn(mock(UserEntity.class));
 
         // when
         userMvc(userService, 9L).perform(put("/api/users/9")
                 .principal(as("NURSE")).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"변경\"}")).andReturn();
 
         // then
-        verify(userService).updateUser(anyLong(), any());
+        verify(userService).updateUser(anyLong(), anyLong(), any());
     }
 
     @Test
@@ -211,14 +211,14 @@ class RolePermissionTableTest {
     void adminUpdatesOtherUser() throws Exception {
         // given
         UserService userService = mock(UserService.class);
-        org.mockito.Mockito.when(userService.updateUser(anyLong(), any())).thenReturn(mock(UserEntity.class));
+        org.mockito.Mockito.when(userService.updateUser(anyLong(), anyLong(), any())).thenReturn(mock(UserEntity.class));
 
         // when
         userMvc(userService, 9L).perform(put("/api/users/5")
                 .principal(as("ADMIN")).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"변경\"}")).andReturn();
 
         // then
-        verify(userService).updateUser(anyLong(), any());
+        verify(userService).updateUser(anyLong(), anyLong(), any());
     }
 
     @Test

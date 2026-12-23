@@ -48,6 +48,9 @@ public class TimelineService {
     private final DiagnosisCertificateQuery certificateQuery;
 
     public static Set<TimelineType> allowedFor(RoleType role) {
+        if (role == RoleType.ADMIN) {
+            return EnumSet.allOf(TimelineType.class);
+        }
         return ALLOWED.getOrDefault(role, EnumSet.noneOf(TimelineType.class));
     }
 

@@ -1,5 +1,8 @@
 package com.sleekydz86.finance.payment.service;
 
+import java.util.stream.Collectors;
+import java.util.LongSummaryStatistics;
+import java.util.Map;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.type.PaymentStatus;
@@ -71,13 +74,9 @@ public class PaymentBatchService {
                             p.getPaymentDate().toLocalDate().equals(yesterday))
                     .toList();
 
-            long totalCount = yesterdayPayments.size();
-            long totalAmount = yesterdayPayments.stream()
-                    .mapToLong(p -> p.getPaymentCurrentMoneyValue() != null ? p.getPaymentCurrentMoneyValue() : 0L)
-                    .sum();
-
-            log.info("일일 결제 통계 생성 완료: 날짜={}, 건수={}, 금액={}",
-                    yesterday, totalCount, totalAmount);
+            byInstitution(yesterdayPayments).forEach((institution, summary) ->
+                    log.info("일일 결제 통계 생성 완료: 기관={}, 날짜={}, 건수={}, 금액={}",
+                            institution, yesterday, summary.getCount(), summary.getSum()));
 
         } catch (Exception e) {
             log.error("일일 결제 통계 생성 실패", e);
@@ -99,13 +98,9 @@ public class PaymentBatchService {
                             !p.getPaymentDate().toLocalDate().isAfter(weekEnd))
                     .toList();
 
-            long totalCount = weeklyPayments.size();
-            long totalAmount = weeklyPayments.stream()
-                    .mapToLong(p -> p.getPaymentCurrentMoneyValue() != null ? p.getPaymentCurrentMoneyValue() : 0L)
-                    .sum();
-
-            log.info("주간 결제 통계 생성 완료: 기간={}~{}, 건수={}, 금액={}",
-                    weekStart, weekEnd, totalCount, totalAmount);
+            byInstitution(weeklyPayments).forEach((institution, summary) ->
+                    log.info("주간 결제 통계 생성 완료: 기관={}, 기간={}~{}, 건수={}, 금액={}",
+                            institution, weekStart, weekEnd, summary.getCount(), summary.getSum()));
 
         } catch (Exception e) {
             log.error("주간 결제 통계 생성 실패", e);
@@ -129,17 +124,19 @@ public class PaymentBatchService {
                             !p.getPaymentDate().toLocalDate().isAfter(monthEnd))
                     .toList();
 
-            long totalCount = monthlyPayments.size();
-            long totalAmount = monthlyPayments.stream()
-                    .mapToLong(p -> p.getPaymentCurrentMoneyValue() != null ? p.getPaymentCurrentMoneyValue() : 0L)
-                    .sum();
-
-            log.info("월간 결제 통계 생성 완료: 기간={}~{}, 건수={}, 금액={}",
-                    monthStart, monthEnd, totalCount, totalAmount);
+            byInstitution(monthlyPayments).forEach((institution, summary) ->
+                    log.info("월간 결제 통계 생성 완료: 기관={}, 기간={}~{}, 건수={}, 금액={}",
+                            institution, monthStart, monthEnd, summary.getCount(), summary.getSum()));
 
         } catch (Exception e) {
             log.error("월간 결제 통계 생성 실패", e);
         }
     }
-}
 
+    private static Map<String, LongSummaryStatistics> byInstitution(List<PaymentEntity> payments) {
+        return payments.stream().collect(Collectors.groupingBy(
+                payment -> payment.getInttCd() == null ? "미확인" : payment.getInttCd(),
+                Collectors.summarizingLong(payment ->
+                        payment.getPaymentCurrentMoneyValue() != null ? payment.getPaymentCurrentMoneyValue() : 0L)));
+    }
+}

@@ -37,7 +37,7 @@ public class NonCoveredMedicalFeeSyncService {
 
     public Mono<Long> getNonCoveredFeeAmountForCurrentInstitution(String npayCd) {
         String cacheKey = CACHE_PREFIX_NON_COVERED_FEE + npayCd + ":" + TenantContext.getTenantId();
-        Long cachedAmount = (Long) redisTemplate.opsForValue().get(cacheKey);
+        Long cachedAmount = redisTemplate.opsForValue().get(cacheKey) instanceof Number amount ? amount.longValue() : null;
         if (cachedAmount != null && cachedAmount > 0) {
             log.debug("캐시에서 비급여 금액 조회: NpayCd={}, Amount={}", npayCd, cachedAmount);
             return Mono.just(cachedAmount);

@@ -1,5 +1,7 @@
 package com.sleekydz86.core.ai.ops;
 
+import org.junit.jupiter.api.AfterEach;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.ai.AiGateway;
 import com.sleekydz86.core.ai.AiPromptMasker;
 import com.sleekydz86.core.ai.job.AiJobRunService;
@@ -30,6 +32,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AiOpsAdminServiceTest {
 
+    @AfterEach
+    void clearTenant() {
+        TenantContext.clear();
+    }
+
     @Test
     @DisplayName("스위치 범위는 전체와 정해진 작업과 제공사 이름만 받는다")
     void scopeIsValidated() {
@@ -58,13 +65,16 @@ class AiOpsAdminServiceTest {
         when(transactionTemplate.execute(any())).thenAnswer(invocation ->
                 ((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(null));
         when(controlGate.find(anyString())).thenReturn(Map.of("scope_key", "GLOBAL"));
-        when(reviewItemService.find(anyLong())).thenReturn(Map.of("item_id", 1L));
+        when(reviewItemService.find(anyString(), anyLong())).thenReturn(Map.of("item_id", 1L));
         when(reviewItemService.decide(anyLong(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any()))
                 .thenReturn(true);
         AiOpsAdminService service = new AiOpsAdminService(mock(AiGateway.class), controlGate,
                 mock(JdbcAiBudgetLedger.class), mock(AiJobRunService.class), reviewItemService,
                 mock(AiOpsScheduler.class), auditService, new AiPromptMasker(), mock(JdbcTemplate.class),
                 transactionTemplate);
+
+        TenantContext.setAdmin(true);
+        TenantContext.setTenantId("T001");
 
         // when
         service.updateControl(7L, new AiControlUpdateRequest("GLOBAL", false, "점검"), "127.0.0.1", "test");

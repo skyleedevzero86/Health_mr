@@ -87,5 +87,9 @@ public class EquipmentIntegrationEntity extends BaseEntity {
         this.lastSyncTime = lastSyncTime;
         this.integrationConfig = integrationConfig;
     }
-}
 
+    public void changeStatus(IntegrationStatus status, LocalDateTime syncedAt) {
+        this.integrationStatus = status;
+        this.lastSyncTime = syncedAt;
+    }
+}

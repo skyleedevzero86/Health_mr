@@ -1,5 +1,10 @@
 package com.sleekydz86.support.examination.service;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
+import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.domain.common.tenant.CancelReason;
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.support.equipment.entity.EquipmentEntity;
 import com.sleekydz86.support.equipment.repository.EquipmentRepository;
 import com.sleekydz86.support.examination.dto.ExaminationRegisterRequest;
@@ -16,20 +21,23 @@ import java.util.stream.Collectors;
 @Service
 public class ExaminationService {
 
+    private final AuditService auditService;
     private final ExaminationRepository examinationRepository;
     private final EquipmentRepository equipmentRepository;
 
-    public ExaminationService(ExaminationRepository examinationRepository, EquipmentRepository equipmentRepository) {
+    public ExaminationService(ExaminationRepository examinationRepository, EquipmentRepository equipmentRepository,
+                              AuditService auditService) {
+        this.auditService = auditService;
         this.examinationRepository = examinationRepository;
         this.equipmentRepository = equipmentRepository;
     }
 
     public ExaminationEntity registerExamination(ExaminationRegisterRequest request) {
+        TenantContext.requireTenantId();
         EquipmentEntity foundEquipment = null;
 
         if (request.getEquipmentId() != null) {
-            foundEquipment = equipmentRepository.findByEquipmentId(request.getEquipmentId())
-                    .orElseThrow(() -> new IllegalArgumentException("장비 정보를 찾을 수 없습니다."));
+            foundEquipment = TenantGuard.requireOwned(equipmentRepository.findByEquipmentId(request.getEquipmentId()).orElse(null), "장비 정보를 찾을 수 없습니다.");
         }
 
         Long price = request.getExaminationPrice() != null && !request.getExaminationPrice().isBlank()
@@ -49,7 +57,9 @@ public class ExaminationService {
     }
 
     public ExaminationResponse readExamination(Long examinationId) {
-        Optional<ExaminationEntity> examinationEntityOptional = examinationRepository.findByExaminationId(examinationId);
+        String institution = TenantContext.requireTenantId();
+        Optional<ExaminationEntity> examinationEntityOptional = examinationRepository.findByExaminationId(examinationId)
+                .filter(examination -> institution.equals(examination.getInttCd()));
 
         if (examinationEntityOptional.isPresent()) {
             ExaminationEntity examinationEntity = examinationEntityOptional.get();
@@ -71,10 +81,9 @@ public class ExaminationService {
 
 
     public List<ExaminationResponse> readExaminationByEquipmentId(Long equipmentId) {
-        EquipmentEntity foundEquipment = equipmentRepository.findByEquipmentId(equipmentId)
-                .orElseThrow(() -> new RuntimeException("해당 장비 정보가 없습니다."));
+        EquipmentEntity foundEquipment = TenantGuard.requireOwned(equipmentRepository.findByEquipmentId(equipmentId).orElse(null), "해당 장비 정보가 없습니다.");
 
-        List<ExaminationEntity> examinationEntities = examinationRepository.findAllByEquipmentEntity(foundEquipment);
+        List<ExaminationEntity> examinationEntities = examinationRepository.findAllByEquipmentEntityAndInttCd(foundEquipment, TenantContext.requireTenantId());
 
         return examinationEntities.stream()
                 .map(examinationEntity -> {
@@ -95,7 +104,7 @@ public class ExaminationService {
 
 
     public List<ExaminationResponse> readAllExamination() {
-        List<ExaminationEntity> examinationEntities = examinationRepository.findAll();
+        List<ExaminationEntity> examinationEntities = examinationRepository.findAllByInttCd(TenantContext.requireTenantId());
 
         return examinationEntities.stream()
                 .map(examinationEntity -> {
@@ -116,12 +125,10 @@ public class ExaminationService {
 
     @Transactional
     public ExaminationEntity updateExamination(Long examinationId, ExaminationUpdateRequest request) {
-        ExaminationEntity existingEntity = examinationRepository.findByExaminationId(examinationId)
-                .orElseThrow(() -> new RuntimeException("해당 검사 정보가 없습니다."));
+        ExaminationEntity existingEntity = TenantGuard.requireOwned(examinationRepository.findByExaminationId(examinationId).orElse(null), "해당 검사 정보가 없습니다.");
 
         if (request.getEquipmentId() != null) {
-            existingEntity.assignEquipment(equipmentRepository.findByEquipmentId(request.getEquipmentId())
-                    .orElseThrow(() -> new RuntimeException("갱신하려는 해당 장비 정보가 없습니다.")));
+            existingEntity.assignEquipment(TenantGuard.requireOwned(equipmentRepository.findByEquipmentId(request.getEquipmentId()).orElse(null), "갱신하려는 해당 장비 정보가 없습니다."));
         } else if (Boolean.TRUE.equals(request.getClearEquipment())) {
             existingEntity.unassignEquipment();
         }
@@ -139,9 +146,9 @@ public class ExaminationService {
     }
 
     @Transactional
-    public ExaminationResponse deleteExamination(Long examinationId) {
-        ExaminationEntity examinationEntity = examinationRepository.findByExaminationId(examinationId)
-                .orElseThrow(() -> new RuntimeException("해당 검사 정보가 없습니다."));
+    public ExaminationResponse deleteExamination(Long actorId, Long examinationId, String reason) {
+        String cancelReason = CancelReason.require(reason);
+        ExaminationEntity examinationEntity = TenantGuard.requireOwned(examinationRepository.findByExaminationId(examinationId).orElse(null), "해당 검사 정보가 없습니다.");
 
         EquipmentEntity equipment = examinationEntity.getEquipmentEntity();
 
@@ -156,7 +163,12 @@ public class ExaminationService {
                 String.valueOf(examinationEntity.getExaminationPrice())
         );
 
+        if (examinationRepository.countRecords(examinationId) > 0) {
+            throw new BusinessException("검사 기록이나 일정이 있는 검사는 삭제할 수 없습니다.");
+        }
         examinationRepository.delete(examinationEntity);
+        auditService.logAuditRequired(actorId, "DELETE", "Examination", String.valueOf(examinationId),
+                examinationEntity.getExaminationName(), "삭제 사유 " + cancelReason, null, null);
 
         return deletedExamination;
     }

@@ -17,7 +17,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.env.Environment;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -65,9 +64,6 @@ class PatientReadAuditIntegrationTest {
     private AuditRepository auditRepository;
 
     @Autowired
-    private Environment environment;
-
-    @Autowired
     private AuthInterceptor authInterceptor;
 
     @Autowired
@@ -94,7 +90,7 @@ class PatientReadAuditIntegrationTest {
         };
         mockMvc = MockMvcBuilders.standaloneSetup(patientController)
                 .setCustomArgumentResolvers(authUser)
-                .setControllerAdvice(new GlobalExceptionHandler(environment))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
 
         long seq = SEQ.getAndIncrement();

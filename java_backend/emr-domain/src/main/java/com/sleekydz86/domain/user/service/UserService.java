@@ -1,5 +1,11 @@
 package com.sleekydz86.domain.user.service;
 
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import java.util.HashMap;
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
+import com.sleekydz86.domain.permission.OperationPermissionGate;
+import com.sleekydz86.domain.permission.OperationPermission;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
@@ -56,14 +62,19 @@ public class UserService implements BaseService<UserEntity, Long> {
     private final TokenBlacklistService tokenBlacklistService;
     private final EmploymentHistoryRepository employmentHistoryRepository;
     private final AuditService auditService;
+    private final OperationPermissionGate permissions;
 
     public UserEntity getUserById(Long userId) {
         return validateExists(userRepository, userId, "사용자를 찾을 수 없습니다. ID: " + userId);
     }
 
     public UserEntity getUserInInstitution(Long userId) {
+        TenantContext.requireTenantId();
         if (TenantContext.isAdmin()) {
-            return getUserById(userId);
+            UserEntity user = getUserById(userId);
+            if (user.isAdmin() || isHomeInstitution(user)) {
+                return user;
+            }
         }
         return getMemberOfCurrentInstitution(userId);
     }
@@ -78,18 +89,12 @@ public class UserService implements BaseService<UserEntity, Long> {
     }
 
     public List<UserEntity> getUsersByRoleInInstitution(RoleType role) {
-        if (TenantContext.isAdmin()) {
-            return getUsersByRole(role);
-        }
         return userRepository.findActiveByInstitution(TenantContext.requireTenantId()).stream()
                 .filter(u -> u.getRole() == role)
                 .toList();
     }
 
     public List<UserEntity> getUsersByDepartmentInInstitution(Long departmentId) {
-        if (TenantContext.isAdmin()) {
-            return getUsersByDepartment(departmentId);
-        }
         return userRepository.findActiveByInstitution(TenantContext.requireTenantId()).stream()
                 .filter(u -> u.getDepartment() != null && departmentId.equals(u.getDepartment().getId()))
                 .toList();
@@ -104,8 +109,9 @@ public class UserService implements BaseService<UserEntity, Long> {
         return getUserByLoginId(loginId.getValue());
     }
 
-    public Page<UserEntity> getAllUsers(Pageable pageable) {
-        return userRepository.findAll(pageable);
+    public Page<UserEntity> getAllUsers(Long actorId, Pageable pageable) {
+        permissions.require(actorId, OperationPermission.STAFF_MANAGE);
+        return userRepository.findManageable(TenantContext.requireTenantId(), TenantContext.isAdmin(), pageable);
     }
 
     public List<UserEntity> getUsersByDepartment(Long departmentId) {
@@ -116,29 +122,32 @@ public class UserService implements BaseService<UserEntity, Long> {
         return userRepository.findAllByRole(role);
     }
 
-    public List<UserEntity> getUsersToBeApproved() {
-        return userRepository.findAllByAccountStatus(AccountStatus.WAITING_APPROVAL);
+    public List<UserEntity> getUsersToBeApproved(Long actorId) {
+        permissions.require(actorId, OperationPermission.STAFF_MANAGE);
+        return userRepository.findAllByAccountStatusAndInttCd(
+                AccountStatus.WAITING_APPROVAL, TenantContext.requireTenantId());
     }
 
     @Transactional
-    public UserEntity createUser(UserCreateRequest request) {
+    public UserEntity createUser(Long actorId, UserCreateRequest request) {
+        String institution = TenantContext.requireTenantId();
+        if (request.getInttCd() != null && !request.getInttCd().isBlank()
+                && !institution.equals(request.getInttCd().trim())) {
+            throw new BusinessException("선택한 병원의 직원만 등록할 수 있습니다.");
+        }
 
         validateNotDuplicate(userRepository.existsByLoginId(request.getLoginId()),
                 "이미 사용 중인 계정입니다.");
         String employeeNo = request.getEmployeeNo().trim();
-        boolean duplicateEmployeeNo = request.getInttCd() == null || request.getInttCd().isBlank()
-                ? userRepository.existsByEmployeeNo(employeeNo)
-                : userRepository.existsByInttCdAndEmployeeNo(request.getInttCd().trim(), employeeNo);
+        boolean duplicateEmployeeNo = userRepository.existsByInttCdAndEmployeeNo(institution, employeeNo);
         validateNotDuplicate(duplicateEmployeeNo, "이미 등록된 사원번호입니다.");
         if (request.getEmail() != null) {
             validateNotDuplicate(userRepository.existsByEmail(request.getEmail()),
                     "이미 사용 중인 이메일입니다.");
         }
 
-        if (request.getInttCd() != null && !request.getInttCd().isBlank()) {
-            if (!institutionService.existsActiveByCode(request.getInttCd())) {
-                throw new NotFoundException("존재하지 않거나 비활성화된 기관입니다.");
-            }
+        if (!institutionService.existsActiveByCode(institution)) {
+            throw new NotFoundException("존재하지 않거나 비활성화된 기관입니다.");
         }
 
         DepartmentEntity department = departmentRepository.findById(request.getDepartmentId())
@@ -147,6 +156,7 @@ public class UserService implements BaseService<UserEntity, Long> {
         UserEntity.UserEntityBuilder builder = request.toEntityBuilder(department);
         UserEntity user = builder
                 .password(Password.fromPlainText(request.getPassword(), passwordEncoder))
+                .inttCd(institution)
                 .build();
 
         UserEntity savedUser = userRepository.save(user);
@@ -171,13 +181,15 @@ public class UserService implements BaseService<UserEntity, Long> {
                 savedUser.getLoginIdValue(),
                 savedUser.getRole().name()
         ));
+        recordChange(actorId, "CREATE", savedUser, Map.of());
 
         return savedUser;
     }
 
     @Transactional
-    public UserEntity updateUser(Long userId, UserUpdateRequest request) {
-        UserEntity user = getUserById(userId);
+    public UserEntity updateUser(Long actorId, Long userId, UserUpdateRequest request) {
+        boolean self = userId.equals(actorId);
+        UserEntity user = self ? getUserById(userId) : getManageableUser(actorId, userId);
 
 
         user.updateProfile(
@@ -200,13 +212,16 @@ public class UserService implements BaseService<UserEntity, Long> {
             user.changePhoneNumber(newPhoneNumber);
         }
 
-
-        return userRepository.save(user);
+        UserEntity saved = userRepository.save(user);
+        if (!self) {
+            recordChange(actorId, "UPDATE", saved, Map.of());
+        }
+        return saved;
     }
 
     @Transactional
     public UserEntity changeDepartment(Long actorId, Long userId, Long departmentId) {
-        UserEntity user = getUserById(userId);
+        UserEntity user = getManageableUser(actorId, userId);
         DepartmentEntity department = departmentRepository.findById(departmentId)
                 .orElseThrow(() -> new NotFoundException("부서를 찾을 수 없습니다."));
         Map<String, Object> before = departmentSnapshot(user.getDepartment());
@@ -222,9 +237,11 @@ public class UserService implements BaseService<UserEntity, Long> {
     }
 
     @Transactional
-    public void deleteUser(Long userId) {
-        UserEntity user = getUserById(userId);
+    public void deleteUser(Long actorId, Long userId) {
+        UserEntity user = getManageableUser(actorId, userId);
+        Map<String, Object> before = accountSnapshot(user);
         userRepository.delete(user);
+        recordChange(actorId, "DELETE", user, before);
     }
 
     @Transactional
@@ -237,7 +254,7 @@ public class UserService implements BaseService<UserEntity, Long> {
 
         user.changePassword(newPassword, passwordEncoder);
         userRepository.save(user);
-        tokenBlacklistService.revokeUserTokens(userId);
+        revokeTokens(userId);
 
         eventPublisher.publish(new com.sleekydz86.core.event.domain.UserPasswordChangedEvent(
                 user.getId(),
@@ -246,16 +263,22 @@ public class UserService implements BaseService<UserEntity, Long> {
     }
 
     @Transactional
-    public void resetPassword(Long userId, String newPassword) {
-        UserEntity user = getUserById(userId);
+    public void resetPassword(Long actorId, Long userId, String newPassword) {
+        UserEntity user = getManageableUser(actorId, userId);
+        Map<String, Object> before = accountSnapshot(user);
         user.changePassword(newPassword, passwordEncoder);
         userRepository.save(user);
-        tokenBlacklistService.revokeUserTokens(userId);
+        revokeTokens(userId);
+        recordChange(actorId, "PASSWORD_RESET", user, before);
     }
 
     @Transactional
-    public void activateUser(Long userId) {
-        UserEntity user = getUserById(userId);
+    public void activateUser(Long actorId, Long userId) {
+        if (!TenantContext.isAdmin()) {
+            throw new ForbiddenException("정지한 계정은 시스템 관리자만 다시 사용하게 할 수 있습니다.");
+        }
+        UserEntity user = getManageableUser(actorId, userId);
+        Map<String, Object> before = accountSnapshot(user);
         user.activate();
         userRepository.save(user);
         employmentHistoryRepository.findTopByUser_IdOrderByTenureSequenceDesc(userId)
@@ -265,15 +288,17 @@ public class UserService implements BaseService<UserEntity, Long> {
                         employmentHistoryRepository.save(history);
                     }
                 });
+        recordChange(actorId, "ACTIVATE", user, before);
     }
 
     @Transactional
-    public void deactivateUser(Long userId) {
-        UserEntity user = getUserById(userId);
+    public void deactivateUser(Long actorId, Long userId) {
+        UserEntity user = getManageableUser(actorId, userId);
+        Map<String, Object> before = accountSnapshot(user);
         user.suspend();
         userRepository.save(user);
         refreshTokenService.deleteRefreshToken(userId);
-        tokenBlacklistService.revokeUserTokens(userId);
+        revokeTokens(userId);
         employmentHistoryRepository.findTopByUser_IdOrderByTenureSequenceDesc(userId)
                 .ifPresent(history -> {
                     if (history.getEmploymentStatus() != AccountStatus.RETIRED) {
@@ -281,11 +306,13 @@ public class UserService implements BaseService<UserEntity, Long> {
                         employmentHistoryRepository.save(history);
                     }
                 });
+        recordChange(actorId, "DEACTIVATE", user, before);
     }
 
     @Transactional
-    public void retireUser(Long userId) {
-        UserEntity user = getUserById(userId);
+    public void retireUser(Long actorId, Long userId) {
+        UserEntity user = getManageableUser(actorId, userId);
+        Map<String, Object> before = accountSnapshot(user);
         user.retire();
         userRepository.save(user);
 
@@ -298,12 +325,22 @@ public class UserService implements BaseService<UserEntity, Long> {
                 });
 
         refreshTokenService.deleteRefreshToken(userId);
-        tokenBlacklistService.revokeUserTokens(userId);
+        revokeTokens(userId);
+        recordChange(actorId, "RETIRE", user, before);
+        permissions.revokeAll(actorId, userId, "퇴직 처리");
     }
 
     @Transactional
-    public UserEntity requestRehire(Long userId, UserRehireRequest request) {
+    public UserEntity requestRehire(Long actorId, Long userId, UserRehireRequest request) {
+        String selected = TenantContext.requireTenantId();
+        if (!selected.equals(request.getInttCd().trim())) {
+            throw new BusinessException("선택한 병원으로만 재입사 처리할 수 있습니다.");
+        }
         UserEntity user = getUserById(userId);
+        if (user.isAdmin() && !TenantContext.isAdmin()) {
+            throw new NotFoundException("사용자를 찾을 수 없습니다. ID: " + userId);
+        }
+        Map<String, Object> before = accountSnapshot(user);
         if (user.getAccountStatus() != AccountStatus.RETIRED) {
             throw new IllegalStateException("퇴직 계정만 재입사 처리할 수 있습니다.");
         }
@@ -323,7 +360,7 @@ public class UserService implements BaseService<UserEntity, Long> {
 
         userInstitutionRepository.deleteByUserId(userId);
         refreshTokenService.deleteRefreshToken(userId);
-        tokenBlacklistService.revokeUserTokens(userId);
+        revokeTokens(userId);
 
         user.requestRehire(employeeNo, institutionCode, department, request.getHireDate().atStartOfDay());
         UserEntity savedUser = userRepository.save(user);
@@ -341,13 +378,16 @@ public class UserService implements BaseService<UserEntity, Long> {
                 .memo("재입사 신청 (" + nextSeq + "회차)")
                 .build();
         employmentHistoryRepository.save(newHistory);
+        recordChange(actorId, "REHIRE", savedUser, before);
+        permissions.revokeAll(actorId, userId, "재입사 처리");
 
         return savedUser;
     }
 
     @Transactional
-    public void changeUserRole(Long userId, RoleType roleType) {
-        UserEntity user = getUserById(userId);
+    public void changeUserRole(Long actorId, Long userId, RoleType roleType) {
+        UserEntity user = getManageableUser(actorId, userId);
+        Map<String, Object> before = accountSnapshot(user);
         user.changeRole(roleType, eventPublisher);
         userRepository.save(user);
         employmentHistoryRepository.findTopByUser_IdOrderByTenureSequenceDesc(userId)
@@ -355,19 +395,21 @@ public class UserService implements BaseService<UserEntity, Long> {
                     history.updateRole(roleType);
                     employmentHistoryRepository.save(history);
                 });
-        tokenBlacklistService.revokeUserTokens(userId);
+        revokeTokens(userId);
+        recordChange(actorId, "ROLE_CHANGE", user, before);
     }
 
     @Transactional
-    public void approveUserWithInstitutions(WaitApprovedRequest request) {
-        UserEntity user = getUserById(request.getUserId());
+    public void approveUserWithInstitutions(Long actorId, WaitApprovedRequest request) {
+        UserEntity user = getManageableUser(actorId, request.getUserId());
+        Map<String, Object> before = accountSnapshot(user);
 
         if (!user.isWaitingApproval()) {
             throw new IllegalStateException("승인 대기 상태의 사용자만 승인할 수 있습니다.");
         }
         boolean hasInstitution = request.getInstitutionCodes() != null && !request.getInstitutionCodes().isEmpty();
-        if (request.getRole() == RoleType.ADMIN && !hasInstitution) {
-            throw new BusinessException("관리자를 승인할 때는 소속 기관을 지정해야 합니다.");
+        if (!TenantContext.isAdmin()) {
+            requireLocalApproval(request);
         }
         user.approve(request.getRole(), eventPublisher);
 
@@ -410,12 +452,90 @@ public class UserService implements BaseService<UserEntity, Long> {
                 });
 
         userRepository.save(user);
+        recordChange(actorId, "APPROVE", user, before);
     }
 
     public List<EmploymentHistoryResponse> getEmploymentHistories(Long userId) {
+        String institution = TenantContext.requireTenantId();
         getUserInInstitution(userId);
         return employmentHistoryRepository.findByUser_IdOrderByTenureSequenceDesc(userId).stream()
+                .filter(history -> institution.equals(history.getInttCd()))
                 .map(EmploymentHistoryResponse::from)
                 .toList();
+    }
+
+    private UserEntity getManageableUser(Long actorId, Long userId) {
+        permissions.require(actorId, OperationPermission.STAFF_MANAGE);
+        UserEntity user = getUserById(userId);
+        if (TenantContext.isAdmin()) {
+            if (user.isAdmin() || isHomeInstitution(user)) {
+                return user;
+            }
+            return getMemberOfCurrentInstitution(userId);
+        }
+        if (user.isAdmin()) {
+            throw new NotFoundException("사용자를 찾을 수 없습니다. ID: " + userId);
+        }
+        if (userId.equals(actorId)) {
+            throw new ForbiddenException("자기 계정은 직원 관리로 바꿀 수 없습니다.");
+        }
+        UserEntity target = isHomeInstitution(user) ? user : requireMemberWithoutHome(user);
+        requireLocallyManageable(userId);
+        return target;
+    }
+
+    private void requireLocallyManageable(Long userId) {
+        String institution = TenantContext.requireTenantId();
+        if (userInstitutionRepository.findInstitutionCodesByUserId(userId).stream().anyMatch(code -> !institution.equals(code))) {
+            throw new ForbiddenException("여러 병원에 소속된 직원은 시스템 관리자만 관리할 수 있습니다.");
+        }
+        if (permissions.managesPeople(userId)) {
+            throw new ForbiddenException("운영 권한을 가진 담당자의 계정은 시스템 관리자만 관리할 수 있습니다.");
+        }
+    }
+
+    private void revokeTokens(Long userId) {
+        tokenBlacklistService.revokeUserTokens(userId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    tokenBlacklistService.revokeUserTokens(userId);
+                }
+            });
+        }
+    }
+
+    private UserEntity requireMemberWithoutHome(UserEntity user) {
+        if (user.getInttCd() != null && !user.getInttCd().isBlank()) {
+            throw new NotFoundException("사용자를 찾을 수 없습니다. ID: " + user.getId());
+        }
+        return getMemberOfCurrentInstitution(user.getId());
+    }
+
+    private static boolean isHomeInstitution(UserEntity user) {
+        return TenantContext.requireTenantId().equals(user.getInttCd());
+    }
+
+    private static void requireLocalApproval(WaitApprovedRequest request) {
+        if (request.getRole() != RoleType.STAFF) {
+            throw new ForbiddenException("의료진과 시스템 관리자 역할은 시스템 관리자만 줄 수 있습니다.");
+        }
+        if (!List.of(TenantContext.requireTenantId()).equals(request.getInstitutionCodes())) {
+            throw new ForbiddenException("현재 병원 소속으로만 승인할 수 있습니다.");
+        }
+    }
+
+    private void recordChange(Long actorId, String action, UserEntity user, Map<String, Object> before) {
+        Map<String, Object> after = new HashMap<>(accountSnapshot(user));
+        after.put("institution", TenantContext.requireTenantId());
+        auditService.logAuditRequired(actorId, action, "User", String.valueOf(user.getId()), before, after, null, null);
+    }
+
+    private static Map<String, Object> accountSnapshot(UserEntity user) {
+        Map<String, Object> snapshot = new HashMap<>();
+        snapshot.put("role", user.getRole());
+        snapshot.put("accountStatus", user.getAccountStatus());
+        return snapshot;
     }
 }

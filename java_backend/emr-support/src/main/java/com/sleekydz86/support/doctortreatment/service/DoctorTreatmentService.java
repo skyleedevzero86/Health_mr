@@ -1,9 +1,11 @@
 package com.sleekydz86.support.doctortreatment.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.common.tenant.TenantGuard;
+import com.sleekydz86.domain.user.service.UserMembershipQuery;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.entity.UserEntity;
-import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.support.doctortreatment.dto.*;
 import com.sleekydz86.support.doctortreatment.entity.DoctorTreatmentEntity;
 import com.sleekydz86.support.doctortreatment.repository.DoctorTreatmentRepository;
@@ -15,7 +17,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -24,7 +25,7 @@ public class DoctorTreatmentService {
 
     private final DoctorTreatmentRepository doctorTreatmentRepository;
     private final PatientRepository patientRepository;
-    private final UserRepository userRepository;
+    private final UserMembershipQuery members;
 
     @Transactional
     public DoctorTreatmentResponse registerDoctorTreatment(DoctorTreatmentRegisterRequest request) {
@@ -34,11 +35,9 @@ public class DoctorTreatmentService {
             throw new IllegalArgumentException("종료 시간은 시작 시간 이후여야 합니다.");
         }
 
-        PatientEntity patient = patientRepository.findByPatientNo(request.getPatientNo())
-                .orElseThrow(() -> new RuntimeException("환자를 찾을 수 없습니다."));
+        PatientEntity patient = TenantGuard.requireOwned(patientRepository.findByPatientNo(request.getPatientNo()).orElse(null), "환자를 찾을 수 없습니다.");
 
-        UserEntity doctor = userRepository.findById(request.getUserId())
-                .orElseThrow(() -> new RuntimeException("의사를 찾을 수 없습니다."));
+        UserEntity doctor = members.requireMember(request.getUserId());
 
         DoctorTreatmentEntity entity = DoctorTreatmentEntity.builder()
                 .patientEntity(patient)
@@ -52,20 +51,19 @@ public class DoctorTreatmentService {
     }
 
     public DoctorTreatmentResponse getDoctorTreatment(Long doctorTreatmentId) {
-        DoctorTreatmentEntity entity = doctorTreatmentRepository.findByDoctorTreatmentId(doctorTreatmentId)
-                .orElseThrow(() -> new RuntimeException("의사 진료 정보를 찾을 수 없습니다."));
+        DoctorTreatmentEntity entity = TenantGuard.requireOwned(doctorTreatmentRepository.findByDoctorTreatmentId(doctorTreatmentId).orElse(null), "의사 진료 정보를 찾을 수 없습니다.");
         return toResponse(entity);
     }
 
     public List<DoctorTreatmentResponse> getDoctorTreatmentsByDoctor(Long userId) {
-        List<DoctorTreatmentEntity> entities = doctorTreatmentRepository.findByUserEntity_Id(userId);
+        List<DoctorTreatmentEntity> entities = doctorTreatmentRepository.findByUserEntity_IdAndInttCd(userId, TenantContext.requireTenantId());
         return entities.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
     }
 
     public List<DoctorTreatmentResponse> getDoctorTreatmentsByPatient(Long patientNo) {
-        List<DoctorTreatmentEntity> entities = doctorTreatmentRepository.findByPatientEntity_PatientNo(patientNo);
+        List<DoctorTreatmentEntity> entities = doctorTreatmentRepository.findByPatientEntity_PatientNoAndInttCd(patientNo, TenantContext.requireTenantId());
         return entities.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -74,7 +72,7 @@ public class DoctorTreatmentService {
     public List<DoctorTreatmentResponse> getDoctorTreatmentsByPeriod(
             Long userId, LocalDateTime start, LocalDateTime end) {
         List<DoctorTreatmentEntity> entities = doctorTreatmentRepository
-                .findByUserEntity_IdAndDoctorTreatmentStartBetween(userId, start, end);
+                .findByUserEntity_IdAndDoctorTreatmentStartBetweenAndInttCd(userId, start, end, TenantContext.requireTenantId());
         return entities.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -83,8 +81,7 @@ public class DoctorTreatmentService {
     @Transactional
     public DoctorTreatmentResponse updateDoctorTreatment(
             Long doctorTreatmentId, DoctorTreatmentUpdateRequest request) {
-        DoctorTreatmentEntity existing = doctorTreatmentRepository.findByDoctorTreatmentId(doctorTreatmentId)
-                .orElseThrow(() -> new RuntimeException("의사 진료 정보를 찾을 수 없습니다."));
+        DoctorTreatmentEntity existing = TenantGuard.requireOwned(doctorTreatmentRepository.findByDoctorTreatmentId(doctorTreatmentId).orElse(null), "의사 진료 정보를 찾을 수 없습니다.");
 
         LocalDateTime start = request.getDoctorTreatmentStart() != null
                 ? request.getDoctorTreatmentStart()
@@ -104,6 +101,8 @@ public class DoctorTreatmentService {
                 .doctorTreatmentStart(start)
                 .doctorTreatmentEnd(end)
                 .build();
+        updated.setInttCd(existing.getInttCd());
+        updated.setCreatedDate(existing.getCreatedDate());
 
         DoctorTreatmentEntity saved = doctorTreatmentRepository.save(updated);
         return toResponse(saved);
@@ -111,8 +110,7 @@ public class DoctorTreatmentService {
 
     @Transactional
     public void deleteDoctorTreatment(Long doctorTreatmentId) {
-        DoctorTreatmentEntity entity = doctorTreatmentRepository.findByDoctorTreatmentId(doctorTreatmentId)
-                .orElseThrow(() -> new RuntimeException("의사 진료 정보를 찾을 수 없습니다."));
+        DoctorTreatmentEntity entity = TenantGuard.requireOwned(doctorTreatmentRepository.findByDoctorTreatmentId(doctorTreatmentId).orElse(null), "의사 진료 정보를 찾을 수 없습니다.");
         doctorTreatmentRepository.delete(entity);
     }
 
@@ -127,11 +125,10 @@ public class DoctorTreatmentService {
     public DoctorTreatmentStatisticsResponse getDoctorTreatmentStatistics(
             Long userId, LocalDateTime start, LocalDateTime end) {
 
-        UserEntity doctor = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("의사를 찾을 수 없습니다."));
+        UserEntity doctor = members.requireMember(userId);
 
         List<DoctorTreatmentEntity> treatments = doctorTreatmentRepository
-                .findByUserEntity_IdAndDoctorTreatmentStartBetween(userId, start, end);
+                .findByUserEntity_IdAndDoctorTreatmentStartBetweenAndInttCd(userId, start, end, TenantContext.requireTenantId());
 
         Long totalTreatments = (long) treatments.size();
 

@@ -1,5 +1,6 @@
 package com.sleekydz86.support.board.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.user.entity.UserEntity;
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 @Table(name = "board")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NotInstitutionOwned
 public class BoardEntity extends BaseEntity {
 
     @Id

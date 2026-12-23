@@ -410,8 +410,15 @@ class AiOutageAndDataQualityMySqlIntegrationTest {
     @DisplayName("검토 판단과 감사 기록은 함께 저장되고 감사 기록이 실패하면 대기 상태로 남는다")
     void reviewDecisionAndAuditCommitTogether() {
         // given
-        reviewItemService.record("RULE_X", "PAYMENT", 4242L, "설명", "2026-12-16");
-        long itemId = jdbc.queryForObject("SELECT item_id FROM ai_review_item WHERE target_id = 4242", Long.class);
+        PatientEntity patient = savePatient();
+        DepartmentEntity department = saveDepartment();
+        UserEntity doctor = saveDoctor(department);
+        CheckInEntity checkIn = checkInService.completeCheckIn(checkInService.createCheckIn(
+                patient.getPatientNoValue(), doctor.getId(), department.getId()).getCheckInId());
+        long paymentId = savePayment(treatmentService.createTreatment(treatmentRequest(checkIn, doctor, department)),
+                patient, PaymentStatus.UNPAID, 0L, 10000L, LocalDateTime.now()).getPaymentId();
+        reviewItemService.record("RULE_X", "PAYMENT", paymentId, "설명", "2026-12-16");
+        long itemId = jdbc.queryForObject("SELECT item_id FROM ai_review_item WHERE target_id = ?", Long.class, paymentId);
         AiReviewDecisionRequest approve = new AiReviewDecisionRequest(true, "확인");
         jdbc.execute("RENAME TABLE audit_log TO audit_log_moved");
 

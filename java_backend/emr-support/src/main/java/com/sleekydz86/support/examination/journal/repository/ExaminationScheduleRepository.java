@@ -11,16 +11,16 @@ import java.util.List;
 @Repository
 public interface ExaminationScheduleRepository extends BaseRepository<ExaminationScheduleEntity, Long> {
 
-    @Query("SELECT s FROM Examination_Schedule s WHERE s.patientEntity.patientNo.value = :patientNo")
-    List<ExaminationScheduleEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);
+    @Query("SELECT s FROM Examination_Schedule s WHERE s.patientEntity.patientNo.value = :patientNo AND s.inttCd = :inttCd")
+    List<ExaminationScheduleEntity> findByPatientEntity_PatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
 
-    List<ExaminationScheduleEntity> findByExaminationEntity_ExaminationId(Long examinationId);
+    List<ExaminationScheduleEntity> findByExaminationEntity_ExaminationIdAndInttCd(Long examinationId, String inttCd);
 
     List<ExaminationScheduleEntity> findByTreatmentEntity_TreatmentId(Long treatmentId);
 
     List<ExaminationScheduleEntity> findByUserEntity_Id(Long userId);
 
-    List<ExaminationScheduleEntity> findByExaminationDate(LocalDate date);
+    List<ExaminationScheduleEntity> findByExaminationDateAndInttCd(LocalDate date, String inttCd);
 
     List<ExaminationScheduleEntity> findByExaminationDateBetween(LocalDate start, LocalDate end);
 }

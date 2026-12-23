@@ -14,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -59,7 +58,7 @@ class AiPatientHistoryReadAuditTest {
         mockMvc = MockMvcBuilders.standaloneSetup(
                         new AIAgentController(analysisService, mock(AIRecommendationService.class), mock(AIReportService.class)))
                 .setCustomArgumentResolvers(authUser)
-                .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment()))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 

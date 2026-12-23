@@ -19,7 +19,6 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -217,7 +216,7 @@ class TreatmentReadAuditTest {
         };
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new TreatmentController(mockedService, null, null))
                 .setCustomArgumentResolvers(authUser, new PageableHandlerMethodArgumentResolver())
-                .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment()))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
 
         // when

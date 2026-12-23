@@ -1,5 +1,10 @@
 package com.sleekydz86.domain.institution.service;
 
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.security.jwt.TokenBlacklistService;
+import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -19,6 +24,9 @@ import java.util.List;
 public class InstitutionService {
 
     private final InstitutionRepository institutionRepository;
+    private final UserInstitutionRepository userInstitutionRepository;
+    private final TokenBlacklistService tokenBlacklistService;
+    private final AuditService auditService;
 
     @Transactional
     public InstitutionResponse create(InstitutionCreateRequest request) {
@@ -131,21 +139,24 @@ public class InstitutionService {
     }
 
     @Transactional
-    public InstitutionResponse activate(Long institutionId) {
+    public InstitutionResponse activate(Long actorId, Long institutionId) {
         InstitutionEntity institution = institutionRepository.findById(institutionId)
                 .orElseThrow(() -> new NotFoundException("기관을 찾을 수 없습니다."));
 
         institution.activate();
+        recordStatus(actorId, institution, "사용 중지", "사용");
         InstitutionEntity saved = institutionRepository.save(institution);
         return InstitutionResponse.from(saved);
     }
 
     @Transactional
-    public InstitutionResponse deactivate(Long institutionId) {
+    public InstitutionResponse deactivate(Long actorId, Long institutionId) {
         InstitutionEntity institution = institutionRepository.findById(institutionId)
                 .orElseThrow(() -> new NotFoundException("기관을 찾을 수 없습니다."));
 
         institution.deactivate();
+        recordStatus(actorId, institution, "사용", "사용 중지");
+        revokeStaffSessions(institution.getInstitutionCode());
         InstitutionEntity saved = institutionRepository.save(institution);
         return InstitutionResponse.from(saved);
     }
@@ -159,8 +170,30 @@ public class InstitutionService {
     }
 
 
+    private void recordStatus(Long actorId, InstitutionEntity institution, String before, String after) {
+        auditService.logAuditRequired(actorId, "UPDATE", "InstitutionStatus",
+                String.valueOf(institution.getInstitutionId()), before, after, null, null);
+    }
+
+    private void revokeStaffSessions(String institutionCode) {
+        List<Long> staff = userInstitutionRepository.findStaffIdsByInstitutionCode(institutionCode);
+        staff.forEach(tokenBlacklistService::revokeUserTokens);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    staff.forEach(tokenBlacklistService::revokeUserTokens);
+                }
+            });
+        }
+    }
+
     public boolean existsByCode(String institutionCode) {
         return institutionRepository.existsByInstitutionCode(institutionCode);
+    }
+
+    public List<String> findActiveCodesOf(Long userId) {
+        return userInstitutionRepository.findActiveInstitutionCodesByUserId(userId);
     }
 
     public boolean existsActiveByCode(String institutionCode) {

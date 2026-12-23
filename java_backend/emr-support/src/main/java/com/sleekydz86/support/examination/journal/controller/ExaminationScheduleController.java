@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleRegisterRequest;
 import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleResponse;
@@ -31,6 +32,8 @@ public class ExaminationScheduleController {
                     "message", "검사 일정이 등록되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "검사 일정 등록 실패",
@@ -56,6 +59,8 @@ public class ExaminationScheduleController {
                     "message", "검사 일정 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
                     "message", "검사 일정 조회 실패",
@@ -141,6 +146,8 @@ public class ExaminationScheduleController {
                     "message", "검사 일정이 수정되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "검사 일정 수정 실패",
@@ -151,13 +158,15 @@ public class ExaminationScheduleController {
 
     @DeleteMapping("/{scheduleId}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
-    public ResponseEntity<Map<String, Object>> deleteSchedule(@PathVariable Long scheduleId) {
+    public ResponseEntity<Map<String, Object>> deleteSchedule(@AuthUser Long actorId, @PathVariable Long scheduleId, @RequestParam(required = false) String reason) {
         try {
-            ExaminationScheduleResponse response = scheduleService.deleteSchedule(scheduleId);
+            ExaminationScheduleResponse response = scheduleService.deleteSchedule(actorId, scheduleId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "검사 일정이 삭제되었습니다.",
                     "deletedSchedule", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "검사 일정 삭제 실패",

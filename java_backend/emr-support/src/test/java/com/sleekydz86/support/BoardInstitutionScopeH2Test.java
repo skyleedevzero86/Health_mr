@@ -153,16 +153,18 @@ class BoardInstitutionScopeH2Test {
     }
 
     @Test
-    @DisplayName("관리자 통계도 공통 공지만 센다")
+    @DisplayName("관리자 통계는 고른 병원 글과 공통 공지만 센다")
     void adminStatisticsDoNotBypass() {
         // given
         actAsAdmin();
+        TenantContext.setTenantIds(List.of("T002"));
+        TenantContext.setTenantId("T002");
 
         // when
         BoardStatisticsResponse stats = boardStatisticsService.getAdminStatistics(null, null, admin.getId());
 
         // then
-        assertThat(stats.getTotalBoards()).isEqualTo(1L);
+        assertThat(stats.getTotalBoards()).isEqualTo(3L);
     }
 
     @Test

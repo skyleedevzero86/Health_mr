@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.statistics.department.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.treatment.inpatient.statistics.service.MedicalFeeCalculator;
 import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
@@ -125,7 +126,7 @@ public class TreatmentDepartmentStatisticsService {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
-        List<TreatmentEntity> allTreatments = treatmentRepository.findByTreatmentDateBetween(start, end);
+        List<TreatmentEntity> allTreatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
         List<TreatmentEntity> treatments = treatmentFilter.filterTreatments(
                 allTreatments, departmentName, regionCode);
 
@@ -151,7 +152,7 @@ public class TreatmentDepartmentStatisticsService {
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
         List<TreatmentEntity> treatments =
-                treatmentRepository.findByTreatmentDateBetween(start, end);
+                treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
 
         Map<String, DepartmentStatistics> statistics = treatments.stream()
                 .filter(t -> t.getDepartmentEntity() != null)
@@ -197,7 +198,7 @@ public class TreatmentDepartmentStatisticsService {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
-        List<TreatmentEntity> allTreatments = treatmentRepository.findByTreatmentDateBetween(start, end);
+        List<TreatmentEntity> allTreatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
         List<TreatmentEntity> treatments = treatmentFilter.filterTreatments(
                 allTreatments, null, regionCode);
 
@@ -245,7 +246,7 @@ public class TreatmentDepartmentStatisticsService {
         LocalDateTime start = startDate.atStartOfDay();
         LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
-        List<TreatmentEntity> allTreatments = treatmentRepository.findByTreatmentDateBetween(start, end);
+        List<TreatmentEntity> allTreatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
         List<TreatmentEntity> treatments = treatmentFilter.filterTreatments(
                 allTreatments, departmentName, null);
 
@@ -364,7 +365,7 @@ public class TreatmentDepartmentStatisticsService {
     }
 
     private String buildCacheKey(TreatmentDepartmentStatisticsRequest request) {
-        return CACHE_PREFIX +
+        return CACHE_PREFIX + TenantContext.requireTenantId() + ":" +
                 request.getYear() + ":" +
                 (request.getDepartmentName() != null ? request.getDepartmentName() : "") + ":" +
                 (request.getRegionCode() != null ? request.getRegionCode() : "");

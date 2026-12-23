@@ -1,5 +1,10 @@
 package com.sleekydz86.support.examination;
 
+import com.sleekydz86.core.audit.service.AuditService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import java.util.List;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.support.equipment.entity.EquipmentEntity;
 import com.sleekydz86.support.equipment.repository.EquipmentRepository;
 import com.sleekydz86.support.examination.dto.ExaminationUpdateRequest;
@@ -19,7 +24,19 @@ import static org.mockito.Mockito.when;
 class ExaminationUpdateTest {
 
     private final ExaminationRepository examinations = mock(ExaminationRepository.class);
-    private final ExaminationService service = new ExaminationService(examinations, mock(EquipmentRepository.class));
+    private final ExaminationService service = new ExaminationService(examinations, mock(EquipmentRepository.class), mock(AuditService.class));
+
+    @BeforeEach
+    void enterInstitution() {
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of("T001"));
+        TenantContext.setTenantId("T001");
+    }
+
+    @AfterEach
+    void leaveInstitution() {
+        TenantContext.clear();
+    }
 
     private ExaminationEntity stored() {
         ExaminationEntity entity = ExaminationEntity.builder()

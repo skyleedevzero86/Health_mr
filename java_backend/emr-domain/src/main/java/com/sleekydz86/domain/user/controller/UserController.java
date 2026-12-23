@@ -27,10 +27,11 @@ public class UserController {
     private final UserService userService;
 
     @GetMapping
-    @AuthRole(roles = {"ADMIN"})
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Page<UserResponse>> getAllUsers(
+            @AuthUser Long actorId,
             @PageableDefault(size = 20, sort = "createdDate") Pageable pageable) {
-        Page<UserEntity> users = userService.getAllUsers(pageable);
+        Page<UserEntity> users = userService.getAllUsers(actorId, pageable);
         Page<UserResponse> response = users.map(UserResponse::from);
         return ResponseEntity.ok(response);
     }
@@ -44,8 +45,8 @@ public class UserController {
 
     @PostMapping
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<UserResponse> createUser(@Valid @RequestBody UserCreateRequest request) {
-        UserEntity user = userService.createUser(request);
+    public ResponseEntity<UserResponse> createUser(@AuthUser Long actorId, @Valid @RequestBody UserCreateRequest request) {
+        UserEntity user = userService.createUser(actorId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(user));
     }
 
@@ -56,12 +57,12 @@ public class UserController {
             @PathVariable Long userId,
             @Valid @RequestBody UserUpdateRequest request) {
         requireSelfOrAdmin(actorId, userId, authentication);
-        UserEntity user = userService.updateUser(userId, request);
+        UserEntity user = userService.updateUser(actorId, userId, request);
         return ResponseEntity.ok(UserResponse.from(user));
     }
 
     @PutMapping("/{userId}/department")
-    @AuthRole(roles = {"ADMIN"})
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<UserResponse> changeDepartment(@AuthUser Long actorId,
                                                          @PathVariable Long userId,
                                                          @Valid @RequestBody UserDepartmentRequest request) {
@@ -70,8 +71,8 @@ public class UserController {
 
     @DeleteMapping("/{userId}")
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Void> deleteUser(@PathVariable Long userId) {
-        userService.deleteUser(userId);
+    public ResponseEntity<Void> deleteUser(@AuthUser Long actorId, @PathVariable Long userId) {
+        userService.deleteUser(actorId, userId);
         return ResponseEntity.noContent().build();
     }
 
@@ -90,39 +91,41 @@ public class UserController {
     @PostMapping("/{userId}/reset-password")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> resetPassword(
+            @AuthUser Long actorId,
             @PathVariable Long userId,
             @Valid @RequestBody PasswordResetRequest request) {
-        userService.resetPassword(userId, request.getNewPassword());
+        userService.resetPassword(actorId, userId, request.getNewPassword());
         return ResponseEntity.ok().build();
     }
 
     @PostMapping("/{userId}/activate")
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Void> activateUser(@PathVariable Long userId) {
-        userService.activateUser(userId);
+    public ResponseEntity<Void> activateUser(@AuthUser Long actorId, @PathVariable Long userId) {
+        userService.activateUser(actorId, userId);
         return ResponseEntity.ok().build();
     }
 
     @PostMapping("/{userId}/deactivate")
-    @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Void> deactivateUser(@PathVariable Long userId) {
-        userService.deactivateUser(userId);
+    @AuthRole(roles = {"ADMIN", "STAFF"})
+    public ResponseEntity<Void> deactivateUser(@AuthUser Long actorId, @PathVariable Long userId) {
+        userService.deactivateUser(actorId, userId);
         return ResponseEntity.ok().build();
     }
 
     @PostMapping("/{userId}/retire")
-    @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Void> retireUser(@PathVariable Long userId) {
-        userService.retireUser(userId);
+    @AuthRole(roles = {"ADMIN", "STAFF"})
+    public ResponseEntity<Void> retireUser(@AuthUser Long actorId, @PathVariable Long userId) {
+        userService.retireUser(actorId, userId);
         return ResponseEntity.ok().build();
     }
 
     @PostMapping("/{userId}/rehire")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<UserResponse> requestRehire(
+            @AuthUser Long actorId,
             @PathVariable Long userId,
             @Valid @RequestBody UserRehireRequest request) {
-        return ResponseEntity.ok(UserResponse.from(userService.requestRehire(userId, request)));
+        return ResponseEntity.ok(UserResponse.from(userService.requestRehire(actorId, userId, request)));
     }
 
     @GetMapping("/{userId}/employment-histories")
@@ -153,9 +156,9 @@ public class UserController {
     }
 
     @GetMapping("/approved/waitlist")
-    @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<List<WaitUserResponse>> getUsersToBeApproved() {
-        List<UserEntity> users = userService.getUsersToBeApproved();
+    @AuthRole(roles = {"ADMIN", "STAFF"})
+    public ResponseEntity<List<WaitUserResponse>> getUsersToBeApproved(@AuthUser Long actorId) {
+        List<UserEntity> users = userService.getUsersToBeApproved(actorId);
         List<WaitUserResponse> response = users.stream()
                 .map(WaitUserResponse::from)
                 .collect(Collectors.toList());
@@ -163,9 +166,9 @@ public class UserController {
     }
 
     @PostMapping("/approved/role")
-    @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Void> approvedRole(@Valid @RequestBody WaitApprovedRequest request) {
-        userService.approveUserWithInstitutions(request);
+    @AuthRole(roles = {"ADMIN", "STAFF"})
+    public ResponseEntity<Void> approvedRole(@AuthUser Long actorId, @Valid @RequestBody WaitApprovedRequest request) {
+        userService.approveUserWithInstitutions(actorId, request);
         return ResponseEntity.ok().build();
     }
 

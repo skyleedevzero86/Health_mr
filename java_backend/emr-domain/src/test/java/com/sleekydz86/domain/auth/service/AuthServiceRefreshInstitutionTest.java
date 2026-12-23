@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.auth.service;
 
+import static org.mockito.Mockito.when;
 import com.sleekydz86.core.common.exception.custom.UnauthorizedException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.security.jwt.JwtUtil;
@@ -68,6 +69,7 @@ class AuthServiceRefreshInstitutionTest {
         user = mock(UserEntity.class);
         lenient().when(user.getId()).thenReturn(USER_ID);
         lenient().when(user.canLogin()).thenReturn(true);
+        lenient().when(institutionService.existsActiveByCode(anyString())).thenReturn(true);
         lenient().when(refreshTokenService.consumeRefreshToken(OLD)).thenReturn(USER_ID);
         lenient().when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         lenient().when(tokenBlacklistService.isUserTokenRevoked(anyLong(), any())).thenReturn(false);
@@ -115,6 +117,21 @@ class AuthServiceRefreshInstitutionTest {
         verify(jwtUtil, never()).generateTokens(any(), any());
         verify(jwtUtil, never()).generateTokens(any());
         verify(refreshTokenService, never()).saveRefreshToken(anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("사용이 중지된 병원의 직원은 갱신 토큰으로 새 토큰을 받지 못한다")
+    void suspendedInstitutionStaffCannotRefresh() {
+        // given
+        givenRefreshTokenInstitution("T001");
+        givenMemberships("T001", List.of("T001"));
+        when(institutionService.existsActiveByCode("T001")).thenReturn(false);
+
+        // when
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> authService.refreshToken(OLD));
+
+        // then
+        assertReauthenticationRequired(thrown);
     }
 
     @Test

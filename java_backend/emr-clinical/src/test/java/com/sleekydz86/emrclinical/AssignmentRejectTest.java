@@ -7,14 +7,10 @@ import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.user.entity.UserEntity;
-import com.sleekydz86.domain.user.entity.UserInstitution;
-import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
 import com.sleekydz86.domain.user.service.UserService;
 import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInAssignmentHistoryEntity;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
-import com.sleekydz86.emrclinical.checkin.entity.CheckInReassignGrantEntity;
-import com.sleekydz86.emrclinical.checkin.repository.CheckInReassignGrantRepository;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInAssignmentHistoryRepository;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInRejectionRepository;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInRepository;
@@ -53,10 +49,8 @@ class AssignmentRejectTest {
     private final DoctorAssigner assigner = mock(DoctorAssigner.class);
     private final ResponsibleNurses responsible = mock(ResponsibleNurses.class);
     private final AssignmentNotifier notifier = mock(AssignmentNotifier.class);
-    private final CheckInReassignGrantRepository grants = mock(CheckInReassignGrantRepository.class);
-    private final UserInstitutionRepository memberships = mock(UserInstitutionRepository.class);
     private final AssignmentService service = new AssignmentService(checkIns, rejections, histories, treatments,
-            null, null, assigner, responsible, notifier, mock(AuditService.class), grants, new com.sleekydz86.domain.user.service.UserMembershipQuery(null, memberships));
+            null, null, assigner, responsible, notifier, mock(AuditService.class));
 
     @BeforeEach
     void setUp() {
@@ -103,7 +97,7 @@ class AssignmentRejectTest {
         when(checkIns.findByPatientNoAndInttCd(7L, "T001")).thenReturn(List.of(checkIn));
         when(responsible.find("T001", 3L, 5L)).thenReturn(List.of(21L));
         AssignmentService target = new AssignmentService(checkIns, rejections, histories, treatments,
-                users, null, assigner, responsible, notifier, mock(AuditService.class), grants, new com.sleekydz86.domain.user.service.UserMembershipQuery(null, memberships));
+                users, null, assigner, responsible, notifier, mock(AuditService.class));
 
         // when
         var found = target.findForPatient(22L, 7L);
@@ -175,44 +169,38 @@ class AssignmentRejectTest {
         verify(checkIn, never()).reassign(any());
     }
 
-    private void enterAsAdmin() {
+    private void enterAsAdmin(String selectedInstitution) {
         TenantContext.clear();
         TenantContext.setAdmin(true);
-    }
-
-    private void grant(Long userId, boolean member) {
-        when(grants.findByUserIdAndActiveMarker(userId, 1)).thenReturn(List.of(CheckInReassignGrantEntity.builder()
-                .inttCd("T001").userId(userId).activeMarker(1).build()));
-        when(memberships.findByUserIdAndInstitutionCode(userId, "T001"))
-                .thenReturn(member ? Optional.of(mock(UserInstitution.class)) : Optional.empty());
+        TenantContext.setTenantId(selectedInstitution);
     }
 
     @Test
-    @DisplayName("권한 부여가 없거나 소속이 아닌 관리자는 다시 배정할 수 없다")
-    void adminNeedsGrantAndMembership() {
+    @DisplayName("병원을 고르지 않았거나 다른 병원을 고른 관리자는 다시 배정할 수 없다")
+    void adminNeedsSelectedInstitution() {
         // given
         CheckInEntity checkIn = pendingCheckIn(9L, RoleType.STAFF);
-        enterAsAdmin();
-        grant(31L, false);
 
         // when then
+        enterAsAdmin(null);
         assertThatThrownBy(() -> service.reassign(30L, 1L, 6L, "업무 조정")).isInstanceOf(ForbiddenException.class);
-        assertThatThrownBy(() -> service.reassign(31L, 1L, 6L, "업무 조정")).isInstanceOf(ForbiddenException.class);
+        enterAsAdmin("T002");
+        assertThatThrownBy(() -> service.reassign(30L, 1L, 6L, "업무 조정"))
+                .isInstanceOf(com.sleekydz86.core.common.exception.custom.NotFoundException.class);
         verify(checkIn, never()).reassign(any());
     }
 
     @Test
-    @DisplayName("권한과 소속이 있는 관리자는 사유를 남기고 다시 배정한다")
-    void grantedAdminReassigns() {
+    @DisplayName("병원을 고른 관리자는 사유를 남기고 다시 배정한다")
+    void selectedAdminReassigns() {
         // given
         CheckInEntity checkIn = pendingCheckIn(9L, RoleType.STAFF);
-        enterAsAdmin();
-        grant(31L, true);
+        enterAsAdmin("T001");
         UserService users = mock(UserService.class);
         when(users.getUserById(6L)).thenReturn(mock(UserEntity.class));
         when(assigner.candidates("T001", 3L, Set.of())).thenReturn(List.of(6L));
         AssignmentService target = new AssignmentService(checkIns, rejections, histories, treatments,
-                users, null, assigner, responsible, notifier, mock(AuditService.class), grants, new com.sleekydz86.domain.user.service.UserMembershipQuery(null, memberships));
+                users, null, assigner, responsible, notifier, mock(AuditService.class));
 
         // when
         target.reassign(31L, 1L, 6L, "업무 조정");
@@ -227,12 +215,11 @@ class AssignmentRejectTest {
     }
 
     @Test
-    @DisplayName("권한이 있는 관리자도 사유 없이는 다시 배정할 수 없다")
+    @DisplayName("병원을 고른 관리자도 사유 없이는 다시 배정할 수 없다")
     void adminNeedsReason() {
         // given
         CheckInEntity checkIn = pendingCheckIn(9L, RoleType.STAFF);
-        enterAsAdmin();
-        grant(31L, true);
+        enterAsAdmin("T001");
 
         // when then
         assertThatThrownBy(() -> service.reassign(31L, 1L, 6L, " ")).isInstanceOf(BusinessException.class);
@@ -257,7 +244,7 @@ class AssignmentRejectTest {
         when(checkIns.findCarriedOver(LocalDate.now(), "T001")).thenReturn(List.of(checkIn));
         AssignmentService target = new AssignmentService(checkIns, rejections, histories, treatments,
                 users, mock(com.sleekydz86.domain.user.repository.UserRepository.class), assigner, responsible,
-                notifier, mock(AuditService.class), grants, new com.sleekydz86.domain.user.service.UserMembershipQuery(null, memberships));
+                notifier, mock(AuditService.class));
 
         // when
         var found = target.findToday(21L);

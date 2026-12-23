@@ -13,8 +13,7 @@ public record CustomErrorResponse(
         String errorCode,
         LocalDateTime timestamp,
         String path,
-        Map<String, Object> details,
-        String stackTrace
+        Map<String, Object> details
 ) {
     public static CustomErrorResponse of(int status, String message, String errorCode, String path) {
         return CustomErrorResponse.builder()
@@ -36,16 +35,4 @@ public record CustomErrorResponse(
                 .details(details)
                 .build();
     }
-
-    public static CustomErrorResponse of(int status, String message, String errorCode, String path, String stackTrace) {
-        return CustomErrorResponse.builder()
-                .status(status)
-                .message(message)
-                .errorCode(errorCode)
-                .timestamp(LocalDateTime.now())
-                .path(path)
-                .stackTrace(stackTrace)
-                .build();
-    }
 }
-

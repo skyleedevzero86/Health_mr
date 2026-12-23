@@ -4,7 +4,6 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
 import com.sleekydz86.finance.contract.dto.*;
 import com.sleekydz86.finance.contract.entity.ContractEntity;
-import com.sleekydz86.finance.contract.repository.ContractRepository;
 import com.sleekydz86.finance.contract.service.ContractService;
 import com.sleekydz86.finance.contract.service.ContractStatisticsService;
 import com.sleekydz86.finance.type.ContractStatus;
@@ -30,7 +29,6 @@ public class ContractController {
     private final ContractService contractService;
     private final ContractStatisticsService contractStatisticsService;
     private final ExcelExportService excelExportService;
-    private final ContractRepository contractRepository;
 
     @GetMapping("/list")
     @AuthRole({"STAFF", "ADMIN"})
@@ -131,7 +129,7 @@ public class ContractController {
     @AuthRole({"STAFF", "ADMIN"})
     public void exportContracts(HttpServletResponse response) throws IOException {
 
-        List<ContractEntity> contracts = contractRepository.findAll();
+        List<ContractEntity> contracts = contractService.getContractsForExport();
 
         List<String> headers = List.of(
                 "계약처코드", "계약처명", "계약관계", "전화번호", "할인율",

@@ -1,5 +1,8 @@
 package com.sleekydz86.emrclinical.prescription.statistics;
 
+import java.util.List;
+import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.prescription.repository.PrescriptionRepository;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import com.sleekydz86.emrclinical.types.PrescriptionType;
@@ -7,7 +10,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -19,124 +21,41 @@ public class PrescriptionStatisticsService {
     private final PrescriptionRepository prescriptionRepository;
 
     public PrescriptionStatisticsResponse getDailyStatistics(LocalDate date) {
-        LocalDateTime start = date.atStartOfDay();
-        LocalDateTime end = date.atTime(23, 59, 59);
-
-        Long totalCount = prescriptionRepository.countByDateRange(start, end);
-        Long prescribedCount = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.PRESCRIBED)
-                .count();
-        Long dispensedCount = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.DISPENSED)
-                .count();
-        Long pendingCount = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.PENDING)
-                .count();
-        Long cancelledCount = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.CANCELLED)
-                .count();
-
-        Map<PrescriptionType, Long> typeCount = new HashMap<>();
-        for (PrescriptionType type : PrescriptionType.values()) {
-            long count = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                    .filter(p -> p.getPrescriptionType() == type)
-                    .count();
-            typeCount.put(type, count);
-        }
-
-        return PrescriptionStatisticsResponse.builder()
-                .date(date)
-                .totalCount(totalCount)
-                .prescribedCount(prescribedCount)
-                .dispensedCount(dispensedCount)
-                .pendingCount(pendingCount)
-                .cancelledCount(cancelledCount)
-                .typeCount(typeCount)
-                .build();
+        return summarize(findInInstitution(date, date)).date(date).build();
     }
 
     public PrescriptionStatisticsResponse getPeriodStatistics(LocalDate startDate, LocalDate endDate) {
-        LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
-
-        Long totalCount = prescriptionRepository.countByDateRange(start, end);
-        Long prescribedCount = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.PRESCRIBED)
-                .count();
-        Long dispensedCount = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.DISPENSED)
-                .count();
-        Long pendingCount = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.PENDING)
-                .count();
-        Long cancelledCount = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.CANCELLED)
-                .count();
-
-        Map<PrescriptionType, Long> typeCount = new HashMap<>();
-        for (PrescriptionType type : PrescriptionType.values()) {
-            long count = prescriptionRepository.findByPrescriptionDateBetween(start, end).stream()
-                    .filter(p -> p.getPrescriptionType() == type)
-                    .count();
-            typeCount.put(type, count);
-        }
-
-        return PrescriptionStatisticsResponse.builder()
-                .startDate(startDate)
-                .endDate(endDate)
-                .totalCount(totalCount)
-                .prescribedCount(prescribedCount)
-                .dispensedCount(dispensedCount)
-                .pendingCount(pendingCount)
-                .cancelledCount(cancelledCount)
-                .typeCount(typeCount)
-                .build();
+        return summarize(findInInstitution(startDate, endDate)).startDate(startDate).endDate(endDate).build();
     }
 
     public PrescriptionStatisticsResponse getDoctorStatistics(Long doctorId, LocalDate startDate, LocalDate endDate) {
-        LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
+        List<PrescriptionEntity> prescriptions = findInInstitution(startDate, endDate).stream()
+                .filter(p -> p.getPrescriptionDoc() != null && doctorId.equals(p.getPrescriptionDoc().getId()))
+                .toList();
+        return summarize(prescriptions).doctorId(doctorId).startDate(startDate).endDate(endDate).build();
+    }
 
-        Long totalCount = prescriptionRepository.findByPrescriptionDoc_Id(doctorId).stream()
-                .filter(p -> p.getPrescriptionDate().isAfter(start) && p.getPrescriptionDate().isBefore(end))
-                .count();
-        Long prescribedCount = prescriptionRepository.findByPrescriptionDoc_Id(doctorId).stream()
-                .filter(p -> p.getPrescriptionDate().isAfter(start) && p.getPrescriptionDate().isBefore(end))
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.PRESCRIBED)
-                .count();
-        Long dispensedCount = prescriptionRepository.findByPrescriptionDoc_Id(doctorId).stream()
-                .filter(p -> p.getPrescriptionDate().isAfter(start) && p.getPrescriptionDate().isBefore(end))
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.DISPENSED)
-                .count();
-        Long pendingCount = prescriptionRepository.findByPrescriptionDoc_Id(doctorId).stream()
-                .filter(p -> p.getPrescriptionDate().isAfter(start) && p.getPrescriptionDate().isBefore(end))
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.PENDING)
-                .count();
-        Long cancelledCount = prescriptionRepository.findByPrescriptionDoc_Id(doctorId).stream()
-                .filter(p -> p.getPrescriptionDate().isAfter(start) && p.getPrescriptionDate().isBefore(end))
-                .filter(p -> p.getPrescriptionStatus() == PrescriptionStatus.CANCELLED)
-                .count();
+    private List<PrescriptionEntity> findInInstitution(LocalDate startDate, LocalDate endDate) {
+        return prescriptionRepository.findByPeriodAndInttCd(
+                startDate.atStartOfDay(), endDate.atTime(23, 59, 59), TenantContext.requireTenantId());
+    }
 
+    private PrescriptionStatisticsResponse.PrescriptionStatisticsResponseBuilder summarize(
+            List<PrescriptionEntity> prescriptions) {
         Map<PrescriptionType, Long> typeCount = new HashMap<>();
         for (PrescriptionType type : PrescriptionType.values()) {
-            long count = prescriptionRepository.findByPrescriptionDoc_Id(doctorId).stream()
-                    .filter(p -> p.getPrescriptionDate().isAfter(start) && p.getPrescriptionDate().isBefore(end))
-                    .filter(p -> p.getPrescriptionType() == type)
-                    .count();
-            typeCount.put(type, count);
+            typeCount.put(type, prescriptions.stream().filter(p -> p.getPrescriptionType() == type).count());
         }
-
         return PrescriptionStatisticsResponse.builder()
-                .doctorId(doctorId)
-                .startDate(startDate)
-                .endDate(endDate)
-                .totalCount(totalCount)
-                .prescribedCount(prescribedCount)
-                .dispensedCount(dispensedCount)
-                .pendingCount(pendingCount)
-                .cancelledCount(cancelledCount)
-                .typeCount(typeCount)
-                .build();
+                .totalCount((long) prescriptions.size())
+                .prescribedCount(countOf(prescriptions, PrescriptionStatus.PRESCRIBED))
+                .dispensedCount(countOf(prescriptions, PrescriptionStatus.DISPENSED))
+                .pendingCount(countOf(prescriptions, PrescriptionStatus.PENDING))
+                .cancelledCount(countOf(prescriptions, PrescriptionStatus.CANCELLED))
+                .typeCount(typeCount);
+    }
+
+    private static Long countOf(List<PrescriptionEntity> prescriptions, PrescriptionStatus status) {
+        return prescriptions.stream().filter(p -> p.getPrescriptionStatus() == status).count();
     }
 }
-

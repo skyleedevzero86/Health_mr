@@ -1,5 +1,8 @@
 package com.sleekydz86.support.healthcheckup.service;
 
+import java.util.ArrayList;
+import org.springframework.data.domain.PageImpl;
+import com.sleekydz86.support.healthcheckup.dto.HealthCheckupInstitutionPage;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -38,14 +41,13 @@ public class HealthCheckupInstitutionService {
 
         String cacheKey = buildCacheKey(request);
         
-        @SuppressWarnings("unchecked")
-        Page<HealthCheckupInstitutionResponse> cached = 
-                (Page<HealthCheckupInstitutionResponse>) redisTemplate.opsForValue().get(cacheKey);
-        if (cached != null) {
-            return cached;
-        }
-
         Pageable pageable = PageRequest.of(request.getPage(), request.getSize());
+
+        HealthCheckupInstitutionPage cached =
+                (HealthCheckupInstitutionPage) redisTemplate.opsForValue().get(cacheKey);
+        if (cached != null) {
+            return new PageImpl<>(cached.getContent(), pageable, cached.getTotalElements());
+        }
 
         Page<HealthCheckupInstitutionEntity> institutions =
             institutionRepository.searchInstitutions(
@@ -58,7 +60,8 @@ public class HealthCheckupInstitutionService {
 
         Page<HealthCheckupInstitutionResponse> result = institutions.map(HealthCheckupInstitutionResponse::from);
         
-        redisTemplate.opsForValue().set(cacheKey, result, CACHE_TTL, TimeUnit.SECONDS);
+        redisTemplate.opsForValue().set(cacheKey, new HealthCheckupInstitutionPage(
+                new ArrayList<>(result.getContent()), result.getTotalElements()), CACHE_TTL, TimeUnit.SECONDS);
         
         return result;
     }
@@ -66,7 +69,7 @@ public class HealthCheckupInstitutionService {
     public List<HealthCheckupInstitutionRecommendationResponse> recommendInstitutions(
             Long patientNo) {
 
-        PatientEntity patient = patientService.getPatientByNo(patientNo);
+        PatientEntity patient = patientService.getPatientInInstitution(patientNo);
         String patientAddress = patient.getPatientAddress();
 
         if (patientAddress == null || patientAddress.isBlank()) {

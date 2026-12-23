@@ -1,5 +1,7 @@
 package com.sleekydz86.domain.message.service;
 
+import com.sleekydz86.domain.user.service.UserMembershipQuery;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.domain.common.service.BaseService;
@@ -29,6 +31,7 @@ public class MessageService implements BaseService<MessageEntity, Long> {
     private final MessageRepository messageRepository;
     private final MessageReadRepository messageReadRepository;
     private final UserRepository userRepository;
+    private final UserMembershipQuery membershipQuery;
     private final MessageFactory messageFactory;
     private final MessageDomainService messageDomainService;
     private final EventPublisher eventPublisher;
@@ -38,8 +41,7 @@ public class MessageService implements BaseService<MessageEntity, Long> {
         UserEntity sender = userRepository.findById(senderId)
                 .orElseThrow(() -> new NotFoundException("발신자를 찾을 수 없습니다."));
 
-        UserEntity receiver = userRepository.findById(request.getReceiverId())
-                .orElseThrow(() -> new NotFoundException("수신자를 찾을 수 없습니다."));
+        UserEntity receiver = findReceiver(request.getReceiverId());
 
         messageDomainService.validateMessageSend(sender, receiver);
 
@@ -70,8 +72,8 @@ public class MessageService implements BaseService<MessageEntity, Long> {
         MessageEntity message = messageRepository.findByMessageId(messageId)
                 .orElseThrow(() -> new NotFoundException("메시지를 찾을 수 없습니다."));
 
-        if (!messageDomainService.canReadMessage(message, userId)) {
-            throw new IllegalArgumentException("메시지를 조회할 권한이 없습니다.");
+        if (!messageDomainService.canReadMessage(message, userId) || !isVisibleHere(message)) {
+            throw new NotFoundException("메시지를 찾을 수 없습니다.");
         }
 
         if (message.isDeleted()) {
@@ -108,6 +110,7 @@ public class MessageService implements BaseService<MessageEntity, Long> {
         List<MessageEntity> messages = messageRepository
                 .findBySender_IdAndSenderDeletedFalse(userId);
         List<MessageResponse> responses = messages.stream()
+                .filter(MessageService::isVisibleHere)
                 .map(MessageResponse::from)
                 .collect(Collectors.toList());
         return MessageListResponse.of(responses);
@@ -117,6 +120,7 @@ public class MessageService implements BaseService<MessageEntity, Long> {
         List<MessageEntity> messages = messageRepository
                 .findByReceiver_IdAndReceiverDeletedFalse(userId);
         List<MessageResponse> responses = messages.stream()
+                .filter(MessageService::isVisibleHere)
                 .map(MessageResponse::from)
                 .collect(Collectors.toList());
         return MessageListResponse.of(responses);
@@ -126,6 +130,7 @@ public class MessageService implements BaseService<MessageEntity, Long> {
         List<MessageEntity> messages = messageRepository
                 .findBySender_IdOrReceiver_Id(userId, userId);
         List<MessageResponse> responses = messages.stream()
+                .filter(MessageService::isVisibleHere)
                 .filter(msg -> !msg.isDeleted())
                 .filter(msg -> {
                     if (msg.isSentBy(userId)) {
@@ -144,8 +149,8 @@ public class MessageService implements BaseService<MessageEntity, Long> {
         MessageEntity message = messageRepository.findByMessageId(messageId)
                 .orElseThrow(() -> new NotFoundException("메시지를 찾을 수 없습니다."));
 
-        if (!messageDomainService.canDeleteMessage(message, userId)) {
-            throw new IllegalArgumentException("메시지를 삭제할 권한이 없습니다.");
+        if (!messageDomainService.canDeleteMessage(message, userId) || !isVisibleHere(message)) {
+            throw new NotFoundException("메시지를 찾을 수 없습니다.");
         }
 
         if (message.isSentBy(userId)) {
@@ -156,5 +161,17 @@ public class MessageService implements BaseService<MessageEntity, Long> {
 
         messageRepository.save(message);
     }
-}
 
+    private UserEntity findReceiver(Long receiverId) {
+        String institution = TenantContext.requireTenantId();
+        return userRepository.findById(receiverId)
+                .filter(user -> user.isAdmin()
+                        || membershipQuery.findByUserIdAndInstitutionCode(receiverId, institution).isPresent())
+                .orElseThrow(() -> new NotFoundException("수신자를 찾을 수 없습니다."));
+    }
+
+    private static boolean isVisibleHere(MessageEntity message) {
+        String institution = message.getInttCd();
+        return institution == null || institution.equals(TenantContext.getTenantId());
+    }
+}

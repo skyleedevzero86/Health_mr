@@ -36,4 +36,19 @@ public interface ContractRelayRepository extends BaseRepository<ContractRelayEnt
     @Query("SELECT cr FROM Contract_relay cr " +
             "WHERE cr.patientEntity.patientNo.value = :patientNo AND cr.isActive = true")
     List<ContractRelayEntity> findActiveContractRelaysByPatientNo(@Param("patientNo") Long patientNo);
+
+    @Query("SELECT cr FROM Contract_relay cr WHERE cr.contractRelayId = :relayId AND cr.patientEntity.inttCd = :inttCd")
+    Optional<ContractRelayEntity> findByRelayIdInInstitution(@Param("relayId") Long relayId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT cr FROM Contract_relay cr WHERE cr.patientEntity.inttCd = :inttCd")
+    List<ContractRelayEntity> findAllInInstitution(@Param("inttCd") String inttCd);
+
+    @Query(value = "SELECT cr FROM Contract_relay cr WHERE cr.patientEntity.inttCd = :inttCd",
+            countQuery = "SELECT COUNT(cr) FROM Contract_relay cr WHERE cr.patientEntity.inttCd = :inttCd")
+    Page<ContractRelayEntity> findPageInInstitution(@Param("inttCd") String inttCd, Pageable pageable);
+
+    @Query("SELECT cr FROM Contract_relay cr WHERE cr.contractEntity.contractCode = :contractCode "
+            + "AND cr.patientEntity.inttCd = :inttCd")
+    List<ContractRelayEntity> findByContractCodeInInstitution(@Param("contractCode") Long contractCode,
+            @Param("inttCd") String inttCd);
 }

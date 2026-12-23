@@ -23,11 +23,16 @@ public interface TreatmentRepository extends BaseRepository<TreatmentEntity, Lon
             @Param("statuses") java.util.Collection<TreatmentStatus> statuses,
             @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 
-    @Query("SELECT DISTINCT t.treatmentDoc.id FROM Treatments t WHERE t.inttCd = :inttCd "
+    @Query("SELECT t.treatmentDoc.id AS doctorId, MAX(t.treatmentDate) AS latestDate FROM Treatments t WHERE t.inttCd = :inttCd "
             + "AND t.treatmentStatus = com.sleekydz86.emrclinical.types.TreatmentStatus.IN_PROGRESS "
-            + "AND t.treatmentDate >= :start AND t.treatmentDate < :end")
-    List<Long> findInProgressDoctorIds(@Param("inttCd") String inttCd,
-            @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+            + "AND t.treatmentDate < :end GROUP BY t.treatmentDoc.id")
+    List<InProgressDoctor> findInProgressDoctors(@Param("inttCd") String inttCd, @Param("end") LocalDateTime end);
+
+    interface InProgressDoctor {
+        Long getDoctorId();
+
+        LocalDateTime getLatestDate();
+    }
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM Treatments t WHERE t.treatmentId = :treatmentId AND t.inttCd = :inttCd")

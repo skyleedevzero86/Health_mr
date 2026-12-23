@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.user.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.sleekydz86.domain.institution.entity.InstitutionEntity;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
@@ -14,6 +15,7 @@ import com.sleekydz86.domain.common.entity.BaseEntity;
         uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "institution_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NotInstitutionOwned
 public class UserInstitution extends BaseEntity {
 
     @Id

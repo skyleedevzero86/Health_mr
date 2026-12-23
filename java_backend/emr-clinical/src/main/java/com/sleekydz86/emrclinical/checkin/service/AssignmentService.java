@@ -7,7 +7,6 @@ import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.user.entity.UserEntity;
-import com.sleekydz86.domain.user.service.UserMembershipQuery;
 import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.service.UserService;
 import com.sleekydz86.domain.user.type.RoleType;
@@ -16,10 +15,8 @@ import com.sleekydz86.emrclinical.checkin.dto.AssignmentResponse;
 import com.sleekydz86.emrclinical.checkin.entity.AssignmentAction;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInAssignmentHistoryEntity;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
-import com.sleekydz86.emrclinical.checkin.entity.CheckInReassignGrantEntity;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInRejectionEntity;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInAssignmentHistoryRepository;
-import com.sleekydz86.emrclinical.checkin.repository.CheckInReassignGrantRepository;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInRejectionRepository;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInRepository;
 import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
@@ -53,8 +50,6 @@ public class AssignmentService {
     private final ResponsibleNurses responsibleNurses;
     private final AssignmentNotifier assignmentNotifier;
     private final AuditService auditService;
-    private final CheckInReassignGrantRepository grantRepository;
-    private final UserMembershipQuery membershipQuery;
 
     @Transactional
     public List<AssignmentResponse> findToday(Long actorId) {
@@ -77,13 +72,11 @@ public class AssignmentService {
 
     private List<AssignmentResponse> findWaitingForAdmin(Long actorId) {
         UserEntity actor = userService.getUserById(actorId);
-        List<AssignmentResponse> responses = new ArrayList<>();
-        for (String institution : requireGrantedInstitutions(actorId)) {
-            List<CheckInEntity> waiting = todayAndCarriedOver(institution).stream()
-                    .filter(checkIn -> checkIn.getCheckInStatus() == CheckInStatus.PENDING && isWaiting(checkIn))
-                    .toList();
-            responses.addAll(toResponses(waiting, actor, institution, rejectionsOf(waiting)));
-        }
+        String institution = TenantContext.requireTenantId();
+        List<CheckInEntity> waiting = todayAndCarriedOver(institution).stream()
+                .filter(checkIn -> checkIn.getCheckInStatus() == CheckInStatus.PENDING && isWaiting(checkIn))
+                .toList();
+        List<AssignmentResponse> responses = toResponses(waiting, actor, institution, rejectionsOf(waiting));
         if (!responses.isEmpty()) {
             auditService.logRead(actorId, "CheckInAssignment", "today", "배정 대기 환자 확인");
         }
@@ -98,32 +91,12 @@ public class AssignmentService {
                 .toList();
     }
 
-    private List<String> requireGrantedInstitutions(Long actorId) {
-        List<String> institutions = grantRepository.findByUserIdAndActiveMarker(actorId, 1).stream()
-                .map(CheckInReassignGrantEntity::getInttCd)
-                .filter(institution -> membershipQuery
-                        .findByUserIdAndInstitutionCode(actorId, institution).isPresent())
-                .distinct()
-                .toList();
-        if (institutions.isEmpty()) {
-            throw new ForbiddenException("다시 배정 권한이 없습니다.");
-        }
-        return institutions;
-    }
-
-    private CheckInEntity findForReassign(Long actorId, Long checkInId, boolean forUpdate) {
-        List<String> institutions = TenantContext.isAdmin()
-                ? requireGrantedInstitutions(actorId)
-                : List.of(TenantContext.requireTenantId());
-        for (String institution : institutions) {
-            var found = forUpdate
-                    ? checkInRepository.findByCheckInIdAndInttCdForUpdate(checkInId, institution)
-                    : checkInRepository.findByCheckInIdAndInttCd(checkInId, institution);
-            if (found.isPresent()) {
-                return found.get();
-            }
-        }
-        throw new NotFoundException("접수를 찾을 수 없습니다. ID: " + checkInId);
+    private CheckInEntity findForReassign(Long checkInId, boolean forUpdate) {
+        String institution = TenantContext.requireTenantId();
+        return (forUpdate
+                ? checkInRepository.findByCheckInIdAndInttCdForUpdate(checkInId, institution)
+                : checkInRepository.findByCheckInIdAndInttCd(checkInId, institution))
+                .orElseThrow(() -> new NotFoundException("접수를 찾을 수 없습니다. ID: " + checkInId));
     }
 
     @Transactional
@@ -170,7 +143,7 @@ public class AssignmentService {
 
     @Transactional(readOnly = true)
     public List<AssignmentCandidateResponse> findCandidates(Long actorId, Long checkInId) {
-        CheckInEntity checkIn = findForReassign(actorId, checkInId, false);
+        CheckInEntity checkIn = findForReassign(checkInId, false);
         String institution = checkIn.getInttCd();
         List<CheckInRejectionEntity> rejections = rejectionRepository.findByCheckInId(checkInId);
         requireReassignRight(checkIn, actorId, institution, rejections);
@@ -187,7 +160,7 @@ public class AssignmentService {
         if (TenantContext.isAdmin() && note == null) {
             throw new BusinessException("관리자는 다시 배정 사유를 입력해야 합니다.");
         }
-        CheckInEntity checkIn = findForReassign(actorId, checkInId, true);
+        CheckInEntity checkIn = findForReassign(checkInId, true);
         String institution = checkIn.getInttCd();
         List<CheckInRejectionEntity> rejections = rejectionRepository.findByCheckInId(checkInId);
         requireReassignRight(checkIn, actorId, institution, rejections);

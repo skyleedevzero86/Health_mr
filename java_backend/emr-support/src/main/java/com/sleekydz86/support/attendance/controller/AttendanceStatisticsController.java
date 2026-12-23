@@ -1,5 +1,6 @@
 package com.sleekydz86.support.attendance.controller;
 
+import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.support.attendance.dto.AttendanceStatisticsResponse;
@@ -21,13 +22,16 @@ public class AttendanceStatisticsController {
     @GetMapping("/daily")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
+            @AuthUser Long actorId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate date) {
         try {
-            AttendanceStatisticsResponse response = attendanceStatisticsService.getDailyStatistics(date);
+            AttendanceStatisticsResponse response = attendanceStatisticsService.getDailyStatistics(actorId, date);
             return ResponseEntity.ok(Map.of(
                     "message", "일별 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "일별 통계 조회 실패",
@@ -39,14 +43,17 @@ public class AttendanceStatisticsController {
     @GetMapping("/weekly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getWeeklyStatistics(
+            @AuthUser Long actorId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate startDate,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate endDate) {
         try {
-            AttendanceStatisticsResponse response = attendanceStatisticsService.getWeeklyStatistics(startDate, endDate);
+            AttendanceStatisticsResponse response = attendanceStatisticsService.getWeeklyStatistics(actorId, startDate, endDate);
             return ResponseEntity.ok(Map.of(
                     "message", "주별 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "주별 통계 조회 실패",
@@ -58,14 +65,17 @@ public class AttendanceStatisticsController {
     @GetMapping("/monthly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getMonthlyStatistics(
+            @AuthUser Long actorId,
             @RequestParam int year,
             @RequestParam int month) {
         try {
-            AttendanceStatisticsResponse response = attendanceStatisticsService.getMonthlyStatistics(year, month);
+            AttendanceStatisticsResponse response = attendanceStatisticsService.getMonthlyStatistics(actorId, year, month);
             return ResponseEntity.ok(Map.of(
                     "message", "월별 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "월별 통계 조회 실패",
@@ -86,6 +96,8 @@ public class AttendanceStatisticsController {
                     "message", "사용자별 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "사용자별 통계 조회 실패",
@@ -95,16 +107,19 @@ public class AttendanceStatisticsController {
     }
 
     @GetMapping("/admin")
-    @AuthRole(roles = {"ADMIN"})
+    @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAdminStatistics(
+            @AuthUser Long actorId,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate startDate,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate endDate) {
         try {
-            AttendanceStatisticsResponse response = attendanceStatisticsService.getAdminStatistics(startDate, endDate);
+            AttendanceStatisticsResponse response = attendanceStatisticsService.getAdminStatistics(actorId, startDate, endDate);
             return ResponseEntity.ok(Map.of(
                     "message", "관리자 통계 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(Map.of(
                     "message", "관리자 통계 조회 실패",

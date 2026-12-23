@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.exception.custom.BaseException;
@@ -31,6 +32,8 @@ public class ExaminationResultController {
                     "message", "검사 결과가 등록되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "검사 결과 등록 실패",
@@ -56,6 +59,8 @@ public class ExaminationResultController {
                     "message", "검사 결과 조회 성공",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
                     "message", "검사 결과 조회 실패",
@@ -141,6 +146,8 @@ public class ExaminationResultController {
                     "message", "검사 결과가 수정되었습니다.",
                     "data", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "검사 결과 수정 실패",
@@ -151,13 +158,15 @@ public class ExaminationResultController {
 
     @DeleteMapping("/{resultId}")
     @AuthRole({ "ADMIN" })
-    public ResponseEntity<Map<String, Object>> deleteResult(@PathVariable Long resultId) {
+    public ResponseEntity<Map<String, Object>> deleteResult(@AuthUser Long actorId, @PathVariable Long resultId, @RequestParam(required = false) String reason) {
         try {
-            ExaminationResultResponse response = resultService.deleteResult(resultId);
+            ExaminationResultResponse response = resultService.deleteResult(actorId, resultId, reason);
             return ResponseEntity.ok(Map.of(
                     "message", "검사 결과가 삭제되었습니다.",
                     "deletedResult", response
             ));
+        } catch (BaseException e) {
+            throw e;
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "검사 결과 삭제 실패",

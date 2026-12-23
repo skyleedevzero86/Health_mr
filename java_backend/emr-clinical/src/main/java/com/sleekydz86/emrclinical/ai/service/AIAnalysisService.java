@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.ai.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -42,6 +43,7 @@ public class AIAnalysisService {
         LocalDateTime endDateTime = request.getEndDate().atTime(23, 59, 59);
 
         List<TreatmentEntity> treatments = treatmentRepository.findByConditions(
+                TenantContext.requireTenantId(),
                 null,
                 request.getDoctorId(),
                 request.getDepartmentId(),
@@ -129,6 +131,7 @@ public class AIAnalysisService {
         LocalDateTime startDateTime = startDate.atStartOfDay();
         LocalDateTime endDateTime = endDate.atTime(23, 59, 59);
         List<TreatmentEntity> treatments = treatmentRepository.findByConditions(
+                TenantContext.requireTenantId(),
                 null,
                 null,
                 null,
@@ -192,8 +195,9 @@ public class AIAnalysisService {
     }
 
     private PatientHistoryAnalysisResponse analyzePatientHistoryInternal(Long patientNo, Long userId, boolean auditEnabled) {
-        PatientEntity patient = patientService.getPatientByNo(patientNo);
-        List<CheckInEntity> checkIns = checkInRepository.findByConditions(patientNo, null, null, null, null);
+        PatientEntity patient = patientService.getPatientInInstitution(patientNo);
+        List<CheckInEntity> checkIns = checkInRepository.findByPatientNoAndInttCd(
+                patientNo, TenantContext.requireTenantId());
         List<Long> checkInIds = checkIns.stream()
                 .map(CheckInEntity::getCheckInId)
                 .toList();

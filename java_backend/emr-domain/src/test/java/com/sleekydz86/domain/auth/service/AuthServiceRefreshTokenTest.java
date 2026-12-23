@@ -65,6 +65,7 @@ class AuthServiceRefreshTokenTest {
         UserEntity user = mock(UserEntity.class);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(user.canLogin()).thenReturn(canLogin);
+        org.mockito.Mockito.lenient().when(institutionService.existsActiveByCode(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         return user;
     }
 

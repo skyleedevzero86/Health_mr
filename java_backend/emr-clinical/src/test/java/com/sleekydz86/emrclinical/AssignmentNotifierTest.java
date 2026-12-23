@@ -4,6 +4,9 @@ import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.notification.service.NotificationDraft;
 import com.sleekydz86.domain.notification.service.NotificationPublisher;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
+import com.sleekydz86.domain.notification.service.UnhandledNotice;
+import com.sleekydz86.domain.permission.OperationPermission;
+import com.sleekydz86.domain.permission.OperationPermissionGate;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.domain.user.type.RoleType;
@@ -18,8 +21,10 @@ import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -29,7 +34,8 @@ class AssignmentNotifierTest {
     private final NotificationPublisher publisher = mock(NotificationPublisher.class);
     private final UserRepository users = mock(UserRepository.class);
     private final DoctorNurseRepository links = mock(DoctorNurseRepository.class);
-    private final AssignmentNotifier notifier = new AssignmentNotifier(publisher, new ResponsibleNurses(users, links));
+    private final OperationPermissionGate permissions = mock(OperationPermissionGate.class);
+    private final AssignmentNotifier notifier = new AssignmentNotifier(publisher, new ResponsibleNurses(users, links), users, permissions);
 
     private UserEntity user(Long id, RoleType role, DepartmentEntity department) {
         UserEntity user = mock(UserEntity.class);
@@ -46,6 +52,12 @@ class AssignmentNotifierTest {
     }
 
     private NotificationDraft notifyFor(UserEntity doctor) {
+        return notifyFor(doctor, List.of(user(21L, RoleType.NURSE, null),
+                user(22L, RoleType.NURSE, department(4L)), user(23L, RoleType.NURSE, null)));
+    }
+
+    @SuppressWarnings("unchecked")
+    private NotificationDraft notifyFor(UserEntity doctor, List<UserEntity> others) {
         DepartmentEntity mine = department(3L);
         PatientEntity patient = mock(PatientEntity.class);
         when(patient.getInttCd()).thenReturn("T001");
@@ -53,13 +65,19 @@ class AssignmentNotifierTest {
         when(checkIn.getPatientEntity()).thenReturn(patient);
         when(checkIn.getDepartmentEntity()).thenReturn(mine);
         when(checkIn.getUserEntity()).thenReturn(doctor);
-        List<UserEntity> staff = new ArrayList<>(List.of(user(21L, RoleType.NURSE, mine),
-                user(22L, RoleType.NURSE, department(4L)), user(23L, RoleType.NURSE, mine)));
+        List<UserEntity> staff = new ArrayList<>(others);
+        others.stream().filter(user -> user.getRole() == RoleType.NURSE && user.getId() != 22L)
+                .forEach(user -> when(user.getDepartment()).thenReturn(mine));
         if (doctor != null) {
             staff.add(doctor);
         }
         when(users.findActiveByInstitution("T001")).thenReturn(staff);
         notifier.notifyAssignment(checkIn);
+        if (doctor == null) {
+            ArgumentCaptor<Supplier<NotificationDraft>> resolver = ArgumentCaptor.forClass(Supplier.class);
+            verify(publisher).publishOrRecord(any(UnhandledNotice.class), resolver.capture());
+            return resolver.getValue().get();
+        }
         ArgumentCaptor<NotificationDraft> draft = ArgumentCaptor.forClass(NotificationDraft.class);
         verify(publisher).publish(draft.capture());
         return draft.getValue();
@@ -118,5 +136,22 @@ class AssignmentNotifierTest {
         // then
         assertThat(draft.extraUserIds()).containsExactly(21L, 23L);
         assertThat(draft.title()).isEqualTo("담당의 대기");
+    }
+
+    @Test
+    @DisplayName("진료과에 간호사가 없으면 직원 관리 권한을 받은 원무에게만 알리고 환자 번호를 넣지 않는다")
+    void notifiesStaffManagersWhenNoNurse() {
+        // given
+        when(permissions.holders("T001", OperationPermission.STAFF_MANAGE)).thenReturn(List.of(31L, 33L, 99L));
+        List<UserEntity> others = List.of(user(22L, RoleType.NURSE, department(4L)), user(31L, RoleType.STAFF, null),
+                user(32L, RoleType.STAFF, null), user(33L, RoleType.DOCTOR, department(3L)));
+
+        // when
+        NotificationDraft draft = notifyFor(null, others);
+
+        // then
+        assertThat(draft.extraUserIds()).containsExactly(31L);
+        assertThat(draft.refType()).isEqualTo("CHECKIN");
+        assertThat(draft.type().name()).isEqualTo("CHECKIN_WAITING");
     }
 }

@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.MethodParameter;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -27,7 +26,7 @@ class GlobalExceptionHandlerLoggingTest {
     private static final String HASH = "2b48a055e266a5e32ec39da191abcc2aaac4d82753bd15f3d85b4f0257325e27";
     private static final String MALFORMED_RRN = "900101-12345";
 
-    private final GlobalExceptionHandler handler = new GlobalExceptionHandler(new MockEnvironment());
+    private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
     private final MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/patient/register");
     private Logger logger;
     private ListAppender<ILoggingEvent> logs;

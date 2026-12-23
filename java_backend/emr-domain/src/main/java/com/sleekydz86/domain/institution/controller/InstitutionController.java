@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.institution.controller;
 
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.domain.institution.dto.InstitutionCreateRequest;
 import com.sleekydz86.domain.institution.dto.InstitutionResponse;
@@ -65,15 +66,15 @@ public class InstitutionController {
 
     @PostMapping("/{institutionId}/activate")
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<InstitutionResponse> activate(@PathVariable Long institutionId) {
-        InstitutionResponse response = institutionService.activate(institutionId);
+    public ResponseEntity<InstitutionResponse> activate(@AuthUser Long actorId, @PathVariable Long institutionId) {
+        InstitutionResponse response = institutionService.activate(actorId, institutionId);
         return ResponseEntity.ok(response);
     }
 
     @PostMapping("/{institutionId}/deactivate")
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<InstitutionResponse> deactivate(@PathVariable Long institutionId) {
-        InstitutionResponse response = institutionService.deactivate(institutionId);
+    public ResponseEntity<InstitutionResponse> deactivate(@AuthUser Long actorId, @PathVariable Long institutionId) {
+        InstitutionResponse response = institutionService.deactivate(actorId, institutionId);
         return ResponseEntity.ok(response);
     }
 

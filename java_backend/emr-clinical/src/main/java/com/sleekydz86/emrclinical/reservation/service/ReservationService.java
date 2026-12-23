@@ -63,17 +63,23 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
             leaseTime = 10L
     )
     @Idempotent(
-            key = "'reservation_create:' + #userId + ':' + #request.patientNo + ':' + #request.reservationDate.toString()",
+            key = "'reservation_create:' + #userId + ':' + #request.patientNo + ':' + #request.reservationDate.toString() + ':' + #request.userId",
             ttl = 3600L,
             throwExceptionOnDuplicate = false
     )
     public ReservationEntity createReservation(ReservationCreateRequest request, Long userId) {
 
-        PatientEntity patient = patientService.getPatientByNo(request.getPatientNo());
+        PatientEntity patient = patientService.getPatientInInstitution(request.getPatientNo());
 
         UserEntity user = null;
-        if (userId != null) {
-            user = userService.getUserById(userId);
+        if (userId != null && !TenantContext.isAdmin()) {
+            user = userService.getMemberOfCurrentInstitution(userId);
+        }
+        if (request.getUserId() != null) {
+            user = userService.getMemberOfCurrentInstitution(request.getUserId());
+        }
+        if (user == null && TenantContext.isAdmin()) {
+            throw new BusinessException("담당의를 선택해 주세요.");
         }
 
         if (request.getReservationDate().isBefore(LocalDateTime.now())) {
@@ -360,8 +366,8 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
 
         CheckInEntity checkIn = checkInService.getCheckInById(checkInId);
 
-        List<ReservationEntity> reservations = reservationRepository.findByPatientEntity_PatientNo(
-                checkIn.getPatientEntity().getPatientNoValue());
+        List<ReservationEntity> reservations = reservationRepository.findByPatientNoAndInttCd(
+                checkIn.getPatientEntity().getPatientNoValue(), TenantContext.requireTenantId(), Pageable.unpaged()).getContent();
 
         return reservations.stream()
                 .filter(r -> r.getReservationDate().toLocalDate().equals(checkIn.getCheckInDate().toLocalDate()))

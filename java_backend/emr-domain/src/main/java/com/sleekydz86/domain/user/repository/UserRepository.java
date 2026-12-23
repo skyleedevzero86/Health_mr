@@ -5,7 +5,9 @@ import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.domain.user.type.AccountStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.util.List;
@@ -13,6 +15,10 @@ import java.util.Optional;
 
 
 public interface UserRepository extends JpaRepository<UserEntity, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.id = :userId")
+    Optional<UserEntity> findWithLockById(@Param("userId") Long userId);
 
     @Query("SELECT u FROM User u WHERE u.loginId.value = :loginId")
     Optional<UserEntity> findByLoginId(@Param("loginId") String loginId);
@@ -61,4 +67,24 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
 
     @Query("SELECT COUNT(u) FROM User u WHERE u.department.id = :departmentId")
     Long countByDepartmentId(@Param("departmentId") Long departmentId);
+
+    @Query("SELECT u FROM User u WHERE u.role IN :roles "
+            + "AND EXISTS (SELECT 1 FROM UserInstitution ui WHERE ui.user = u AND ui.institution.institutionCode = :institutionCode)")
+    List<UserEntity> findMembersByRoleIn(@Param("roles") List<RoleType> roles,
+            @Param("institutionCode") String institutionCode);
+
+    @Query("SELECT u FROM User u WHERE u.id = :userId "
+            + "AND EXISTS (SELECT 1 FROM UserInstitution ui WHERE ui.user = u AND ui.institution.institutionCode = :institutionCode)")
+    Optional<UserEntity> findMemberById(@Param("userId") Long userId, @Param("institutionCode") String institutionCode);
+
+    @Query(value = "SELECT u FROM User u WHERE (:includeAdmins = true AND u.role = com.sleekydz86.domain.user.type.RoleType.ADMIN) "
+            + "OR (u.role <> com.sleekydz86.domain.user.type.RoleType.ADMIN AND (u.inttCd = :institutionCode "
+            + "OR EXISTS (SELECT 1 FROM UserInstitution ui WHERE ui.user = u AND ui.institution.institutionCode = :institutionCode)))",
+            countQuery = "SELECT COUNT(u) FROM User u WHERE (:includeAdmins = true AND u.role = com.sleekydz86.domain.user.type.RoleType.ADMIN) "
+            + "OR (u.role <> com.sleekydz86.domain.user.type.RoleType.ADMIN AND (u.inttCd = :institutionCode "
+            + "OR EXISTS (SELECT 1 FROM UserInstitution ui WHERE ui.user = u AND ui.institution.institutionCode = :institutionCode)))")
+    Page<UserEntity> findManageable(@Param("institutionCode") String institutionCode,
+            @Param("includeAdmins") boolean includeAdmins, Pageable pageable);
+
+    List<UserEntity> findAllByAccountStatusAndInttCd(AccountStatus accountStatus, String inttCd);
 }

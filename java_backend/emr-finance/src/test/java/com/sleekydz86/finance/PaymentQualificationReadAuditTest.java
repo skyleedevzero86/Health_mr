@@ -23,10 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.ResponseEntity;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -68,7 +66,7 @@ class PaymentQualificationReadAuditTest {
         auditService = mock(AuditService.class);
         paymentRepository = mock(PaymentRepository.class);
         paymentService = spy(new PaymentService(paymentRepository, null, null, null, null, null, null, null, auditService, null, null));
-        qualificationService = spy(new QualificationService(WebClient.builder(), null, null, auditService, "http://localhost"));
+        qualificationService = spy(new QualificationService(WebClient.builder(), mock(com.sleekydz86.domain.patient.service.PatientService.class), null, auditService, "http://localhost"));
         HandlerMethodArgumentResolver authUser = new HandlerMethodArgumentResolver() {
             @Override
             public boolean supportsParameter(MethodParameter parameter) {
@@ -87,7 +85,7 @@ class PaymentQualificationReadAuditTest {
                                 mock(com.sleekydz86.finance.permission.grant.FinancePermissionService.class),
                                 mock(com.sleekydz86.finance.payment.service.PaymentBasisGate.class)))
                 .setCustomArgumentResolvers(authUser, new PageableHandlerMethodArgumentResolver())
-                .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment()))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 

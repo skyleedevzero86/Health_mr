@@ -1,8 +1,9 @@
 package com.sleekydz86.finance.contract.service;
 
+import com.sleekydz86.domain.common.tenant.TenantGuard;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
-import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.domain.common.valueobject.Email;
 import com.sleekydz86.domain.common.valueobject.PhoneNumber;
@@ -33,36 +34,44 @@ public class ContractService implements BaseService<ContractEntity, Long> {
     private final ContractRepository contractRepository;
     private final ContractRelayRepository contractRelayRepository;
 
+    public ContractEntity requireContract(Long contractCode) {
+        return TenantGuard.requireOwned(contractRepository.findByContractCode(contractCode).orElse(null),
+                "계약처를 찾을 수 없습니다. Code: " + contractCode);
+    }
+
+    public List<ContractEntity> getContractsForExport() {
+        return contractRepository.findAllByInttCdOrderByContractCode(TenantContext.requireTenantId());
+    }
+
     public ContractResponse getContractByCode(Long contractCode) {
-        ContractEntity contract = contractRepository.findByContractCode(contractCode)
-                .orElseThrow(() -> new NotFoundException("계약처를 찾을 수 없습니다. Code: " + contractCode));
+        ContractEntity contract = requireContract(contractCode);
         return ContractResponse.from(contract);
     }
 
     public ContractDetailResponse getContractDetailByCode(Long contractCode) {
-        ContractEntity contract = contractRepository.findByContractCode(contractCode)
-                .orElseThrow(() -> new NotFoundException("계약처를 찾을 수 없습니다. Code: " + contractCode));
+        ContractEntity contract = requireContract(contractCode);
         return ContractDetailResponse.from(contract);
     }
 
     public Page<ContractResponse> getAllContracts(Pageable pageable) {
-        Page<ContractEntity> contracts = contractRepository.findAll(pageable);
+        Page<ContractEntity> contracts = contractRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
         return contracts.map(ContractResponse::from);
     }
 
     public Page<ContractResponse> getContractsByStatus(ContractStatus status, Pageable pageable) {
-        Page<ContractEntity> contracts = contractRepository.findByContractStatus(status, pageable);
+        Page<ContractEntity> contracts = contractRepository.findByContractStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
         return contracts.map(ContractResponse::from);
     }
 
     public List<ContractResponse> searchContracts(String keyword) {
-        List<ContractEntity> contracts = contractRepository.searchContracts(keyword, ContractStatus.ACTIVE);
+        List<ContractEntity> contracts = contractRepository.searchContracts(keyword, ContractStatus.ACTIVE, TenantContext.requireTenantId());
         return contracts.stream().map(ContractResponse::from).collect(Collectors.toList());
     }
 
     @Transactional
     @AuditLog(action = AuditLog.ActionType.CREATE)
     public ContractResponse createContract(ContractRequest request) {
+        TenantContext.requireTenantId();
 
         validateNotDuplicate(contractRepository.existsByContractCode(request.getContractCode()),
                 "이미 존재하는 계약처 코드입니다: " + request.getContractCode());
@@ -92,8 +101,7 @@ public class ContractService implements BaseService<ContractEntity, Long> {
     @Transactional
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public ContractResponse updateContract(Long contractCode, ContractUpdateRequest request) {
-        ContractEntity contract = contractRepository.findByContractCode(contractCode)
-                .orElseThrow(() -> new NotFoundException("계약처를 찾을 수 없습니다. Code: " + contractCode));
+        ContractEntity contract = requireContract(contractCode);
 
         if (request.getContractCode() != null && !contract.getContractCode().equals(request.getContractCode())) {
             validateNotDuplicate(contractRepository.existsByContractCode(request.getContractCode()),
@@ -134,8 +142,7 @@ public class ContractService implements BaseService<ContractEntity, Long> {
     @Transactional
     @AuditLog(action = AuditLog.ActionType.DELETE)
     public void deleteContract(Long contractCode) {
-        ContractEntity contract = contractRepository.findByContractCode(contractCode)
-                .orElseThrow(() -> new NotFoundException("계약처를 찾을 수 없습니다. Code: " + contractCode));
+        ContractEntity contract = requireContract(contractCode);
 
         List<ContractRelayEntity> relays =
                 contractRelayRepository.findByContractEntity_ContractCode(contractCode);
@@ -149,16 +156,14 @@ public class ContractService implements BaseService<ContractEntity, Long> {
 
     @Transactional
     public void activateContract(Long contractCode) {
-        ContractEntity contract = contractRepository.findByContractCode(contractCode)
-                .orElseThrow(() -> new NotFoundException("계약처를 찾을 수 없습니다. Code: " + contractCode));
+        ContractEntity contract = requireContract(contractCode);
         contract.updateContractStatus(ContractStatus.ACTIVE);
         contractRepository.save(contract);
     }
 
     @Transactional
     public void deactivateContract(Long contractCode) {
-        ContractEntity contract = contractRepository.findByContractCode(contractCode)
-                .orElseThrow(() -> new NotFoundException("계약처를 찾을 수 없습니다. Code: " + contractCode));
+        ContractEntity contract = requireContract(contractCode);
         contract.updateContractStatus(ContractStatus.INACTIVE);
         contractRepository.save(contract);
     }

@@ -341,24 +341,33 @@ class MySqlConcurrencyIntegrationTest {
     }
 
     @Test
-    @DisplayName("관리자 컨텍스트 발급도 기관 코드가 저장되고 기관 코드 없이 직접 넣은 같은 번호는 여전히 통과한다")
-    void adminContextCertificateCarriesInstitutionWhileNullRowStillEvadesConstraint() {
+    @DisplayName("관리자는 진단서를 발급할 수 없고 병원이 확인된 저장은 같은 번호가 막히며 병원 없이 직접 넣은 행만 통과한다")
+    void adminCannotIssueAndSelectedInstitutionRowsAreConstrained() {
         // given
         Fixture fixture = createFixtureWithoutTreatment();
-        TenantContext.setAdmin(true);
-
-        // when
         var first = diagnosisCertificateService.issue(fixture.doctor().getId(), certificateRequest(fixture));
-        var duplicate = diagnosisCertificateRepository.saveAndFlush(
+        java.util.function.Supplier<com.sleekydz86.emrclinical.diagnosis.entity.DiagnosisCertificateEntity> sameNumber = () ->
                 com.sleekydz86.emrclinical.diagnosis.entity.DiagnosisCertificateEntity.builder()
                         .certificateNumber(first.getCertificateNumber())
                         .patient(first.getPatient()).doctor(first.getDoctor()).kcdCode(first.getKcdCode())
                         .diagnosisName("중복 번호 확인").diagnosisDate(java.time.LocalDate.now())
-                        .issuedAt(java.time.LocalDateTime.now()).build());
+                        .issuedAt(java.time.LocalDateTime.now()).build();
+
+        // when
+        TenantContext.setAdmin(true);
+        Throwable adminIssue = org.assertj.core.api.Assertions.catchThrowable(
+                () -> diagnosisCertificateService.issue(fixture.doctor().getId(), certificateRequest(fixture)));
+        Throwable sameInstitution = org.assertj.core.api.Assertions.catchThrowable(
+                () -> diagnosisCertificateRepository.saveAndFlush(sameNumber.get()));
+        TenantContext.setTenantId(null);
+        var duplicate = diagnosisCertificateRepository.saveAndFlush(sameNumber.get());
         TenantContext.setAdmin(false);
+        TenantContext.setTenantId(TEST_INSTITUTION);
 
         // then
         assertThat(first.getInttCd()).isEqualTo(TEST_INSTITUTION);
+        assertThat(adminIssue).isInstanceOf(com.sleekydz86.core.common.exception.custom.ForbiddenException.class);
+        assertThat(sameInstitution).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThat(duplicate.getInttCd()).isNull();
         assertThat(duplicate.getCertificateNumber()).isEqualTo(first.getCertificateNumber());
         assertThat(duplicate.getCertificateId()).isNotEqualTo(first.getCertificateId());
@@ -486,7 +495,7 @@ class MySqlConcurrencyIntegrationTest {
 
         // when
         // then
-        assertThatThrownBy(() -> treatmentService.cancelTreatment(completedFixture.treatment().getTreatmentId(), "cancel"))
+        assertThatThrownBy(() -> treatmentService.cancelTreatment(1L, completedFixture.treatment().getTreatmentId(), "cancel"))
                 .isInstanceOf(BusinessException.class);
 
         // given
@@ -495,7 +504,7 @@ class MySqlConcurrencyIntegrationTest {
 
         // when
         // then
-        assertThatThrownBy(() -> treatmentService.cancelTreatment(paidFixture.treatment().getTreatmentId(), "cancel"))
+        assertThatThrownBy(() -> treatmentService.cancelTreatment(1L, paidFixture.treatment().getTreatmentId(), "cancel"))
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> paymentService.cancelPayment(paid.getPaymentId(), new PaymentCancelRequest("cancel")))
                 .isInstanceOf(BusinessException.class);
@@ -505,7 +514,7 @@ class MySqlConcurrencyIntegrationTest {
         PaymentEntity unpaid = savePayment(unpaidFixture.treatment(), unpaidFixture.patient(), PaymentStatus.UNPAID, 0L, 10000L);
 
         // when
-        treatmentService.cancelTreatment(unpaidFixture.treatment().getTreatmentId(), "cancel");
+        treatmentService.cancelTreatment(1L, unpaidFixture.treatment().getTreatmentId(), "cancel");
 
         // then
         assertThat(treatmentService.getTreatmentById(unpaidFixture.treatment().getTreatmentId()).getTreatmentStatus())

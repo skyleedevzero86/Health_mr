@@ -22,7 +22,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.ResponseEntity;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -61,7 +60,7 @@ class ReservationCheckInReadAuditTest {
     void setUp() {
         auditService = mock(AuditService.class);
         reservationService = spy(new ReservationService(null, null, null, null, null, null, auditService, null));
-        checkInService = spy(new CheckInService(null, null, null, null, auditService, null, null));
+        checkInService = spy(new CheckInService(null, null, null, null, auditService, null, null, null));
         reservation = mock(ReservationEntity.class);
         checkIn = mock(CheckInEntity.class);
         page = new PageImpl<>(List.of(reservation));
@@ -183,7 +182,7 @@ class ReservationCheckInReadAuditTest {
         };
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new ReservationController(mockedService, null))
                 .setCustomArgumentResolvers(authUser, new PageableHandlerMethodArgumentResolver())
-                .setControllerAdvice(new GlobalExceptionHandler(new MockEnvironment()))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
 
         // when
@@ -238,7 +237,7 @@ class ReservationCheckInReadAuditTest {
     void checkInListWithoutPatientReturnsEmpty() {
         // given
         CheckInService mockedService = mock(CheckInService.class);
-        CheckInController controller = new CheckInController(mockedService, null, null, null);
+        CheckInController controller = new CheckInController(mockedService, null, null, null, null);
 
         // when
         ResponseEntity<?> response = controller.getCheckIns(9L, null, null);

@@ -34,5 +34,7 @@ public interface MessageRepository extends BaseRepository<MessageEntity, Long> {
     List<MessageEntity> findByReceiver_IdAndStatus(Long receiverId, MessageStatus status);
 
     List<MessageEntity> findBySender_IdOrReceiver_Id(Long userId1, Long userId2);
-}
 
+    List<MessageEntity> findByInttCdAndSentAtBetweenAndStatusNot(
+            String inttCd, LocalDateTime start, LocalDateTime end, MessageStatus status);
+}

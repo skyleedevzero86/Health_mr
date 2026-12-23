@@ -10,6 +10,7 @@ public class DefaultValidationStrategy implements AttendanceValidationStrategy {
     @Override
     public boolean supports(AttendanceType type) {
         return type == AttendanceType.EDUCATION ||
+               type == AttendanceType.TREATMENT ||
                type == AttendanceType.AWAY ||
                type == AttendanceType.MEAL;
     }

@@ -1,6 +1,7 @@
 package com.sleekydz86.support.board.service;
 
-import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.permission.OperationPermissionGate;
+import com.sleekydz86.domain.permission.OperationPermission;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.support.board.dto.response.BoardStatisticsResponse;
@@ -16,7 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +34,7 @@ public class BoardStatisticsService {
     private final UserRepository userRepository;
     private final com.sleekydz86.support.board.service.BoardAccessPolicy boardAccessPolicy;
     private final BoardCountResolver boardCountResolver;
+    private final OperationPermissionGate permissions;
 
     private List<BoardEntity> visibleBoards(Long viewerId) {
         UserEntity viewer = userRepository.findById(viewerId)
@@ -105,9 +106,7 @@ public class BoardStatisticsService {
     }
 
     public BoardStatisticsResponse getAdminStatistics(LocalDate startDate, LocalDate endDate, Long viewerId) {
-        if (!TenantContext.isAdmin()) {
-            throw new IllegalArgumentException("관리자만 전체 통계를 조회할 수 있습니다.");
-        }
+        permissions.require(viewerId, OperationPermission.STATISTICS_VIEW);
 
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
         LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();

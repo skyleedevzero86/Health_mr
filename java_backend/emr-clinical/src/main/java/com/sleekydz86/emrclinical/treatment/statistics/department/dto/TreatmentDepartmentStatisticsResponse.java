@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical.treatment.statistics.department.dto;
 
+import lombok.AllArgsConstructor;
+import lombok.NoArgsConstructor;
 import com.sleekydz86.emrclinical.treatment.statistics.department.entity.TreatmentDepartmentStatisticsEntity;
 import lombok.Builder;
 import lombok.Getter;
@@ -9,6 +11,8 @@ import java.util.Map;
 
 @Getter
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class TreatmentDepartmentStatisticsResponse {
     private String year;
     private String departmentName;
@@ -19,6 +23,8 @@ public class TreatmentDepartmentStatisticsResponse {
 
     @Getter
     @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class PublicStatistics {
         private Long statisticsId;
         private String statisticsYear;

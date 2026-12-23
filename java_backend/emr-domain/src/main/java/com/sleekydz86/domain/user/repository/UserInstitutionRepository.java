@@ -19,6 +19,9 @@ public interface UserInstitutionRepository extends BaseRepository<UserInstitutio
     @Query("SELECT ui.institution.institutionCode FROM UserInstitution ui WHERE ui.user.id = :userId")
     List<String> findInstitutionCodesByUserId(@Param("userId") Long userId);
 
+    @Query("SELECT ui.institution.institutionCode FROM UserInstitution ui WHERE ui.user.id = :userId AND ui.institution.isActive = true")
+    List<String> findActiveInstitutionCodesByUserId(@Param("userId") Long userId);
+
     @Query("SELECT ui FROM UserInstitution ui WHERE ui.user.id = :userId AND ui.isPrimary = true")
     Optional<UserInstitution> findPrimaryByUserId(@Param("userId") Long userId);
 
@@ -33,6 +36,10 @@ public interface UserInstitutionRepository extends BaseRepository<UserInstitutio
             @Param("userId") Long userId,
             @Param("institutionCode") String institutionCode
     );
+
+    @Query("SELECT ui.user.id FROM UserInstitution ui WHERE ui.institution.institutionCode = :institutionCode "
+            + "AND ui.user.role <> com.sleekydz86.domain.user.type.RoleType.ADMIN")
+    List<Long> findStaffIdsByInstitutionCode(@Param("institutionCode") String institutionCode);
 
     @Query("SELECT COUNT(ui) FROM UserInstitution ui WHERE ui.user.id = :userId")
     long countByUserId(@Param("userId") Long userId);

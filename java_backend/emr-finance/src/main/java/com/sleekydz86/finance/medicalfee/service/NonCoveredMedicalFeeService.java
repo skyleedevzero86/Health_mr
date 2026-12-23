@@ -1,8 +1,7 @@
 package com.sleekydz86.finance.medicalfee.service;
 
+import java.util.HashMap;
 import com.sleekydz86.finance.medicalfee.api.NonCoveredMedicalFeeApiClient;
-import com.sleekydz86.finance.medicalfee.api.dto.NonPaymentItemCodeList2Response;
-import com.sleekydz86.finance.medicalfee.api.dto.NonPaymentItemHospDtlResponse;
 import com.sleekydz86.finance.medicalfee.dto.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -71,12 +70,12 @@ public class NonCoveredMedicalFeeService {
                             })
                             .collect(Collectors.toList());
 
-                    Map<String, Object> result = Map.of(
+                    Map<String, Object> result = new HashMap<>(Map.of(
                             "items", items,
                             "totalCount", response.getTotalCount(),
                             "pageNo", request.getPageNo(),
                             "numOfRows", request.getNumOfRows()
-                    );
+                    ));
 
                     redisTemplate.opsForValue().set(cacheKey, result, codeTtl, TimeUnit.SECONDS);
                     return result;
@@ -132,12 +131,12 @@ public class NonCoveredMedicalFeeService {
                             })
                             .collect(Collectors.toList());
 
-                    Map<String, Object> result = Map.of(
+                    Map<String, Object> result = new HashMap<>(Map.of(
                             "items", items,
                             "totalCount", response.getTotalCount(),
                             "pageNo", request.getPageNo(),
                             "numOfRows", request.getNumOfRows()
-                    );
+                    ));
 
                     redisTemplate.opsForValue().set(cacheKey, result, hospTtl, TimeUnit.SECONDS);
                     return result;
@@ -194,12 +193,12 @@ public class NonCoveredMedicalFeeService {
                             })
                             .collect(Collectors.toList());
 
-                    Map<String, Object> result = Map.of(
+                    Map<String, Object> result = new HashMap<>(Map.of(
                             "items", items,
                             "totalCount", response.getTotalCount(),
                             "pageNo", request.getPageNo(),
                             "numOfRows", request.getNumOfRows()
-                    );
+                    ));
 
                     redisTemplate.opsForValue().set(cacheKey, result, hospTtl, TimeUnit.SECONDS);
                     return result;

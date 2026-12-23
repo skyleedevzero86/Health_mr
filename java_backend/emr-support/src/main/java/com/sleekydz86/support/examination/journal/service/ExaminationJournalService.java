@@ -1,9 +1,14 @@
 package com.sleekydz86.support.examination.journal.service;
 
+import com.sleekydz86.core.common.exception.custom.NotFoundException;
+import com.sleekydz86.domain.common.tenant.CancelReason;
+import com.sleekydz86.domain.common.tenant.MedicalActGuard;
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.common.tenant.TenantGuard;
+import com.sleekydz86.domain.user.service.UserMembershipQuery;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.entity.UserEntity;
-import com.sleekydz86.domain.user.repository.UserRepository;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.support.equipment.entity.EquipmentEntity;
@@ -19,7 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.sleekydz86.core.audit.service.AuditService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -32,28 +36,24 @@ public class ExaminationJournalService {
     private final ExaminationRepository examinationRepository;
     private final PatientRepository patientRepository;
     private final TreatmentRepository treatmentRepository;
-    private final UserRepository userRepository;
+    private final UserMembershipQuery members;
     private final EquipmentRepository equipmentRepository;
     private final AuditService auditService;
 
     @Transactional
     public ExaminationJournalResponse registerJournal(ExaminationJournalRegisterRequest request) {
+        MedicalActGuard.requireClinician();
 
-        ExaminationEntity examination = examinationRepository.findByExaminationId(request.getExaminationId())
-                .orElseThrow(() -> new IllegalArgumentException("검사 정보를 찾을 수 없습니다."));
+        ExaminationEntity examination = TenantGuard.requireOwned(examinationRepository.findByExaminationId(request.getExaminationId()).orElse(null), "검사 정보를 찾을 수 없습니다.");
 
 
-        PatientEntity patient = patientRepository.findByPatientNo(request.getPatientNo())
-                .orElseThrow(() -> new IllegalArgumentException("환자 정보를 찾을 수 없습니다."));
+        PatientEntity patient = TenantGuard.requireOwned(patientRepository.findByPatientNo(request.getPatientNo()).orElse(null), "환자 정보를 찾을 수 없습니다.");
 
-        TreatmentEntity treatment = treatmentRepository.findById(request.getTreatmentId())
-                .orElseThrow(() -> new IllegalArgumentException("진료 정보를 찾을 수 없습니다."));
+        TreatmentEntity treatment = TenantGuard.requireOwned(treatmentRepository.findById(request.getTreatmentId()).orElse(null), "진료 정보를 찾을 수 없습니다.");
 
-        UserEntity user = userRepository.findById(request.getUserId())
-                .orElseThrow(() -> new IllegalArgumentException("사용자 정보를 찾을 수 없습니다."));
+        UserEntity user = members.requireActor(request.getUserId());
 
-        EquipmentEntity equipment = equipmentRepository.findByEquipmentId(request.getEquipmentId())
-                .orElseThrow(() -> new IllegalArgumentException("장비 정보를 찾을 수 없습니다."));
+        EquipmentEntity equipment = TenantGuard.requireOwned(equipmentRepository.findByEquipmentId(request.getEquipmentId()).orElse(null), "장비 정보를 찾을 수 없습니다.");
 
         ExaminationJournalEntity journal = ExaminationJournalEntity.builder()
                 .examinationEntity(examination)
@@ -100,14 +100,13 @@ public class ExaminationJournalService {
 
     @Transactional(readOnly = true)
     public ExaminationJournalResponse getJournal(Long journalId) {
-        ExaminationJournalEntity journal = journalRepository.findById(journalId)
-                .orElseThrow(() -> new IllegalArgumentException("검사 일지를 찾을 수 없습니다."));
+        ExaminationJournalEntity journal = TenantGuard.requireOwned(journalRepository.findById(journalId).orElse(null), "검사 일지를 찾을 수 없습니다.");
         return toResponse(journal);
     }
 
     @Transactional(readOnly = true)
     public List<ExaminationJournalResponse> getJournalsByPatient(Long patientNo) {
-        List<ExaminationJournalEntity> journals = journalRepository.findByPatientEntity_PatientNo(patientNo);
+        List<ExaminationJournalEntity> journals = journalRepository.findByPatientEntity_PatientNoAndInttCd(patientNo, TenantContext.requireTenantId());
         return journals.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -115,7 +114,7 @@ public class ExaminationJournalService {
 
     @Transactional(readOnly = true)
     public List<ExaminationJournalResponse> getJournalsByExamination(Long examinationId) {
-        List<ExaminationJournalEntity> journals = journalRepository.findByExaminationEntity_ExaminationId(examinationId);
+        List<ExaminationJournalEntity> journals = journalRepository.findByExaminationEntity_ExaminationIdAndInttCd(examinationId, TenantContext.requireTenantId());
         return journals.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -123,7 +122,7 @@ public class ExaminationJournalService {
 
     @Transactional(readOnly = true)
     public List<ExaminationJournalResponse> getJournalsByTreatment(Long treatmentId) {
-        List<ExaminationJournalEntity> journals = journalRepository.findByTreatmentEntity_TreatmentId(treatmentId);
+        List<ExaminationJournalEntity> journals = journalRepository.findByTreatmentEntity_TreatmentIdAndInttCd(treatmentId, TenantContext.requireTenantId());
         return journals.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
@@ -131,8 +130,8 @@ public class ExaminationJournalService {
 
     @Transactional
     public ExaminationJournalResponse updateJournal(Long journalId, ExaminationJournalUpdateRequest request) {
-        ExaminationJournalEntity journal = journalRepository.findById(journalId)
-                .orElseThrow(() -> new IllegalArgumentException("검사 일지를 찾을 수 없습니다."));
+        MedicalActGuard.requireClinician();
+        ExaminationJournalEntity journal = TenantGuard.requireOwned(journalRepository.lockById(journalId).orElse(null), "검사 일지를 찾을 수 없습니다.");
 
         ExaminationJournalEntity updated = ExaminationJournalEntity.builder()
                 .examinationJournalId(journal.getExaminationJournalId())
@@ -145,18 +144,23 @@ public class ExaminationJournalService {
                 .examinationEquipmentUsage(request.getExaminationEquipmentUsage() != null ? request.getExaminationEquipmentUsage() : journal.getExaminationEquipmentUsage())
                 .examinationNotes(request.getExaminationNotes() != null ? request.getExaminationNotes() : journal.getExaminationNotes())
                 .build();
+        updated.setInttCd(journal.getInttCd());
+        updated.setCreatedDate(journal.getCreatedDate());
 
         ExaminationJournalEntity saved = journalRepository.save(updated);
         return toResponse(saved);
     }
 
     @Transactional
-    public ExaminationJournalResponse deleteJournal(Long journalId) {
-        ExaminationJournalEntity journal = journalRepository.findById(journalId)
-                .orElseThrow(() -> new IllegalArgumentException("검사 일지를 찾을 수 없습니다."));
+    public ExaminationJournalResponse deleteJournal(Long actorId, Long journalId, String reason) {
+        String cancelReason = CancelReason.require(reason);
+        ExaminationJournalEntity journal = TenantGuard.requireOwned(journalRepository.lockById(journalId).orElse(null), "검사 일지를 찾을 수 없습니다.");
 
         ExaminationJournalResponse response = toResponse(journal);
-        journalRepository.delete(journal);
+        if (journalRepository.cancelIfActive(journalId, actorId, java.time.LocalDateTime.now(), cancelReason) != 1) {
+            throw new NotFoundException("이미 취소한 기록입니다.");
+        }
+        auditService.logAuditRequired(actorId, "DELETE", "ExaminationJournal", String.valueOf(journalId), "사용 중", "취소 사유 " + cancelReason, null, null);
         return response;
     }
 

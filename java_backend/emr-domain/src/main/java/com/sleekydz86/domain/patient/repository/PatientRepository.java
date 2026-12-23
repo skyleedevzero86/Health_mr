@@ -33,6 +33,10 @@ public interface PatientRepository extends JpaRepository<PatientEntity, Long>, P
 
     List<PatientEntity> findByPatientNameContaining(String name);
 
+    List<PatientEntity> findByPatientNameContainingAndInttCd(String name, String inttCd);
+
+    List<PatientEntity> findAllByInttCd(String inttCd);
+
     Page<PatientEntity> findByPatientNameContaining(String name, Pageable pageable);
 
     List<PatientEntity> findByRrnHmac(String rrnHmac);

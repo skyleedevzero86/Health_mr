@@ -224,9 +224,10 @@ public class TreatmentController {
     @AuthRole({ "DOCTOR", "ADMIN" })
     @AuditLog(action = AuditLog.ActionType.DELETE)
     public ResponseEntity<Void> cancelTreatment(
+            @AuthUser Long actorId,
             @PathVariable Long treatmentId,
             @RequestParam(required = false) String cancelReason) {
-        treatmentService.cancelTreatment(treatmentId, cancelReason);
+        treatmentService.cancelTreatment(actorId, treatmentId, cancelReason);
         return ResponseEntity.ok().build();
     }
 

@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.diagnosis.entity;
 
+import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -13,6 +14,7 @@ import lombok.*;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
+@NotInstitutionOwned
 public class KcdCodeEntity extends BaseEntity {
 
     @Id

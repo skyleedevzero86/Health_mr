@@ -54,6 +54,14 @@ public class PaymentRecoveryAdminService {
         return new RecoveryPage(items, total, safePage, safeSize, maxAttempts, lookbackDays);
     }
 
+    public Map<String, Long> countByState(String institution) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (RecoveryCaseState state : RecoveryCaseState.values()) {
+            counts.put(state.name(), query.count(institution, state, maxAttempts, lookbackDays));
+        }
+        return counts;
+    }
+
     public RetryOutcome retry(Long userId, Long treatmentId) {
         String institution = TenantContext.requireTenantId();
         query.findOne(institution, treatmentId, maxAttempts, lookbackDays)

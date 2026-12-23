@@ -1,5 +1,7 @@
 package com.sleekydz86.domain.user.service;
 
+import com.sleekydz86.core.common.exception.custom.NotFoundException;
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.entity.UserInstitution;
 import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
@@ -35,5 +37,23 @@ public class UserMembershipQuery {
 
     public Optional<UserInstitution> findByUserIdAndInstitutionCode(Long userId, String institutionCode) {
         return userInstitutionRepository.findByUserIdAndInstitutionCode(userId, institutionCode);
+    }
+
+    public UserEntity requireMember(Long userId) {
+        String institution = TenantContext.requireTenantId();
+        return userInstitutionRepository.findByUserIdAndInstitutionCode(userId, institution)
+                .flatMap(membership -> userRepository.findById(userId))
+                .orElseThrow(() -> new NotFoundException("사용자를 찾을 수 없습니다. ID: " + userId));
+    }
+
+    public UserEntity requireActor(Long userId) {
+        TenantContext.requireTenantId();
+        if (TenantContext.isAdmin()) {
+            Optional<UserEntity> admin = userRepository.findById(userId).filter(UserEntity::isAdmin);
+            if (admin.isPresent()) {
+                return admin.get();
+            }
+        }
+        return requireMember(userId);
     }
 }

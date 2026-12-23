@@ -12,6 +12,11 @@ public class AiReviewItemService {
 
     public static final Set<String> STATUSES = Set.of("PENDING", "APPROVED", "REJECTED");
     private static final int MAX_TEXT = 200;
+    private static final String FROM_WITH_INSTITUTION = "FROM ai_review_item i "
+            + "LEFT JOIN payment p ON i.target_type = 'PAYMENT' AND p.payment_id = i.target_id "
+            + "LEFT JOIN check_in c ON i.target_type = 'CHECK_IN' AND c.check_in_id = i.target_id "
+            + "LEFT JOIN treatments t ON i.target_type = 'TREATMENT' AND t.treatment_id = i.target_id ";
+    private static final String INSTITUTION = "COALESCE(p.intt_cd, c.intt_cd, t.intt_cd)";
 
     private final JdbcTemplate jdbcTemplate;
     private final AiPromptMasker detector;
@@ -32,12 +37,13 @@ public class AiReviewItemService {
         }
     }
 
-    public List<Map<String, Object>> list(String status, int limit) {
+    public List<Map<String, Object>> list(String institution, String status, int limit) {
         String safeStatus = STATUSES.contains(status) ? status : "PENDING";
-        return jdbcTemplate.queryForList("SELECT item_id, rule_code, target_type, target_id, detail, status, "
-                        + "detected_window, decided_by, decided_at, decision_note, created_at FROM ai_review_item "
-                        + "WHERE status = ? ORDER BY item_id DESC LIMIT ?",
-                safeStatus, Math.max(1, Math.min(limit, 200)));
+        return jdbcTemplate.queryForList("SELECT i.item_id, i.rule_code, i.target_type, i.target_id, i.detail, i.status, "
+                        + "i.detected_window, i.decided_by, i.decided_at, i.decision_note, i.created_at "
+                        + FROM_WITH_INSTITUTION + "WHERE i.status = ? AND " + INSTITUTION + " = ? "
+                        + "ORDER BY i.item_id DESC LIMIT ?",
+                safeStatus, institution, Math.max(1, Math.min(limit, 200)));
     }
 
     public long countPending() {
@@ -46,9 +52,20 @@ public class AiReviewItemService {
         return count == null ? 0 : count;
     }
 
-    public Map<String, Object> find(long itemId) {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT item_id, rule_code, target_type, "
-                + "target_id, status, decided_by, decision_note FROM ai_review_item WHERE item_id = ?", itemId);
+    public Map<String, Long> countByStatus(String institution) {
+        Map<String, Long> counts = new java.util.TreeMap<>();
+        STATUSES.forEach(status -> counts.put(status, 0L));
+        jdbcTemplate.query("SELECT i.status, COUNT(*) AS item_count " + FROM_WITH_INSTITUTION
+                        + "WHERE " + INSTITUTION + " = ? GROUP BY i.status",
+                (org.springframework.jdbc.core.RowCallbackHandler) row ->
+                        counts.put(row.getString("status"), row.getLong("item_count")), institution);
+        return counts;
+    }
+
+    public Map<String, Object> find(String institution, long itemId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT i.item_id, i.rule_code, i.target_type, "
+                + "i.target_id, i.status, i.decided_by, i.decision_note " + FROM_WITH_INSTITUTION
+                + "WHERE i.item_id = ? AND " + INSTITUTION + " = ?", itemId, institution);
         return rows.isEmpty() ? null : rows.get(0);
     }
 

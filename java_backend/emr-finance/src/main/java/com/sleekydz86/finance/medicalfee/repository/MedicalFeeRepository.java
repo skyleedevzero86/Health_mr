@@ -26,6 +26,14 @@ public interface MedicalFeeRepository extends BaseRepository<MedicalFeeEntity, L
 
     List<MedicalFeeEntity> findAllByOrderByCreatedDateDesc();
 
+    Optional<MedicalFeeEntity> findByMedicalFeeIdAndTreatmentEntity_InttCd(Long medicalFeeId, String inttCd);
+
+    List<MedicalFeeEntity> findByTreatmentEntity_InttCd(String inttCd);
+
+    Page<MedicalFeeEntity> findByTreatmentEntity_InttCd(String inttCd, Pageable pageable);
+
+    List<MedicalFeeEntity> findByMedicalTypeEntity_MedicalTypeIdAndTreatmentEntity_InttCd(Long medicalTypeId, String inttCd);
+
     @Query("SELECT COALESCE(SUM(mf.medicalFeeAmount.value * mf.quantity), 0) " +
             "FROM medical_fee mf WHERE mf.treatmentEntity.treatmentId = :treatmentId")
     Long getTotalMedicalFeeByTreatmentId(@Param("treatmentId") Long treatmentId);

@@ -8,6 +8,9 @@ import com.sleekydz86.domain.notification.repository.NotificationRepository;
 import com.sleekydz86.domain.notification.service.NotificationDraft;
 import com.sleekydz86.domain.notification.service.NotificationPublisher;
 import com.sleekydz86.domain.notification.service.NotificationService;
+import com.sleekydz86.domain.notification.service.UnhandledNotice;
+import com.sleekydz86.domain.notification.service.UnhandledNotificationService;
+import com.sleekydz86.domain.notification.type.UnhandledReason;
 import com.sleekydz86.domain.notification.type.NotificationType;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.repository.UserRepository;
@@ -173,12 +176,34 @@ class NotificationServiceTest {
     }
 
     @Test
+    @DisplayName("받을 직원이 없거나 보내기에 실패하면 예외 없이 미처리로 남긴다")
+    void undeliveredNotificationIsRecorded() {
+        // given
+        NotificationService sender = mock(NotificationService.class);
+        UnhandledNotificationService unhandled = mock(UnhandledNotificationService.class);
+        NotificationPublisher publisher = new NotificationPublisher(sender, unhandled);
+        UnhandledNotice notice = new UnhandledNotice("T001", "담당의 대기", "CHECKIN", "9", "CHECKIN_9_0");
+        org.mockito.Mockito.when(sender.deliver(any())).thenReturn(true, false).thenThrow(new IllegalStateException("저장소 장애"));
+        doThrow(new IllegalStateException("저장소 장애")).when(unhandled).record(notice, UnhandledReason.SEND_FAILED);
+        doThrow(new IllegalStateException("저장소 장애")).when(unhandled).closeDelivered(notice);
+
+        // when
+        // then
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertDoesNotThrow(() -> publisher.publishOrRecord(notice, () -> null));
+        }
+        verify(unhandled, times(1)).closeDelivered(notice);
+        verify(unhandled, times(1)).record(notice, UnhandledReason.NO_RECIPIENT);
+        verify(unhandled, times(1)).record(notice, UnhandledReason.SEND_FAILED);
+    }
+
+    @Test
     @DisplayName("알림 생성이 실패해도 발행자는 예외를 밖으로 던지지 않는다")
     void publisherSwallowsNotificationCreationFailure() {
         // given
         NotificationService failing = mock(NotificationService.class);
         doThrow(new IllegalStateException("저장소 장애")).when(failing).createForRecipients(any());
-        NotificationPublisher publisher = new NotificationPublisher(failing);
+        NotificationPublisher publisher = new NotificationPublisher(failing, mock(UnhandledNotificationService.class));
 
         // when
         // then

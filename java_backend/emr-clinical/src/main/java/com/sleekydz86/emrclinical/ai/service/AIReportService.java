@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.ai.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.emrclinical.ai.dto.ScheduleOptimizationRequest;
 import com.sleekydz86.emrclinical.ai.dto.ScheduleOptimizationResponse;
@@ -61,7 +62,8 @@ public class AIReportService {
 
         LocalDateTime startDateTime = startDate.atStartOfDay();
         LocalDateTime endDateTime = endDate.atTime(23, 59, 59);
-        List<TreatmentEntity> treatments = treatmentRepository.findByTreatmentDateBetween(startDateTime, endDateTime);
+        List<TreatmentEntity> treatments = treatmentRepository.findByPeriodAndInttCd(
+                startDateTime, endDateTime, TenantContext.requireTenantId());
 
         Map<String, Integer> typeStats = countBy(
                 treatments.stream()
@@ -145,7 +147,8 @@ public class AIReportService {
         LocalDate targetDate = request.getDate() != null ? request.getDate() : LocalDate.now();
         LocalDateTime startDateTime = targetDate.atStartOfDay();
         LocalDateTime endDateTime = targetDate.atTime(23, 59, 59);
-        List<TreatmentEntity> treatments = treatmentRepository.findByTreatmentDateBetween(startDateTime, endDateTime);
+        List<TreatmentEntity> treatments = treatmentRepository.findByPeriodAndInttCd(
+                startDateTime, endDateTime, TenantContext.requireTenantId());
 
         if (request.getDoctorId() != null) {
             treatments = treatments.stream()

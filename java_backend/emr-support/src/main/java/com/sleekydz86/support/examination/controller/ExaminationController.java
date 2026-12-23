@@ -1,5 +1,7 @@
 package com.sleekydz86.support.examination.controller;
 
+import org.springframework.web.bind.annotation.RequestParam;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.dto.ExaminationRegisterRequest;
 import com.sleekydz86.support.examination.dto.ExaminationResponse;
@@ -75,8 +77,9 @@ public class ExaminationController {
 
     @PostMapping("/delete/{examinationId}")
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Map<String, Object>> deleteExamination(@PathVariable Long examinationId) {
-        ExaminationResponse deletedExamination = examinationService.deleteExamination(examinationId);
+    public ResponseEntity<Map<String, Object>> deleteExamination(@AuthUser Long actorId, @PathVariable Long examinationId,
+                                                                  @RequestParam(required = false) String reason) {
+        ExaminationResponse deletedExamination = examinationService.deleteExamination(actorId, examinationId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "삭제 성공",
                 "deletedExamination", deletedExamination

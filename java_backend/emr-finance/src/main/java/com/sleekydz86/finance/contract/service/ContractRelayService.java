@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.contract.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
@@ -13,7 +14,6 @@ import com.sleekydz86.finance.contract.dto.ContractRelayUpdateRequest;
 import com.sleekydz86.finance.contract.entity.ContractEntity;
 import com.sleekydz86.finance.contract.entity.ContractRelayEntity;
 import com.sleekydz86.finance.contract.repository.ContractRelayRepository;
-import com.sleekydz86.finance.contract.repository.ContractRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -30,14 +30,12 @@ import java.util.stream.Collectors;
 public class ContractRelayService implements BaseService<ContractRelayEntity, Long> {
 
     private final ContractRelayRepository contractRelayRepository;
-    private final ContractRepository contractRepository;
     private final PatientService patientService;
     private final ContractService contractService;
     private final AuditService auditService;
 
     public ContractRelayResponse getContractRelayById(Long contractRelayId) {
-        ContractRelayEntity relay = validateExists(contractRelayRepository, contractRelayId,
-                "연결을 찾을 수 없습니다. ID: " + contractRelayId);
+        ContractRelayEntity relay = findRelayInInstitution(contractRelayId);
         return ContractRelayResponse.from(relay);
     }
 
@@ -77,25 +75,25 @@ public class ContractRelayService implements BaseService<ContractRelayEntity, Lo
     }
 
     public ContractRelayDetailResponse getContractRelayDetailById(Long contractRelayId) {
-        ContractRelayEntity relay = validateExists(contractRelayRepository, contractRelayId,
-                "연결을 찾을 수 없습니다. ID: " + contractRelayId);
+        ContractRelayEntity relay = findRelayInInstitution(contractRelayId);
         return ContractRelayDetailResponse.from(relay);
     }
 
     public Page<ContractRelayResponse> getAllContractRelays(Pageable pageable) {
-        Page<ContractRelayEntity> relays = contractRelayRepository.findAll(pageable);
+        Page<ContractRelayEntity> relays = contractRelayRepository.findPageInInstitution(TenantContext.requireTenantId(), pageable);
         return relays.map(ContractRelayResponse::from);
     }
 
     public List<ContractRelayResponse> getContractRelaysByPatientNo(Long patientNo) {
-        patientService.getPatientByNo(patientNo);
+        patientService.getPatientInInstitution(patientNo);
         List<ContractRelayEntity> relays = contractRelayRepository.findByPatientEntity_PatientNo(patientNo);
         return relays.stream().map(ContractRelayResponse::from).collect(Collectors.toList());
     }
 
     public Page<ContractRelayResponse> getContractRelaysByContractCode(Long contractCode, Pageable pageable) {
         contractService.getContractByCode(contractCode);
-        List<ContractRelayEntity> relays = contractRelayRepository.findByContractEntity_ContractCode(contractCode);
+        List<ContractRelayEntity> relays = contractRelayRepository.findByContractCodeInInstitution(
+                contractCode, TenantContext.requireTenantId());
         return new org.springframework.data.domain.PageImpl<>(
                 relays.stream().map(ContractRelayResponse::from).collect(Collectors.toList()),
                 pageable,
@@ -103,7 +101,7 @@ public class ContractRelayService implements BaseService<ContractRelayEntity, Lo
     }
 
     public List<ContractRelayResponse> getActiveContractRelaysByPatientNo(Long patientNo) {
-        patientService.getPatientByNo(patientNo);
+        patientService.getPatientInInstitution(patientNo);
         List<ContractRelayEntity> relays = contractRelayRepository.findActiveContractRelaysByPatientNo(patientNo);
         return relays.stream().map(ContractRelayResponse::from).collect(Collectors.toList());
     }
@@ -112,10 +110,9 @@ public class ContractRelayService implements BaseService<ContractRelayEntity, Lo
     @AuditLog(action = AuditLog.ActionType.CREATE)
     public ContractRelayResponse createContractRelay(ContractRelayRequest request) {
 
-        var patient = patientService.getPatientByNo(request.getPatientNo());
+        var patient = patientService.getPatientInInstitution(request.getPatientNo());
 
-        ContractEntity contract = contractRepository.findByContractCode(request.getContractCode())
-                .orElseThrow(() -> new NotFoundException("계약처를 찾을 수 없습니다. Code: " + request.getContractCode()));
+        ContractEntity contract = contractService.requireContract(request.getContractCode());
 
         if (contractRelayRepository.findByPatientEntity_PatientNoAndContractEntity_ContractCode(
                 request.getPatientNo(), request.getContractCode()).isPresent()) {
@@ -135,11 +132,11 @@ public class ContractRelayService implements BaseService<ContractRelayEntity, Lo
     @Transactional
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public ContractRelayResponse updateContractRelay(Long contractRelayId, ContractRelayUpdateRequest request) {
-        ContractRelayEntity relay = validateExists(contractRelayRepository, contractRelayId,
-                "연결을 찾을 수 없습니다. ID: " + contractRelayId);
+        ContractRelayEntity relay = findRelayInInstitution(contractRelayId);
 
         if (request.getIsActive() != null) {
             if (request.getIsActive()) {
+                requireOwnContract(relay);
                 relay.activate();
             } else {
                 relay.deactivate();
@@ -157,8 +154,7 @@ public class ContractRelayService implements BaseService<ContractRelayEntity, Lo
     @Transactional
     @AuditLog(action = AuditLog.ActionType.DELETE)
     public void deleteContractRelay(Long contractRelayId) {
-        ContractRelayEntity relay = validateExists(contractRelayRepository, contractRelayId,
-                "연결을 찾을 수 없습니다. ID: " + contractRelayId);
+        ContractRelayEntity relay = findRelayInInstitution(contractRelayId);
 
         relay.deactivate();
         contractRelayRepository.save(relay);
@@ -166,17 +162,27 @@ public class ContractRelayService implements BaseService<ContractRelayEntity, Lo
 
     @Transactional
     public void activateContractRelay(Long contractRelayId) {
-        ContractRelayEntity relay = validateExists(contractRelayRepository, contractRelayId,
-                "연결을 찾을 수 없습니다. ID: " + contractRelayId);
+        ContractRelayEntity relay = findRelayInInstitution(contractRelayId);
+        requireOwnContract(relay);
         relay.activate();
         contractRelayRepository.save(relay);
     }
 
     @Transactional
     public void deactivateContractRelay(Long contractRelayId) {
-        ContractRelayEntity relay = validateExists(contractRelayRepository, contractRelayId,
-                "연결을 찾을 수 없습니다. ID: " + contractRelayId);
+        ContractRelayEntity relay = findRelayInInstitution(contractRelayId);
         relay.deactivate();
         contractRelayRepository.save(relay);
+    }
+
+    private void requireOwnContract(ContractRelayEntity relay) {
+        if (!Boolean.TRUE.equals(relay.getIsActive())) {
+            contractService.requireContract(relay.getContractEntity().getContractCode());
+        }
+    }
+
+    private ContractRelayEntity findRelayInInstitution(Long contractRelayId) {
+        return contractRelayRepository.findByRelayIdInInstitution(contractRelayId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("연결을 찾을 수 없습니다. ID: " + contractRelayId));
     }
 }

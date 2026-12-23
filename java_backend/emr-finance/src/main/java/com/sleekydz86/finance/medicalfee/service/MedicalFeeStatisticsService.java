@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.service;
 
+import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.finance.medicalfee.dto.DailyMedicalFeeStatistics;
 import com.sleekydz86.finance.medicalfee.dto.PeriodMedicalFeeStatistics;
 import com.sleekydz86.finance.medicalfee.dto.ProcedureCodeStatisticsByYearResponse;
@@ -30,7 +31,8 @@ public class MedicalFeeStatisticsService {
                 LocalDateTime start = date.atStartOfDay();
                 LocalDateTime end = date.atTime(LocalTime.MAX);
 
-                List<MedicalFeeEntity> medicalFees = medicalFeeRepository.findAll().stream()
+                List<MedicalFeeEntity> medicalFees = medicalFeeRepository
+                                .findByTreatmentEntity_InttCd(TenantContext.requireTenantId()).stream()
                                 .filter(mf -> mf.getCreatedDate() != null &&
                                                 mf.getCreatedDate().isAfter(start) &&
                                                 mf.getCreatedDate().isBefore(end))
@@ -72,7 +74,8 @@ public class MedicalFeeStatisticsService {
                 LocalDateTime start = startDate.atStartOfDay();
                 LocalDateTime end = endDate.atTime(LocalTime.MAX);
 
-                List<MedicalFeeEntity> medicalFees = medicalFeeRepository.findAll().stream()
+                List<MedicalFeeEntity> medicalFees = medicalFeeRepository
+                                .findByTreatmentEntity_InttCd(TenantContext.requireTenantId()).stream()
                                 .filter(mf -> mf.getCreatedDate() != null &&
                                                 mf.getCreatedDate().isAfter(start) &&
                                                 mf.getCreatedDate().isBefore(end))
@@ -115,7 +118,8 @@ public class MedicalFeeStatisticsService {
         }
 
         public Map<String, Object> getStatisticsByProcedureCode(String procedureCode, String year) {
-                List<MedicalFeeEntity> medicalFees = medicalFeeRepository.findAll().stream()
+                List<MedicalFeeEntity> medicalFees = medicalFeeRepository
+                                .findByTreatmentEntity_InttCd(TenantContext.requireTenantId()).stream()
                                 .filter(mf -> {
                                         if (mf.getMedicalTypeEntity() == null) {
                                                 return false;
