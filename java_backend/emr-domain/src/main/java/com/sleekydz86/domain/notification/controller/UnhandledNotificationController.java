@@ -4,6 +4,8 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.domain.notification.dto.UnhandledNotificationResponse;
 import com.sleekydz86.domain.notification.service.UnhandledNotificationService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+@Tag(name = "미처리 알림")
 @RestController
 @RequestMapping("/api/admin/unhandled-notifications")
 @RequiredArgsConstructor
@@ -21,12 +24,14 @@ public class UnhandledNotificationController {
 
     private final UnhandledNotificationService service;
 
+    @Operation(summary = "미처리 알림 목록 조회")
     @GetMapping
     @AuthRole({"ADMIN"})
     public List<UnhandledNotificationResponse> findOpen() {
         return service.findOpen();
     }
 
+    @Operation(summary = "미처리 알림 처리 완료")
     @PostMapping("/{id}/resolve")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Void> resolve(@AuthUser Long actorId, @PathVariable Long id) {

@@ -48,6 +48,7 @@ dependencies {
     implementation("io.github.resilience4j:resilience4j-ratelimiter:2.4.0")
     api("io.micrometer:micrometer-core")
 
+    api("io.swagger.core.v3:swagger-annotations-jakarta:2.2.43")
     api("com.mysql:mysql-connector-j")
     api("org.postgresql:postgresql")
 

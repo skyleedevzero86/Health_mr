@@ -11,6 +11,8 @@ import com.sleekydz86.finance.parking.ParkingPassDtos.PassResponse;
 import com.sleekydz86.finance.parking.ParkingPassDtos.VehicleViewRequest;
 import com.sleekydz86.finance.parking.ParkingPassDtos.VehicleViewResponse;
 import com.sleekydz86.finance.parking.ParkingPassDtos.VersionRequest;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 
+@Tag(name = "주차 면제권")
 @RestController
 @RequestMapping("/api/parking-passes")
 @RequiredArgsConstructor
@@ -34,6 +37,7 @@ public class ParkingPassController {
     private final FinancePermissionService financePermissionService;
     private final ParkingPassService service;
 
+    @Operation(summary = "주차 면제권 발급")
     @PostMapping
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_ISSUE"})
     public ResponseEntity<PassResponse> issue(@AuthUser Long userId, @RequestBody IssueRequest request) {
@@ -42,6 +46,7 @@ public class ParkingPassController {
                 .body(PassResponse.of(service.issue(userId, request.certificateId(), request.vehicleNo())));
     }
 
+    @Operation(summary = "주차 면제권 목록 조회")
     @GetMapping
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW"})
     public ResponseEntity<Page<PassResponse>> list(
@@ -51,12 +56,14 @@ public class ParkingPassController {
         return ResponseEntity.ok(service.list(date, page, size).map(PassResponse::of));
     }
 
+    @Operation(summary = "주차 면제권 상세 조회")
     @GetMapping("/{passId}")
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW"})
     public ResponseEntity<PassResponse> get(@PathVariable("passId") Long passId) {
         return ResponseEntity.ok(PassResponse.of(service.get(passId)));
     }
 
+    @Operation(summary = "주차 면제권 사용 처리")
     @PostMapping("/{passId}/use")
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_USE"})
     public ResponseEntity<PassResponse> use(@AuthUser Long userId, @PathVariable("passId") Long passId,
@@ -65,6 +72,7 @@ public class ParkingPassController {
         return ResponseEntity.ok(PassResponse.of(service.use(userId, passId, request.version())));
     }
 
+    @Operation(summary = "주차 면제권 취소")
     @PostMapping("/{passId}/cancel")
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_CANCEL"})
     public ResponseEntity<PassResponse> cancel(@AuthUser Long userId, @PathVariable("passId") Long passId,
@@ -73,6 +81,7 @@ public class ParkingPassController {
         return ResponseEntity.ok(PassResponse.of(service.cancel(userId, passId, request.version(), request.reason())));
     }
 
+    @Operation(summary = "주차 면제권 차량 번호 정정")
     @PostMapping("/{passId}/vehicle-correction")
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_CORRECT"})
     public ResponseEntity<PassResponse> correctVehicle(@AuthUser Long userId, @PathVariable("passId") Long passId,
@@ -82,6 +91,7 @@ public class ParkingPassController {
                 request.vehicleNo(), request.reason())));
     }
 
+    @Operation(summary = "주차 면제권 차량 번호 원문 조회")
     @PostMapping("/{passId}/vehicle-view")
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "VEHICLE_NUMBER_VIEW"})
     public ResponseEntity<VehicleViewResponse> viewVehicle(@AuthUser Long userId, @PathVariable("passId") Long passId,

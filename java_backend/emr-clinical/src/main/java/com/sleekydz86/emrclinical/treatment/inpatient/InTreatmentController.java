@@ -4,11 +4,14 @@ import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
+@Tag(name = "입원 진료")
 @RestController
 @RequestMapping("/api/treatment/inpatient")
 @RequiredArgsConstructor
@@ -17,6 +20,7 @@ public class InTreatmentController {
     private final InTreatmentRepository inTreatmentRepository;
     private final AuditService auditService;
 
+    @Operation(summary = "진료의 입원 진료 정보 조회")
     @GetMapping("/treatment/{treatmentId}")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE" })
     public ResponseEntity<InTreatmentEntity> getInTreatmentByTreatmentId(
@@ -32,6 +36,7 @@ public class InTreatmentController {
         return ResponseEntity.ok(inTreatment);
     }
 
+    @Operation(summary = "접수의 입원 진료 정보 조회")
     @GetMapping("/checkin/{checkInId}")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE" })
     public ResponseEntity<List<InTreatmentEntity>> getInTreatmentsByCheckInId(

@@ -6,6 +6,8 @@ import com.sleekydz86.domain.patient.dto.*;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
 import com.sleekydz86.domain.user.type.RoleType;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.stream.Collectors;
 
+@Tag(name = "환자")
 @RestController
 @RequestMapping("/api/patient")
 @RequiredArgsConstructor
@@ -24,6 +27,7 @@ public class PatientController {
 
     private final PatientService patientService;
 
+    @Operation(summary = "환자 등록")
     @PostMapping("/register")
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "ADMIN"})
     public ResponseEntity<PatientDetailResponse> registerPatient(
@@ -32,6 +36,7 @@ public class PatientController {
         return ResponseEntity.status(HttpStatus.CREATED).body(PatientDetailResponse.from(patient));
     }
 
+    @Operation(summary = "중복이 의심되는 환자 조회")
     @GetMapping("/{patientNo}/duplicates")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientDuplicateResponse>> duplicatePatients(
@@ -41,6 +46,7 @@ public class PatientController {
         return ResponseEntity.ok(patientService.readDuplicateCandidates(userId, patientNo, reason));
     }
 
+    @Operation(summary = "이름으로 환자 검색")
     @PostMapping("/search")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientSearchResponse>> searchPatient(
@@ -54,6 +60,7 @@ public class PatientController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "여러 조건으로 환자 검색")
     @PostMapping("/search/advanced")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientSearchResponse>> searchPatients(
@@ -67,6 +74,8 @@ public class PatientController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "환자 상세 조회",
+            description = "환자 번호를 본문이 아닌 조회 값으로 보내는 이전 방식이다")
     @PostMapping("/detail")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<PatientDetailResponse> detailPatient(
@@ -77,6 +86,7 @@ public class PatientController {
         return ResponseEntity.ok(PatientDetailResponse.from(patient));
     }
 
+    @Operation(summary = "환자 상세 조회")
     @GetMapping("/{patientNo}")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<PatientDetailResponse> getPatientByNo(
@@ -87,6 +97,7 @@ public class PatientController {
         return ResponseEntity.ok(PatientDetailResponse.from(patient));
     }
 
+    @Operation(summary = "환자 목록 조회")
     @GetMapping
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Page<PatientListResponse>> getAllPatients(
@@ -98,6 +109,7 @@ public class PatientController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "환자 정보 수정")
     @PutMapping("/{patientNo}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "ADMIN"})
     public ResponseEntity<PatientDetailResponse> updatePatient(
@@ -107,6 +119,7 @@ public class PatientController {
         return ResponseEntity.ok(PatientDetailResponse.from(patient));
     }
 
+    @Operation(summary = "환자 삭제")
     @DeleteMapping("/{patientNo}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> deletePatient(@PathVariable Long patientNo) {
@@ -114,6 +127,7 @@ public class PatientController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "최근 내원 환자 조회")
     @GetMapping("/recent")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<List<PatientListResponse>> getRecentPatients(

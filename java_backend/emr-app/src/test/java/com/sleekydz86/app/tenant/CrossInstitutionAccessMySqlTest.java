@@ -4516,7 +4516,7 @@ class CrossInstitutionAccessMySqlTest {
 
     private static final String FEE_PAY = "{\"version\":0,\"paymentMethod\":\"CASH\",\"paidAmount\":1000}";
 
-    private int revokeAudits(Long userId) {
+    private int userRevokeAudits(Long userId) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action_type = 'UPDATE' AND ("
                 + "(entity_type = 'FinancePermissionMenu' AND entity_id = ?) OR (entity_type = 'FinancePermissionGrant' "
                 + "AND entity_id IN (SELECT CAST(grant_id AS CHAR) FROM finance_permission_grant WHERE user_id = ?)))",
@@ -4539,7 +4539,7 @@ class CrossInstitutionAccessMySqlTest {
             grantPermission(nurse, HOME, permission);
         }
         Long grant = grantId(nurse, "CASH_COLLECT");
-        int audits = revokeAudits(nurse);
+        int audits = userRevokeAudits(nurse);
         List<List<String>> wrong = List.of(List.of(), List.of("PAYMENT"), List.of("PAYMENT", "CERTIFICATE_FEE", "SURVEY"));
 
         // when
@@ -4553,7 +4553,7 @@ class CrossInstitutionAccessMySqlTest {
         }
         List<String> untouched = activePermissions(nurse);
         List<Boolean> stillCollects = collects(token);
-        int auditsAfterRefusal = revokeAudits(nurse);
+        int auditsAfterRefusal = userRevokeAudits(nurse);
         List<String> both = List.of("CERTIFICATE_FEE", "PAYMENT");
         int confirmed = way.equals("개별") ? revoke(adminOf(HOME), grant, both).statusCode()
                 : menu(adminOf(HOME), nurse, "PAYMENT", List.of("PAYMENT_VIEW", "CASH_COLLECT"), List.of("PAYMENT_VIEW"), both);
@@ -4568,7 +4568,7 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(confirmed).isEqualTo(204);
         assertThat(activePermissions(nurse)).containsExactly("FEE_VIEW", "PAYMENT_VIEW");
         assertThat(collects(token)).containsExactly(false, false);
-        assertThat(revokeAudits(nurse)).isEqualTo(audits + 1);
+        assertThat(userRevokeAudits(nurse)).isEqualTo(audits + 1);
     }
 
     @Test
@@ -4593,7 +4593,7 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(activePermissions(keeps)).containsExactly("CASH_COLLECT", "FEE_VIEW");
         assertThat(dropped).isEqualTo(400);
         assertThat(activePermissions(loses)).containsExactly("CASH_COLLECT", "PAYMENT_VIEW");
-        assertThat(revokeAudits(loses)).isZero();
+        assertThat(userRevokeAudits(loses)).isZero();
     }
 
     @Test
@@ -4664,7 +4664,7 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(waited).as("앞선 변경을 기다림").isTrue();
         assertThat(status).isEqualTo(409);
         assertThat(activePermissions(nurse)).contains("CASH_COLLECT", "PAYMENT_VIEW");
-        assertThat(revokeAudits(nurse)).isZero();
+        assertThat(userRevokeAudits(nurse)).isZero();
         if (!change.equals("직군")) {
             assertThat(collects(token)).containsExactly(true, change.equals("열기"));
         }

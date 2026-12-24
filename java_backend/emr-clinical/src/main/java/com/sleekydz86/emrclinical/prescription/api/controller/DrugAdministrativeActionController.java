@@ -3,12 +3,15 @@ package com.sleekydz86.emrclinical.prescription.api.controller;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionResponse;
 import com.sleekydz86.emrclinical.prescription.service.DrugAdministrativeActionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
+@Tag(name = "의약품 행정 처분")
 @RestController
 @RequestMapping("/api/prescription/drug-admin-action")
 @RequiredArgsConstructor
@@ -16,6 +19,7 @@ public class DrugAdministrativeActionController {
     
     private final DrugAdministrativeActionService adminActionService;
     
+    @Operation(summary = "의약품의 행정 처분 조회")
     @GetMapping("/item/{itemSeq}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getActionsByItemSeq(
@@ -29,6 +33,7 @@ public class DrugAdministrativeActionController {
         ));
     }
     
+    @Operation(summary = "현재 행정 처분 중인지 확인")
     @GetMapping("/item/{itemSeq}/check")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> checkActiveAction(

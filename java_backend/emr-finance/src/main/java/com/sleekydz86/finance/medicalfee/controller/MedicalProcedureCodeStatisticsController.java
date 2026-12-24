@@ -7,6 +7,8 @@ import com.sleekydz86.finance.medicalfee.dto.ProcedureCodeStatisticsRequest;
 import com.sleekydz86.finance.medicalfee.dto.ProcedureCodeStatisticsResponse;
 import com.sleekydz86.finance.medicalfee.service.MedicalProcedureCodeImportService;
 import com.sleekydz86.finance.medicalfee.service.MedicalProcedureCodeStatisticsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +21,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
 
+@Tag(name = "진료 행위 코드 통계")
 @RestController
 @RequestMapping("/api/medical-fee/procedure-code-statistics")
 @RequiredArgsConstructor
@@ -27,6 +30,7 @@ public class MedicalProcedureCodeStatisticsController {
     private final MedicalProcedureCodeStatisticsService statisticsService;
     private final MedicalProcedureCodeImportService importService;
 
+    @Operation(summary = "진료 행위 통계 검색")
     @GetMapping("/search")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatistics(
@@ -51,6 +55,7 @@ public class MedicalProcedureCodeStatisticsController {
         ));
     }
 
+    @Operation(summary = "연도별 진료 행위 통계 조회")
     @GetMapping("/by-year")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatisticsByYear(
@@ -66,6 +71,7 @@ public class MedicalProcedureCodeStatisticsController {
         ));
     }
 
+    @Operation(summary = "의료기관 종류별 진료 행위 통계 조회")
     @GetMapping("/by-institution")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatisticsByInstitution(
@@ -81,6 +87,7 @@ public class MedicalProcedureCodeStatisticsController {
         ));
     }
 
+    @Operation(summary = "진료 행위 두 개 비교")
     @GetMapping("/comparison")
     @AuthRole({"STAFF", "ADMIN"})
     public ResponseEntity<Map<String, Object>> getComparison(
@@ -97,6 +104,7 @@ public class MedicalProcedureCodeStatisticsController {
         ));
     }
 
+    @Operation(summary = "진료 행위 통계 CSV 가져오기")
     @PostMapping("/import")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> importFromCsv(

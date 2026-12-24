@@ -6,6 +6,8 @@ import com.sleekydz86.support.equipment.dto.EquipmentResponse;
 import com.sleekydz86.support.equipment.dto.EquipmentUpdateRequest;
 import com.sleekydz86.support.equipment.entity.EquipmentEntity;
 import com.sleekydz86.support.equipment.service.EquipmentService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "의료 장비")
 @RestController
 @RequestMapping("/api/equipment")
 @RequiredArgsConstructor
@@ -20,6 +23,7 @@ public class EquipmentController {
 
     private final EquipmentService equipmentService;
 
+    @Operation(summary = "의료 장비 등록")
     @PostMapping("/register")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerEquipment(@RequestBody EquipmentRegisterRequest request) {
@@ -30,6 +34,7 @@ public class EquipmentController {
         ));
     }
 
+    @Operation(summary = "의료 장비 상세 조회")
     @GetMapping("/read/{equipmentId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> viewEquipment(@PathVariable Long equipmentId) {
@@ -40,6 +45,7 @@ public class EquipmentController {
         ));
     }
 
+    @Operation(summary = "이름으로 의료 장비 조회")
     @GetMapping("/read/name/{equipmentName}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getEquipmentByEquipmentName(@PathVariable String equipmentName) {
@@ -50,6 +56,7 @@ public class EquipmentController {
         ));
     }
 
+    @Operation(summary = "의료 장비 전체 조회")
     @GetMapping("/read/all")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAllEquipmentInfo() {
@@ -60,6 +67,7 @@ public class EquipmentController {
         ));
     }
 
+    @Operation(summary = "의료 장비 수정")
     @PostMapping("/update/{equipmentId}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateEquipment(
@@ -72,6 +80,7 @@ public class EquipmentController {
         ));
     }
 
+    @Operation(summary = "의료 장비 삭제")
     @PostMapping("/delete/{equipmentId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteEquipment(@PathVariable Long equipmentId) {

@@ -7,6 +7,8 @@ import com.sleekydz86.emrclinical.treatment.inpatient.statistics.dto.InpatientSt
 import com.sleekydz86.emrclinical.treatment.inpatient.statistics.dto.InpatientStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.inpatient.statistics.service.InpatientStatisticsImportService;
 import com.sleekydz86.emrclinical.treatment.inpatient.statistics.service.InpatientStatisticsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +21,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
 
+@Tag(name = "입원 통계")
 @RestController
 @RequestMapping("/api/treatment/inpatient-statistics")
 @RequiredArgsConstructor
@@ -27,6 +30,7 @@ public class InpatientStatisticsController {
     private final InpatientStatisticsService statisticsService;
     private final InpatientStatisticsImportService importService;
 
+    @Operation(summary = "입원 통계 검색")
     @GetMapping("/search")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatistics(
@@ -48,6 +52,7 @@ public class InpatientStatisticsController {
         ));
     }
 
+    @Operation(summary = "연도별 입원 통계 조회")
     @GetMapping("/by-year")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatisticsByYear(
@@ -61,6 +66,7 @@ public class InpatientStatisticsController {
         ));
     }
 
+    @Operation(summary = "지역별 입원 통계 조회")
     @GetMapping("/by-region")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatisticsByRegion(
@@ -76,6 +82,7 @@ public class InpatientStatisticsController {
         ));
     }
 
+    @Operation(summary = "입원 통계 엑셀 가져오기")
     @PostMapping("/import")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> importFromXls(

@@ -11,6 +11,8 @@ import com.sleekydz86.support.board.dto.response.BoardResponse;
 import com.sleekydz86.support.board.dto.response.BoardViewerResponse;
 import com.sleekydz86.support.board.service.BoardService;
 import com.sleekydz86.support.board.type.BoardType;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.ByteArrayResource;
@@ -27,6 +29,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "게시판")
 @RestController
 @RequestMapping("/api/boards")
 @RequiredArgsConstructor
@@ -34,6 +37,7 @@ public class BoardController {
 
     private final BoardService boardService;
 
+    @Operation(summary = "게시글 등록")
     @PostMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> createBoard(
@@ -46,6 +50,8 @@ public class BoardController {
         ));
     }
 
+    @Operation(summary = "게시글 상세 조회",
+            description = "조회하면 조회수가 오르고 본 사람으로 남는다")
     @GetMapping("/{boardId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getBoard(
@@ -58,6 +64,7 @@ public class BoardController {
         ));
     }
 
+    @Operation(summary = "게시글 목록 조회")
     @GetMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> getBoards(
@@ -75,6 +82,7 @@ public class BoardController {
         ));
     }
 
+    @Operation(summary = "게시글 수정")
     @PutMapping("/{boardId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> updateBoard(
@@ -88,6 +96,7 @@ public class BoardController {
         ));
     }
 
+    @Operation(summary = "게시글 삭제")
     @DeleteMapping("/{boardId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> deleteBoard(
@@ -99,6 +108,7 @@ public class BoardController {
         ));
     }
 
+    @Operation(summary = "좋아요 누르기와 취소")
     @PostMapping("/{boardId}/like")
     @AuthRole
     public ResponseEntity<Map<String, Object>> toggleLike(
@@ -110,6 +120,7 @@ public class BoardController {
         ));
     }
 
+    @Operation(summary = "게시글을 본 직원 조회")
     @GetMapping("/{boardId}/viewers")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getBoardViewers(
@@ -122,6 +133,7 @@ public class BoardController {
         ));
     }
 
+    @Operation(summary = "알림 공지 조회")
     @GetMapping("/notices/alert")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getAlertNotices() {
@@ -132,6 +144,7 @@ public class BoardController {
         ));
     }
 
+    @Operation(summary = "게시글에 파일 올리기")
     @PostMapping("/{boardId}/files")
     @AuthRole
     public ResponseEntity<Map<String, Object>> uploadFile(
@@ -145,6 +158,7 @@ public class BoardController {
         ));
     }
 
+    @Operation(summary = "게시글 파일 내려받기")
     @GetMapping("/files/{fileId}/download")
     @AuthRole
     public ResponseEntity<Resource> downloadFile(
@@ -166,6 +180,7 @@ public class BoardController {
                 .body(resource);
     }
 
+    @Operation(summary = "게시글 파일 삭제")
     @DeleteMapping("/files/{fileId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> deleteFile(

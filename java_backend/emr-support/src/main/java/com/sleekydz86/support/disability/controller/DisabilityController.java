@@ -7,6 +7,8 @@ import com.sleekydz86.support.disability.dto.DisabilityUpdateRequest;
 import com.sleekydz86.support.disability.dto.DisabilityWithCareInstitutionResponse;
 import com.sleekydz86.support.disability.entity.DisabilityEntity;
 import com.sleekydz86.support.disability.service.DisabilityService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "장애 정보")
 @RestController
 @RequestMapping("/api/disability")
 @RequiredArgsConstructor
@@ -21,6 +24,7 @@ public class DisabilityController {
 
     private final DisabilityService disabilityService;
 
+    @Operation(summary = "장애 정보 등록")
     @PostMapping("/register")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerDisability(
@@ -38,6 +42,7 @@ public class DisabilityController {
         ));
     }
 
+    @Operation(summary = "환자의 장애 정보 조회")
     @GetMapping("/read/{patientNo}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> viewDisability(@PathVariable Long patientNo) {
@@ -48,6 +53,7 @@ public class DisabilityController {
         ));
     }
 
+    @Operation(summary = "장애 정보 전체 조회")
     @GetMapping("/read/all")
     @AuthRole(roles = {"MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getAllDisabilityInfo() {
@@ -58,6 +64,7 @@ public class DisabilityController {
         ));
     }
 
+    @Operation(summary = "장애 정보 수정")
     @PostMapping("/update/{patientNo}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateDisability(
@@ -70,6 +77,7 @@ public class DisabilityController {
         ));
     }
 
+    @Operation(summary = "장애 정보 삭제")
     @PostMapping("/delete/{patientNo}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteDisability(@PathVariable Long patientNo) {
@@ -80,6 +88,7 @@ public class DisabilityController {
         ));
     }
 
+    @Operation(summary = "장애 정보와 추천 기관 조회")
     @GetMapping("/{patientNo}/recommendations")
     @AuthRole(roles = {"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getDisabilityWithRecommendations(

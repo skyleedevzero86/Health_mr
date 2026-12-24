@@ -7,6 +7,8 @@ import com.sleekydz86.domain.user.dto.*;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.service.UserService;
 import com.sleekydz86.domain.user.type.RoleType;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.stream.Collectors;
 
+@Tag(name = "직원")
 @RestController
 @RequestMapping("/api/users")
 @RequiredArgsConstructor
@@ -26,6 +29,7 @@ public class UserController {
 
     private final UserService userService;
 
+    @Operation(summary = "직원 목록 조회")
     @GetMapping
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Page<UserResponse>> getAllUsers(
@@ -36,6 +40,7 @@ public class UserController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "직원 상세 조회")
     @GetMapping("/{userId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<UserDetailResponse> getUserById(@PathVariable Long userId) {
@@ -43,6 +48,7 @@ public class UserController {
         return ResponseEntity.ok(UserDetailResponse.from(user));
     }
 
+    @Operation(summary = "직원 등록")
     @PostMapping
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<UserResponse> createUser(@AuthUser Long actorId, @Valid @RequestBody UserCreateRequest request) {
@@ -50,6 +56,7 @@ public class UserController {
         return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(user));
     }
 
+    @Operation(summary = "직원 정보 수정")
     @PutMapping("/{userId}")
     public ResponseEntity<UserResponse> updateUser(
             @AuthUser Long actorId,
@@ -61,6 +68,7 @@ public class UserController {
         return ResponseEntity.ok(UserResponse.from(user));
     }
 
+    @Operation(summary = "직원 부서 변경")
     @PutMapping("/{userId}/department")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<UserResponse> changeDepartment(@AuthUser Long actorId,
@@ -69,6 +77,7 @@ public class UserController {
         return ResponseEntity.ok(UserResponse.from(userService.changeDepartment(actorId, userId, request.departmentId())));
     }
 
+    @Operation(summary = "직원 삭제")
     @DeleteMapping("/{userId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> deleteUser(@AuthUser Long actorId, @PathVariable Long userId) {
@@ -76,6 +85,7 @@ public class UserController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "비밀번호 변경")
     @PostMapping("/{userId}/password")
     public ResponseEntity<Void> changePassword(
             @AuthUser Long actorId,
@@ -88,6 +98,7 @@ public class UserController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "비밀번호 초기화")
     @PostMapping("/{userId}/reset-password")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> resetPassword(
@@ -98,6 +109,7 @@ public class UserController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "계정 사용 시작")
     @PostMapping("/{userId}/activate")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> activateUser(@AuthUser Long actorId, @PathVariable Long userId) {
@@ -105,6 +117,7 @@ public class UserController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "계정 정지")
     @PostMapping("/{userId}/deactivate")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Void> deactivateUser(@AuthUser Long actorId, @PathVariable Long userId) {
@@ -112,6 +125,8 @@ public class UserController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "퇴직 처리",
+            description = "부여한 업무 권한도 모두 회수한다")
     @PostMapping("/{userId}/retire")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Void> retireUser(@AuthUser Long actorId, @PathVariable Long userId) {
@@ -119,6 +134,8 @@ public class UserController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "재입사 처리",
+            description = "퇴직한 계정만 할 수 있고 이전 업무 권한은 되살리지 않는다")
     @PostMapping("/{userId}/rehire")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<UserResponse> requestRehire(
@@ -128,6 +145,7 @@ public class UserController {
         return ResponseEntity.ok(UserResponse.from(userService.requestRehire(actorId, userId, request)));
     }
 
+    @Operation(summary = "근무 이력 조회")
     @GetMapping("/{userId}/employment-histories")
     @AuthRole(roles = {"ADMIN", "DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<List<EmploymentHistoryResponse>> getEmploymentHistories(@PathVariable Long userId) {
@@ -135,6 +153,7 @@ public class UserController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "부서별 직원 조회")
     @GetMapping("/department/{departmentId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<List<UserResponse>> getUsersByDepartment(@PathVariable Long departmentId) {
@@ -145,6 +164,7 @@ public class UserController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "직군별 직원 조회")
     @GetMapping("/role/{role}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<List<UserResponse>> getUsersByRole(@PathVariable RoleType role) {
@@ -155,6 +175,7 @@ public class UserController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "가입 승인 대기 직원 조회")
     @GetMapping("/approved/waitlist")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<List<WaitUserResponse>> getUsersToBeApproved(@AuthUser Long actorId) {
@@ -165,6 +186,7 @@ public class UserController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "가입 승인과 직군 지정")
     @PostMapping("/approved/role")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Void> approvedRole(@AuthUser Long actorId, @Valid @RequestBody WaitApprovedRequest request) {

@@ -6,6 +6,8 @@ import com.sleekydz86.support.healthcheckup.dto.HealthCheckupInstitutionResponse
 import com.sleekydz86.support.healthcheckup.dto.HealthCheckupInstitutionSearchRequest;
 import com.sleekydz86.support.healthcheckup.service.HealthCheckupInstitutionImportService;
 import com.sleekydz86.support.healthcheckup.service.HealthCheckupInstitutionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
@@ -20,6 +22,7 @@ import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "건강검진 기관")
 @RestController
 @RequestMapping("/api/health-checkup/institutions")
 @RequiredArgsConstructor
@@ -28,6 +31,7 @@ public class HealthCheckupInstitutionController {
     private final HealthCheckupInstitutionService institutionService;
     private final HealthCheckupInstitutionImportService importService;
 
+    @Operation(summary = "건강검진 기관 검색")
     @GetMapping("/search")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> searchInstitutions(
@@ -57,6 +61,7 @@ public class HealthCheckupInstitutionController {
         ));
     }
 
+    @Operation(summary = "환자에게 맞는 건강검진 기관 추천")
     @GetMapping("/recommend/{patientNo}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> recommendInstitutions(
@@ -71,6 +76,7 @@ public class HealthCheckupInstitutionController {
         ));
     }
 
+    @Operation(summary = "건강검진 기관 상세 조회")
     @GetMapping("/{institutionId}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getInstitution(
@@ -85,6 +91,7 @@ public class HealthCheckupInstitutionController {
         ));
     }
 
+    @Operation(summary = "지역별 건강검진 기관 조회")
     @GetMapping("/region/{regionCode}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getInstitutionsByRegion(
@@ -99,6 +106,7 @@ public class HealthCheckupInstitutionController {
         ));
     }
 
+    @Operation(summary = "종류별 건강검진 기관 조회")
     @GetMapping("/type/{institutionType}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getInstitutionsByType(
@@ -113,6 +121,7 @@ public class HealthCheckupInstitutionController {
         ));
     }
 
+    @Operation(summary = "건강검진 기관 CSV 가져오기")
     @PostMapping("/import")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> importFromCsv(

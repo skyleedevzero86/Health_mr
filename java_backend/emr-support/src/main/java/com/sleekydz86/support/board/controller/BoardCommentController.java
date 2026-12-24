@@ -5,6 +5,8 @@ import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.support.board.dto.request.CommentCreateRequest;
 import com.sleekydz86.support.board.dto.response.CommentResponse;
 import com.sleekydz86.support.board.service.BoardCommentService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "게시글 댓글")
 @RestController
 @RequestMapping("/api/boards/{boardId}/comments")
 @RequiredArgsConstructor
@@ -20,6 +23,7 @@ public class BoardCommentController {
 
     private final BoardCommentService boardCommentService;
 
+    @Operation(summary = "댓글 등록")
     @PostMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> createComment(
@@ -33,6 +37,7 @@ public class BoardCommentController {
         ));
     }
 
+    @Operation(summary = "댓글 목록 조회")
     @GetMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> getComments(
@@ -45,6 +50,7 @@ public class BoardCommentController {
         ));
     }
 
+    @Operation(summary = "댓글 수정")
     @PutMapping("/{commentId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> updateComment(
@@ -59,6 +65,7 @@ public class BoardCommentController {
         ));
     }
 
+    @Operation(summary = "댓글 삭제")
     @DeleteMapping("/{commentId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> deleteComment(

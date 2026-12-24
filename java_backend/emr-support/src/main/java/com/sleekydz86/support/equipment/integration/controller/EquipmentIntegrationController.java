@@ -8,6 +8,8 @@ import com.sleekydz86.support.equipment.integration.service.EquipmentIntegration
 import com.sleekydz86.support.equipment.integration.type.IntegrationProtocol;
 import com.sleekydz86.support.equipment.integration.type.IntegrationStatus;
 import com.sleekydz86.support.equipment.integration.type.IntegrationType;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "의료 장비 연동")
 @RestController
 @RequestMapping("/api/equipment/integration")
 @RequiredArgsConstructor
@@ -23,6 +26,7 @@ public class EquipmentIntegrationController {
     private final EquipmentIntegrationService integrationService;
 
 
+    @Operation(summary = "장비 연동 등록")
     @PostMapping("/register")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> registerIntegration(@RequestBody EquipmentIntegrationRequest request) {
@@ -47,6 +51,7 @@ public class EquipmentIntegrationController {
         }
     }
 
+    @Operation(summary = "장비 연동 상세 조회")
     @GetMapping("/{integrationId}")
     @AuthRole()
     public ResponseEntity<Map<String, Object>> getIntegration(@PathVariable Long integrationId) {
@@ -66,6 +71,7 @@ public class EquipmentIntegrationController {
         }
     }
 
+    @Operation(summary = "장비의 연동 조회")
     @GetMapping("/equipment/{equipmentId}")
     @AuthRole()
     public ResponseEntity<Map<String, Object>> getIntegrationByEquipmentId(@PathVariable Long equipmentId) {
@@ -85,6 +91,7 @@ public class EquipmentIntegrationController {
         }
     }
 
+    @Operation(summary = "종류별 장비 연동 조회")
     @GetMapping("/type/{type}")
     @AuthRole()
     public ResponseEntity<Map<String, Object>> getIntegrationsByType(@PathVariable IntegrationType type) {
@@ -104,6 +111,7 @@ public class EquipmentIntegrationController {
         }
     }
 
+    @Operation(summary = "통신 방식별 장비 연동 조회")
     @GetMapping("/protocol/{protocol}")
     @AuthRole()
     public ResponseEntity<Map<String, Object>> getIntegrationsByProtocol(@PathVariable IntegrationProtocol protocol) {
@@ -123,6 +131,7 @@ public class EquipmentIntegrationController {
         }
     }
 
+    @Operation(summary = "장비 연동 상태 변경")
     @PostMapping("/{integrationId}/status")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> updateIntegrationStatus(

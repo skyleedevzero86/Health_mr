@@ -13,6 +13,8 @@ import com.sleekydz86.emrclinical.prescription.statistics.PrescriptionStatistics
 import com.sleekydz86.emrclinical.prescription.statistics.PrescriptionStatisticsService;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import com.sleekydz86.emrclinical.types.PrescriptionType;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Tag(name = "처방")
 @RestController
 @RequestMapping("/api/prescription")
 @RequiredArgsConstructor
@@ -40,6 +43,7 @@ public class PrescriptionController {
     private final ExcelExportService excelExportService;
     private final PrescriptionSafetyService prescriptionSafetyService;
 
+    @Operation(summary = "처방 등록")
     @PostMapping("/register")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
     @AuditLog(action = AuditLog.ActionType.CREATE)
@@ -51,6 +55,7 @@ public class PrescriptionController {
                 .body(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
     }
 
+    @Operation(summary = "처방 상세 조회")
     @GetMapping("/{prescriptionId}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionDetailResponse> getPrescriptionDetail(
@@ -61,6 +66,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(PrescriptionDetailResponse.from(prescription));
     }
 
+    @Operation(summary = "처방 목록 조회")
     @GetMapping
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getAllPrescriptions(
@@ -94,6 +100,7 @@ public class PrescriptionController {
     }
 
 
+    @Operation(summary = "진료의 처방 조회")
     @GetMapping("/treatment/{treatmentId}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionResponse> getPrescriptionByTreatment(
@@ -104,6 +111,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(PrescriptionResponse.from(prescription));
     }
 
+    @Operation(summary = "환자의 처방 목록 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getPrescriptionsByPatient(
@@ -117,6 +125,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "의사의 처방 목록 조회")
     @GetMapping("/doctor/{doctorId}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getPrescriptionsByDoctor(
@@ -130,6 +139,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "상태별 처방 목록 조회")
     @GetMapping("/status/{status}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getPrescriptionsByStatus(
@@ -143,6 +153,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "종류별 처방 목록 조회")
     @GetMapping("/type/{type}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<Page<PrescriptionResponse>> getPrescriptionsByType(
@@ -156,6 +167,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "기간별 처방 조회")
     @GetMapping("/date-range")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<List<PrescriptionResponse>> getPrescriptionsByDateRange(
@@ -171,6 +183,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "오늘 처방 조회")
     @GetMapping("/today")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<List<PrescriptionResponse>> getTodayPrescriptions(
@@ -183,6 +196,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "처방 수정")
     @PutMapping("/{prescriptionId}")
     @AuthRole({"DOCTOR", "ADMIN"})
     @AuditLog(action = AuditLog.ActionType.UPDATE)
@@ -194,6 +208,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
     }
 
+    @Operation(summary = "처방 확정")
     @PostMapping("/{prescriptionId}/prescribe")
     @AuthRole({"DOCTOR", "ADMIN"})
     @AuditLog(action = AuditLog.ActionType.UPDATE)
@@ -202,6 +217,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(PrescriptionResponse.from(prescription));
     }
 
+    @Operation(summary = "처방 조제 완료")
     @PostMapping("/{prescriptionId}/dispense")
     @AuthRole({"PHARMACIST", "ADMIN"})
     public ResponseEntity<Void> dispensePrescription(@AuthUser Long userId, @PathVariable Long prescriptionId) {
@@ -209,6 +225,7 @@ public class PrescriptionController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "처방 취소")
     @PostMapping("/{prescriptionId}/cancel")
     @AuthRole({"DOCTOR", "ADMIN"})
     @AuditLog(action = AuditLog.ActionType.DELETE)
@@ -219,6 +236,7 @@ public class PrescriptionController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "일별 처방 통계 조회")
     @GetMapping("/statistics/daily")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionStatisticsResponse> getDailyStatistics(
@@ -227,6 +245,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(statistics);
     }
 
+    @Operation(summary = "기간별 처방 통계 조회")
     @GetMapping("/statistics/period")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionStatisticsResponse> getPeriodStatistics(
@@ -236,6 +255,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(statistics);
     }
 
+    @Operation(summary = "의사별 처방 통계 조회")
     @GetMapping("/statistics/doctor/{doctorId}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionStatisticsResponse> getDoctorStatistics(
@@ -246,6 +266,7 @@ public class PrescriptionController {
         return ResponseEntity.ok(statistics);
     }
 
+    @Operation(summary = "처방 목록 엑셀 내려받기")
     @GetMapping("/export")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public void exportPrescriptionsToExcel(

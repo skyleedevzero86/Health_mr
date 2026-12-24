@@ -8,6 +8,8 @@ import com.sleekydz86.finance.payment.statistics.analytics.service.PaymentAnalyt
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHouseDailyPaymentStatisticsResponse;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHousePaymentStatusStatisticsResponse;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHousePaymentSummaryResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -24,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "수납 분석 통계")
 @RestController
 @RequestMapping({ "/api/payment/analytics", "/api/payment/statistics/clickhouse" })
 @RequiredArgsConstructor
@@ -43,6 +46,7 @@ public class PaymentAnalyticsStatisticsController {
     private final ExcelExportService excelExportService;
     private final AuditService auditService;
 
+    @Operation(summary = "수납 요약 통계 조회")
     @GetMapping("/summary")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getSummary(
@@ -68,6 +72,7 @@ public class PaymentAnalyticsStatisticsController {
                 "data", response));
     }
 
+    @Operation(summary = "일별 수납 통계 조회")
     @GetMapping("/daily")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
@@ -94,6 +99,7 @@ public class PaymentAnalyticsStatisticsController {
                 "data", response));
     }
 
+    @Operation(summary = "상태별 수납 통계 조회")
     @GetMapping("/status")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getStatusStatistics(
@@ -120,6 +126,7 @@ public class PaymentAnalyticsStatisticsController {
                 "data", response));
     }
 
+    @Operation(summary = "일별 수납 통계 엑셀 내려받기")
     @GetMapping("/export/daily")
     @AuthRole({ "STAFF", "ADMIN" })
     public void exportDailyStatistics(
@@ -157,6 +164,7 @@ public class PaymentAnalyticsStatisticsController {
                 null);
     }
 
+    @Operation(summary = "상태별 수납 통계 엑셀 내려받기")
     @GetMapping("/export/status")
     @AuthRole({ "STAFF", "ADMIN" })
     public void exportStatusStatistics(

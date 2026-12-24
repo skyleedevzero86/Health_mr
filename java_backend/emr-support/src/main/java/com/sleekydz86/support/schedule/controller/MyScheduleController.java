@@ -5,6 +5,8 @@ import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.support.schedule.dto.ScheduleRequest;
 import com.sleekydz86.support.schedule.dto.ScheduleResponse;
 import com.sleekydz86.support.schedule.service.MyScheduleService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -25,6 +27,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "내 일정")
 @RestController
 @RequestMapping("/api/my-schedules")
 @RequiredArgsConstructor
@@ -32,6 +35,8 @@ public class MyScheduleController {
 
     private final MyScheduleService service;
 
+    @Operation(summary = "내 일정 조회",
+            description = "본인 일정만 보인다")
     @GetMapping
     @AuthRole({"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<List<ScheduleResponse>> findMine(
@@ -41,12 +46,15 @@ public class MyScheduleController {
         return ResponseEntity.ok(service.findMine(userId, from, to));
     }
 
+    @Operation(summary = "내 일정 등록",
+            description = "일정을 등록해도 근태 상태는 바뀌지 않는다")
     @PostMapping
     @AuthRole({"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<ScheduleResponse> create(@AuthUser Long userId, @RequestBody ScheduleRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(userId, request));
     }
 
+    @Operation(summary = "내 일정 수정")
     @PutMapping("/{scheduleId}")
     @AuthRole({"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<ScheduleResponse> update(@AuthUser Long userId, @PathVariable Long scheduleId,
@@ -54,6 +62,7 @@ public class MyScheduleController {
         return ResponseEntity.ok(service.update(userId, scheduleId, request));
     }
 
+    @Operation(summary = "내 일정 취소")
     @PostMapping("/{scheduleId}/cancel")
     @AuthRole({"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<Void> cancel(@AuthUser Long userId, @PathVariable Long scheduleId) {

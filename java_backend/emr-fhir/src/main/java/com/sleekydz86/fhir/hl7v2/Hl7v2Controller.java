@@ -3,6 +3,8 @@ package com.sleekydz86.fhir.hl7v2;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
+@Tag(name = "HL7 v2 연계")
 @RestController
 @RequestMapping("/api/interop/hl7v2")
 @RequiredArgsConstructor
@@ -29,6 +32,7 @@ public class Hl7v2Controller {
     private final Hl7v2AdtService adtService;
     private final Hl7v2InboundService inboundService;
 
+    @Operation(summary = "환자 정보 ADT 메시지 만들기")
     @GetMapping("/adt/{patientNo}")
     @AuthRole({"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<String> adt(@AuthUser Long userId, @PathVariable("patientNo") Long patientNo,
@@ -38,6 +42,7 @@ public class Hl7v2Controller {
                 .body(adtService.buildAdt(userId, patientNo, event, reason));
     }
 
+    @Operation(summary = "HL7 v2 메시지 형식 검사")
     @PostMapping("/validate")
     @AuthRole({"MEDICAL_RECORDS"})
     public ResponseEntity<String> validate(HttpServletRequest request) throws IOException {
@@ -45,6 +50,7 @@ public class Hl7v2Controller {
                 .body(adtService.validate(readBody(request)));
     }
 
+    @Operation(summary = "HL7 v2 메시지 받기")
     @PostMapping("/receive")
     @AuthRole({"MEDICAL_RECORDS"})
     public ResponseEntity<String> receive(@AuthUser Long userId, HttpServletRequest request) throws IOException {

@@ -13,6 +13,8 @@ import com.sleekydz86.finance.medicalfee.entity.MedicalFeeEntity;
 import com.sleekydz86.finance.medicalfee.repository.MedicalFeeRepository;
 import com.sleekydz86.finance.medicalfee.service.MedicalFeeService;
 import com.sleekydz86.finance.medicalfee.service.MedicalFeeStatisticsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -31,6 +33,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "진료비")
 @RestController
 @RequestMapping("/api/medicalfee")
 @RequiredArgsConstructor
@@ -41,6 +44,7 @@ public class MedicalFeeController {
     private final ExcelExportService excelExportService;
     private final MedicalFeeRepository medicalFeeRepository;
 
+    @Operation(summary = "진료비 등록")
     @PostMapping("/register")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> registerMedicalFee(
@@ -52,6 +56,7 @@ public class MedicalFeeController {
                 "data", response));
     }
 
+    @Operation(summary = "진료비 상세 조회")
     @GetMapping("/{medicalFeeId}")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
     public ResponseEntity<Map<String, Object>> getMedicalFee(
@@ -64,6 +69,7 @@ public class MedicalFeeController {
                 "data", response));
     }
 
+    @Operation(summary = "진료비 목록 조회")
     @GetMapping
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Page<MedicalFeeResponse>> getAllMedicalFees(
@@ -74,6 +80,7 @@ public class MedicalFeeController {
         return ResponseEntity.ok(medicalFees);
     }
 
+    @Operation(summary = "진료의 진료비 조회")
     @GetMapping("/treatment/{treatmentId}")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
     public ResponseEntity<Map<String, Object>> getMedicalFeesByTreatmentId(
@@ -86,6 +93,7 @@ public class MedicalFeeController {
                 "data", medicalFees));
     }
 
+    @Operation(summary = "진료의 진료비 합계 조회")
     @GetMapping("/treatment/{treatmentId}/total")
     @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
     public ResponseEntity<Map<String, Object>> getTotalMedicalFeeByTreatmentId(
@@ -98,6 +106,7 @@ public class MedicalFeeController {
                 "totalFee", totalFee));
     }
 
+    @Operation(summary = "진료비 수정")
     @PutMapping("/{medicalFeeId}")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updateMedicalFee(
@@ -109,6 +118,7 @@ public class MedicalFeeController {
                 "data", response));
     }
 
+    @Operation(summary = "진료비 삭제")
     @DeleteMapping("/{medicalFeeId}")
     @AuthRole({ "ADMIN" })
     public ResponseEntity<Map<String, Object>> deleteMedicalFee(@PathVariable Long medicalFeeId) {
@@ -117,6 +127,7 @@ public class MedicalFeeController {
                 "message", "진료비 삭제 성공"));
     }
 
+    @Operation(summary = "일별 진료비 통계 조회")
     @GetMapping("/statistics/daily")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
@@ -131,6 +142,7 @@ public class MedicalFeeController {
                 "data", statistics));
     }
 
+    @Operation(summary = "기간별 진료비 통계 조회")
     @GetMapping("/statistics/period")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getPeriodStatistics(
@@ -143,6 +155,7 @@ public class MedicalFeeController {
                 "data", statistics));
     }
 
+    @Operation(summary = "진료비 엑셀 내려받기")
     @GetMapping("/export")
     @AuthRole({ "STAFF", "ADMIN" })
     public void exportMedicalFees(

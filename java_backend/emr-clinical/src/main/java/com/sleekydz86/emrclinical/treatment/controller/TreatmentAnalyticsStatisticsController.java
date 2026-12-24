@@ -8,6 +8,8 @@ import com.sleekydz86.emrclinical.treatment.statistics.analytics.service.Treatme
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseDailyTreatmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentDepartmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentSummaryResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -24,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "진료 분석 통계")
 @RestController
 @RequestMapping({ "/api/treatment/analytics", "/api/treatment/statistics/clickhouse" })
 @RequiredArgsConstructor
@@ -44,6 +47,7 @@ public class TreatmentAnalyticsStatisticsController {
     private final ExcelExportService excelExportService;
     private final AuditService auditService;
 
+    @Operation(summary = "진료 요약 통계 조회")
     @GetMapping("/summary")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getSummary(
@@ -70,6 +74,7 @@ public class TreatmentAnalyticsStatisticsController {
                 "data", response));
     }
 
+    @Operation(summary = "일별 진료 통계 조회")
     @GetMapping("/daily")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
@@ -96,6 +101,7 @@ public class TreatmentAnalyticsStatisticsController {
                 "data", response));
     }
 
+    @Operation(summary = "진료과별 진료 통계 조회")
     @GetMapping("/departments")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDepartmentStatistics(
@@ -122,6 +128,7 @@ public class TreatmentAnalyticsStatisticsController {
                 "data", response));
     }
 
+    @Operation(summary = "일별 진료 통계 엑셀 내려받기")
     @GetMapping("/export/daily")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public void exportDailyStatistics(
@@ -165,6 +172,7 @@ public class TreatmentAnalyticsStatisticsController {
                 null);
     }
 
+    @Operation(summary = "진료과별 진료 통계 엑셀 내려받기")
     @GetMapping("/export/departments")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public void exportDepartmentStatistics(

@@ -3,12 +3,15 @@ package com.sleekydz86.finance.qualification.controller;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.finance.qualification.service.QualificationService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 import java.util.Map;
 
+@Tag(name = "보험 자격")
 @RestController
 @RequestMapping("/api/qualification")
 @RequiredArgsConstructor
@@ -16,6 +19,7 @@ public class QualificationController {
 
     private final QualificationService qualificationService;
 
+    @Operation(summary = "환자의 보험 자격 전체 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public Mono<ResponseEntity<Map<String, Object>>> getAllQualifications(
@@ -33,6 +37,7 @@ public class QualificationController {
                 )));
     }
 
+    @Operation(summary = "건강보험 자격 조회")
     @GetMapping("/patient/{patientNo}/health-insurance")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public Mono<ResponseEntity<Map<String, Object>>> getHealthInsurance(
@@ -50,6 +55,7 @@ public class QualificationController {
                 )));
     }
 
+    @Operation(summary = "의료급여 자격 조회")
     @GetMapping("/patient/{patientNo}/medical-assistance")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public Mono<ResponseEntity<Map<String, Object>>> getMedicalAssistance(
@@ -67,6 +73,7 @@ public class QualificationController {
                 )));
     }
 
+    @Operation(summary = "기초생활수급 자격 조회")
     @GetMapping("/patient/{patientNo}/basic-livelihood")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public Mono<ResponseEntity<Map<String, Object>>> getBasicLivelihood(

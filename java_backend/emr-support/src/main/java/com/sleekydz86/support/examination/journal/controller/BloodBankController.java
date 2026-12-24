@@ -1,5 +1,7 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "혈액 정보")
 @RestController
 @RequestMapping("/api/examination/blood-bank")
 @RequiredArgsConstructor
@@ -22,6 +25,7 @@ public class BloodBankController {
 
     private final BloodBankService bloodBankService;
 
+    @Operation(summary = "혈액 정보 등록")
     @PostMapping("/register")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> registerBloodBank(@RequestBody BloodBankRegisterRequest request) {
@@ -46,6 +50,7 @@ public class BloodBankController {
         }
     }
 
+    @Operation(summary = "혈액 정보 상세 조회")
     @GetMapping("/{bloodBankId}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getBloodBank(
@@ -68,6 +73,7 @@ public class BloodBankController {
         }
     }
 
+    @Operation(summary = "환자의 혈액 정보 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getBloodBanksByPatient(
@@ -90,6 +96,7 @@ public class BloodBankController {
         }
     }
 
+    @Operation(summary = "혈액형별 혈액 정보 조회")
     @GetMapping("/blood-type/{bloodType}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getBloodBanksByBloodType(
@@ -112,6 +119,7 @@ public class BloodBankController {
         }
     }
 
+    @Operation(summary = "혈액 정보 수정")
     @PutMapping("/{bloodBankId}")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updateBloodBank(
@@ -133,6 +141,7 @@ public class BloodBankController {
         }
     }
 
+    @Operation(summary = "혈액 정보 삭제")
     @DeleteMapping("/{bloodBankId}")
     @AuthRole({ "ADMIN" })
     public ResponseEntity<Map<String, Object>> deleteBloodBank(@AuthUser Long actorId, @PathVariable Long bloodBankId, @RequestParam(required = false) String reason) {

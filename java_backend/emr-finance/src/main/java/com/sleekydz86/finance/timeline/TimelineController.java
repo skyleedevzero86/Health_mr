@@ -2,6 +2,8 @@ package com.sleekydz86.finance.timeline;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDate;
 import java.util.Set;
 
+@Tag(name = "환자 진료 이력")
 @RestController
 @RequestMapping("/api/patients/{patientNo}/timeline")
 @RequiredArgsConstructor
@@ -20,6 +23,7 @@ public class TimelineController {
 
     private final TimelineService timelineService;
 
+    @Operation(summary = "환자의 진료 이력을 시간순으로 조회")
     @GetMapping
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "PHARMACIST", "MEDICAL_RECORDS"})
     public TimelinePage timeline(@AuthUser Long userId, @PathVariable Long patientNo,

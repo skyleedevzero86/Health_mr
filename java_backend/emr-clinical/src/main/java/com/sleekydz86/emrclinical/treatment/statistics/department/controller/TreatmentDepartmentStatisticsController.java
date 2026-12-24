@@ -4,6 +4,8 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.emrclinical.treatment.statistics.department.dto.*;
 import com.sleekydz86.emrclinical.treatment.statistics.department.service.TreatmentDepartmentStatisticsImportService;
 import com.sleekydz86.emrclinical.treatment.statistics.department.service.TreatmentDepartmentStatisticsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
 
+@Tag(name = "진료과 통계")
 @RestController
 @RequestMapping("/api/treatment/department-statistics")
 @RequiredArgsConstructor
@@ -24,6 +27,7 @@ public class TreatmentDepartmentStatisticsController {
     private final TreatmentDepartmentStatisticsService statisticsService;
     private final TreatmentDepartmentStatisticsImportService importService;
 
+    @Operation(summary = "진료과 통계 검색")
     @GetMapping("/search")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatistics(
@@ -45,6 +49,7 @@ public class TreatmentDepartmentStatisticsController {
         ));
     }
 
+    @Operation(summary = "연도별 진료과 통계 조회")
     @GetMapping("/by-year")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatisticsByYear(
@@ -59,6 +64,7 @@ public class TreatmentDepartmentStatisticsController {
         ));
     }
 
+    @Operation(summary = "지역별 진료과 통계 조회")
     @GetMapping("/by-region")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatisticsByRegion(
@@ -74,6 +80,7 @@ public class TreatmentDepartmentStatisticsController {
         ));
     }
 
+    @Operation(summary = "진료과 이름으로 통계 조회")
     @GetMapping("/by-department")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatisticsByDepartment(
@@ -89,6 +96,7 @@ public class TreatmentDepartmentStatisticsController {
         ));
     }
 
+    @Operation(summary = "진료과 통계 CSV 가져오기")
     @PostMapping("/import")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> importFromCsv(

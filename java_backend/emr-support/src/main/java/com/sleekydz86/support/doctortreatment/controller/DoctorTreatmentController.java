@@ -6,6 +6,8 @@ import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentResponse;
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentStatisticsResponse;
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentUpdateRequest;
 import com.sleekydz86.support.doctortreatment.service.DoctorTreatmentService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -15,6 +17,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "의사 진료 일정")
 @RestController
 @RequestMapping("/api/schedule")
 @RequiredArgsConstructor
@@ -23,6 +26,7 @@ public class DoctorTreatmentController {
     private final DoctorTreatmentService doctorTreatmentService;
 
 
+    @Operation(summary = "의사 진료 일정 등록")
     @PostMapping("/register")
     @AuthRole(roles = {"DOCTOR", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerDoctorTreatment(
@@ -34,6 +38,7 @@ public class DoctorTreatmentController {
         ));
     }
 
+    @Operation(summary = "의사 진료 일정 상세 조회")
     @GetMapping("/{doctorTreatmentId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatment(
@@ -45,6 +50,7 @@ public class DoctorTreatmentController {
         ));
     }
 
+    @Operation(summary = "의사의 진료 일정 조회")
     @GetMapping("/doctor/{userId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentsByDoctor(
@@ -56,6 +62,7 @@ public class DoctorTreatmentController {
         ));
     }
 
+    @Operation(summary = "환자의 진료 일정 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentsByPatient(
@@ -67,6 +74,7 @@ public class DoctorTreatmentController {
         ));
     }
 
+    @Operation(summary = "의사의 기간별 진료 일정 조회")
     @GetMapping("/doctor/{userId}/period")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentsByPeriod(
@@ -81,6 +89,7 @@ public class DoctorTreatmentController {
         ));
     }
 
+    @Operation(summary = "의사 진료 일정 수정")
     @PutMapping("/{doctorTreatmentId}")
     @AuthRole(roles = {"DOCTOR", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateDoctorTreatment(
@@ -94,6 +103,7 @@ public class DoctorTreatmentController {
         ));
     }
 
+    @Operation(summary = "의사 진료 일정 삭제")
     @DeleteMapping("/{doctorTreatmentId}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> deleteDoctorTreatment(
@@ -104,6 +114,7 @@ public class DoctorTreatmentController {
         ));
     }
 
+    @Operation(summary = "의사의 진료 일정 통계 조회")
     @GetMapping("/doctor/{userId}/statistics")
     @AuthRole(roles = {"DOCTOR", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentStatistics(

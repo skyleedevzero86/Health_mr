@@ -1,5 +1,7 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.journal.dto.ExaminationScheduleRegisterRequest;
@@ -16,6 +18,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "검사 예약")
 @RestController
 @RequestMapping("/api/examination/schedule")
 @RequiredArgsConstructor
@@ -23,6 +26,7 @@ public class ExaminationScheduleController {
 
     private final ExaminationScheduleService scheduleService;
 
+    @Operation(summary = "검사 예약 등록")
     @PostMapping("/register")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerSchedule(@RequestBody ExaminationScheduleRegisterRequest request) {
@@ -47,6 +51,7 @@ public class ExaminationScheduleController {
         }
     }
 
+    @Operation(summary = "검사 예약 상세 조회")
     @GetMapping("/{scheduleId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getSchedule(
@@ -69,6 +74,7 @@ public class ExaminationScheduleController {
         }
     }
 
+    @Operation(summary = "환자의 검사 예약 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getSchedulesByPatient(
@@ -91,6 +97,7 @@ public class ExaminationScheduleController {
         }
     }
 
+    @Operation(summary = "검사 항목의 예약 조회")
     @GetMapping("/examination/{examinationId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getSchedulesByExamination(
@@ -113,6 +120,7 @@ public class ExaminationScheduleController {
         }
     }
 
+    @Operation(summary = "날짜별 검사 예약 조회")
     @GetMapping("/date/{date}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getSchedulesByDate(
@@ -135,6 +143,7 @@ public class ExaminationScheduleController {
         }
     }
 
+    @Operation(summary = "검사 예약 수정")
     @PutMapping("/{scheduleId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateSchedule(
@@ -156,6 +165,7 @@ public class ExaminationScheduleController {
         }
     }
 
+    @Operation(summary = "검사 예약 삭제")
     @DeleteMapping("/{scheduleId}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> deleteSchedule(@AuthUser Long actorId, @PathVariable Long scheduleId, @RequestParam(required = false) String reason) {

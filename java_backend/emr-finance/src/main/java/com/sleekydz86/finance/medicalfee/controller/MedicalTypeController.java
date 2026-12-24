@@ -6,6 +6,8 @@ import com.sleekydz86.finance.medicalfee.dto.MedicalTypeRequest;
 import com.sleekydz86.finance.medicalfee.dto.MedicalTypeResponse;
 import com.sleekydz86.finance.medicalfee.dto.MedicalTypeUpdateRequest;
 import com.sleekydz86.finance.medicalfee.service.MedicalTypeService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "진료비 항목")
 @RestController
 @RequestMapping("/api/medicaltype")
 @RequiredArgsConstructor
@@ -23,6 +26,7 @@ public class MedicalTypeController {
 
     private final MedicalTypeService medicalTypeService;
 
+    @Operation(summary = "진료비 항목 등록")
     @PostMapping
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> createMedicalType(@Valid @RequestBody MedicalTypeRequest request) {
@@ -33,6 +37,7 @@ public class MedicalTypeController {
         ));
     }
 
+    @Operation(summary = "진료비 항목 상세 조회")
     @GetMapping("/{medicalTypeId}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getMedicalType(@PathVariable Long medicalTypeId) {
@@ -43,6 +48,7 @@ public class MedicalTypeController {
         ));
     }
 
+    @Operation(summary = "진료비 항목 목록 조회")
     @GetMapping
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Page<MedicalTypeResponse>> getAllMedicalTypes(Pageable pageable) {
@@ -50,6 +56,7 @@ public class MedicalTypeController {
         return ResponseEntity.ok(medicalTypes);
     }
 
+    @Operation(summary = "코드로 진료비 항목 조회")
     @GetMapping("/code/{code}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getMedicalTypeByCode(@PathVariable String code) {
@@ -60,6 +67,7 @@ public class MedicalTypeController {
         ));
     }
 
+    @Operation(summary = "사용 중인 진료비 항목 조회")
     @GetMapping("/active")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getActiveMedicalTypes() {
@@ -70,6 +78,7 @@ public class MedicalTypeController {
         ));
     }
 
+    @Operation(summary = "진료비 항목 검색")
     @GetMapping("/search")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> searchMedicalTypes(@RequestParam String keyword) {
@@ -80,6 +89,7 @@ public class MedicalTypeController {
         ));
     }
 
+    @Operation(summary = "진료비 항목 수정")
     @PutMapping("/{medicalTypeId}")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> updateMedicalType(
@@ -92,6 +102,7 @@ public class MedicalTypeController {
         ));
     }
 
+    @Operation(summary = "진료비 항목 삭제")
     @DeleteMapping("/{medicalTypeId}")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteMedicalType(@PathVariable Long medicalTypeId) {
@@ -101,6 +112,7 @@ public class MedicalTypeController {
         ));
     }
 
+    @Operation(summary = "진료비 항목 사용 시작")
     @PostMapping("/{medicalTypeId}/activate")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> activateMedicalType(@PathVariable Long medicalTypeId) {
@@ -110,6 +122,7 @@ public class MedicalTypeController {
         ));
     }
 
+    @Operation(summary = "진료비 항목 사용 중지")
     @PostMapping("/{medicalTypeId}/deactivate")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> deactivateMedicalType(@PathVariable Long medicalTypeId) {

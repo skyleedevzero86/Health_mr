@@ -24,6 +24,8 @@ import com.sleekydz86.finance.permission.grant.FinancePermission;
 import com.sleekydz86.finance.permission.grant.FinancePermissionService;
 import com.sleekydz86.finance.payment.service.PaymentStatisticsService;
 import com.sleekydz86.finance.type.PaymentStatus;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +52,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "수납")
 @RestController
 @RequestMapping("/api/payment")
 @RequiredArgsConstructor
@@ -63,6 +66,8 @@ public class PaymentController {
     private final FinancePermissionService financePermissionService;
     private final PaymentBasisGate paymentBasisGate;
 
+    @Operation(summary = "수납 등록",
+            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다")
     @PostMapping("/register")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_REGISTER"})
     public ResponseEntity<Map<String, Object>> registerPayment(
@@ -75,6 +80,7 @@ public class PaymentController {
                 "data", response));
     }
 
+    @Operation(summary = "수납 상세 조회")
     @GetMapping("/{paymentId}")
     @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getPayment(
@@ -87,6 +93,7 @@ public class PaymentController {
                 "data", response));
     }
 
+    @Operation(summary = "수납 목록 조회")
     @GetMapping
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Page<PaymentResponse>> getAllPayments(
@@ -110,6 +117,7 @@ public class PaymentController {
         return ResponseEntity.ok(payments);
     }
 
+    @Operation(summary = "진료의 수납 조회")
     @GetMapping("/treatment/{treatmentId}")
     @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getPaymentByTreatmentId(
@@ -122,6 +130,7 @@ public class PaymentController {
                 "data", response));
     }
 
+    @Operation(summary = "환자의 수납 목록 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Page<PaymentResponse>> getPaymentsByPatientNo(
@@ -132,6 +141,7 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.readPaymentsByPatientNo(userId, patientNo, pageable, reason));
     }
 
+    @Operation(summary = "상태별 수납 목록 조회")
     @GetMapping("/status/{status}")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Page<PaymentResponse>> getPaymentsByStatus(
@@ -142,6 +152,7 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.readPaymentsByStatus(userId, status, pageable, reason));
     }
 
+    @Operation(summary = "기간별 수납 조회")
     @GetMapping("/date-range")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getPaymentsByDateRange(
@@ -155,6 +166,7 @@ public class PaymentController {
                 "data", payments));
     }
 
+    @Operation(summary = "오늘 수납 조회")
     @GetMapping("/today")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getTodayPayments(
@@ -166,6 +178,7 @@ public class PaymentController {
                 "data", payments));
     }
 
+    @Operation(summary = "환자의 미납 조회")
     @GetMapping("/patient/{patientNo}/unpaid")
     @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getUnpaidPaymentsByPatientNo(
@@ -178,6 +191,8 @@ public class PaymentController {
                 "data", payments));
     }
 
+    @Operation(summary = "수납 입력",
+            description = "받은 금액과 결제 수단을 적는다")
     @PutMapping("/{paymentId}")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "CASH_COLLECT"})
     public ResponseEntity<Map<String, Object>> updatePayment(
@@ -192,6 +207,7 @@ public class PaymentController {
                 "data", response));
     }
 
+    @Operation(summary = "수납 완료")
     @PostMapping("/{paymentId}/complete")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_COMPLETE"})
     public ResponseEntity<Map<String, Object>> completePayment(
@@ -207,6 +223,7 @@ public class PaymentController {
                 "data", response));
     }
 
+    @Operation(summary = "수납 취소")
     @PostMapping("/{paymentId}/cancel")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_CANCEL"})
     public ResponseEntity<Map<String, Object>> cancelPayment(
@@ -220,6 +237,8 @@ public class PaymentController {
                 "data", response));
     }
 
+    @Operation(summary = "수납 환불",
+            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다")
     @PostMapping("/{paymentId}/refund")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_REFUND"})
     public ResponseEntity<Map<String, Object>> refundPayment(
@@ -234,6 +253,7 @@ public class PaymentController {
                 "data", response));
     }
 
+    @Operation(summary = "받을 금액 계산")
     @GetMapping("/calculate")
     @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> calculatePaymentAmount(
@@ -247,6 +267,7 @@ public class PaymentController {
                 "data", result));
     }
 
+    @Operation(summary = "일별 수납 통계 조회")
     @GetMapping("/statistics/daily")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
@@ -258,6 +279,7 @@ public class PaymentController {
                 "data", statistics));
     }
 
+    @Operation(summary = "기간별 수납 통계 조회")
     @GetMapping("/statistics/period")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getPeriodStatistics(
@@ -269,6 +291,7 @@ public class PaymentController {
                 "data", statistics));
     }
 
+    @Operation(summary = "미납 통계 조회")
     @GetMapping("/statistics/unpaid")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getUnpaidStatistics() {
@@ -278,6 +301,7 @@ public class PaymentController {
                 "data", statistics));
     }
 
+    @Operation(summary = "수납 목록 엑셀 내려받기")
     @GetMapping("/export")
     @AuthRole({ "STAFF", "ADMIN" })
     public void exportPayments(

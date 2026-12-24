@@ -5,6 +5,8 @@ import com.sleekydz86.support.disability.dto.CareInstitutionResponse;
 import com.sleekydz86.support.disability.dto.CareInstitutionSearchRequest;
 import com.sleekydz86.support.disability.service.DisabilityCareInstitutionImportService;
 import com.sleekydz86.support.disability.service.DisabilityCareInstitutionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
@@ -19,6 +21,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
 
+@Tag(name = "장애인 돌봄 기관")
 @RestController
 @RequestMapping("/api/disability/care-institution")
 @RequiredArgsConstructor
@@ -27,6 +30,7 @@ public class DisabilityCareInstitutionController {
     private final DisabilityCareInstitutionService careInstitutionService;
     private final DisabilityCareInstitutionImportService importService;
 
+    @Operation(summary = "장애인 돌봄 기관 검색")
     @GetMapping("/search")
     @AuthRole(roles = {"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> searchInstitutions(
@@ -53,6 +57,7 @@ public class DisabilityCareInstitutionController {
         ));
     }
 
+    @Operation(summary = "장애인 돌봄 기관 CSV 가져오기")
     @PostMapping("/import")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> importFromCsv(

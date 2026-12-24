@@ -6,11 +6,14 @@ import com.sleekydz86.domain.institution.dto.InstitutionCreateRequest;
 import com.sleekydz86.domain.institution.dto.InstitutionResponse;
 import com.sleekydz86.domain.institution.dto.InstitutionUpdateRequest;
 import com.sleekydz86.domain.institution.service.InstitutionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
+@Tag(name = "병원")
 @RestController
 @RequestMapping("/api/institutions")
 @RequiredArgsConstructor
@@ -18,6 +21,7 @@ public class InstitutionController {
 
     private final InstitutionService institutionService;
 
+    @Operation(summary = "병원 등록")
     @PostMapping
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<InstitutionResponse> create(@RequestBody InstitutionCreateRequest request) {
@@ -25,6 +29,7 @@ public class InstitutionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "병원 코드로 조회")
     @GetMapping("/code/{institutionCode}")
     @AuthRole
     public ResponseEntity<InstitutionResponse> findByCode(@PathVariable String institutionCode) {
@@ -32,6 +37,7 @@ public class InstitutionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "병원 상세 조회")
     @GetMapping("/{institutionId}")
     @AuthRole
     public ResponseEntity<InstitutionResponse> findById(@PathVariable Long institutionId) {
@@ -39,6 +45,7 @@ public class InstitutionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "병원 목록 조회")
     @GetMapping
     @AuthRole
     public ResponseEntity<List<InstitutionResponse>> findAll() {
@@ -46,6 +53,7 @@ public class InstitutionController {
         return ResponseEntity.ok(responses);
     }
 
+    @Operation(summary = "사용 중지한 병원까지 모두 조회")
     @GetMapping("/all")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<List<InstitutionResponse>> findAllForAdmin() {
@@ -53,6 +61,7 @@ public class InstitutionController {
         return ResponseEntity.ok(responses);
     }
 
+    @Operation(summary = "병원 정보 수정")
     @PutMapping("/{institutionId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<InstitutionResponse> update(
@@ -64,6 +73,7 @@ public class InstitutionController {
     }
 
 
+    @Operation(summary = "병원 사용 시작")
     @PostMapping("/{institutionId}/activate")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<InstitutionResponse> activate(@AuthUser Long actorId, @PathVariable Long institutionId) {
@@ -71,6 +81,8 @@ public class InstitutionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "병원 사용 중지",
+            description = "중지하면 그 병원 직원은 로그인할 수 없고 쓰던 토큰도 막힌다")
     @PostMapping("/{institutionId}/deactivate")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<InstitutionResponse> deactivate(@AuthUser Long actorId, @PathVariable Long institutionId) {
@@ -78,6 +90,7 @@ public class InstitutionController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "병원 삭제")
     @DeleteMapping("/{institutionId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> delete(@PathVariable Long institutionId) {

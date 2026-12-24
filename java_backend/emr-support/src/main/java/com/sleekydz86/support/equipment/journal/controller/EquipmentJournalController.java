@@ -6,6 +6,8 @@ import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalRegisterRequ
 import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalResponse;
 import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalUpdateRequest;
 import com.sleekydz86.support.equipment.journal.service.EquipmentJournalService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +16,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "의료 장비 점검 일지")
 @RestController
 @RequestMapping("/api/equipment/journal")
 @RequiredArgsConstructor
@@ -21,6 +24,7 @@ public class EquipmentJournalController {
 
     private final EquipmentJournalService journalService;
 
+    @Operation(summary = "점검 일지 등록")
     @PostMapping("/register")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerJournal(@RequestBody EquipmentJournalRegisterRequest request) {
@@ -45,6 +49,7 @@ public class EquipmentJournalController {
         }
     }
 
+    @Operation(summary = "점검 일지 상세 조회")
     @GetMapping("/{journalId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournal(@PathVariable Long journalId) {
@@ -64,6 +69,7 @@ public class EquipmentJournalController {
         }
     }
 
+    @Operation(summary = "장비의 점검 일지 조회")
     @GetMapping("/equipment/{equipmentId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournalsByEquipment(@PathVariable Long equipmentId) {
@@ -83,6 +89,7 @@ public class EquipmentJournalController {
         }
     }
 
+    @Operation(summary = "직원의 점검 일지 조회")
     @GetMapping("/user/{userId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournalsByUser(@PathVariable Long userId) {
@@ -102,6 +109,7 @@ public class EquipmentJournalController {
         }
     }
 
+    @Operation(summary = "날짜별 점검 일지 조회")
     @GetMapping("/date/{date}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournalsByDate(@PathVariable LocalDate date) {
@@ -121,6 +129,7 @@ public class EquipmentJournalController {
         }
     }
 
+    @Operation(summary = "장비의 기간별 점검 일지 조회")
     @GetMapping("/equipment/{equipmentId}/period")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getJournalsByEquipmentAndPeriod(
@@ -143,6 +152,7 @@ public class EquipmentJournalController {
         }
     }
 
+    @Operation(summary = "점검 일지 수정")
     @PutMapping("/{journalId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateJournal(
@@ -164,6 +174,7 @@ public class EquipmentJournalController {
         }
     }
 
+    @Operation(summary = "점검 일지 삭제")
     @DeleteMapping("/{journalId}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> deleteJournal(@PathVariable Long journalId) {

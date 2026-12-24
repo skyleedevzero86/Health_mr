@@ -2,6 +2,8 @@ package com.sleekydz86.emrclinical.checkin.controller;
 
 import com.sleekydz86.emrclinical.checkin.service.CheckInLeaves;
 import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.format.annotation.DateTimeFormat;
 import java.time.LocalDateTime;
 import java.util.Set;
@@ -34,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+@Tag(name = "접수")
 @RestController
 @RequestMapping("/api/check-in")
 @RequiredArgsConstructor
@@ -47,6 +50,8 @@ public class CheckInController {
     private final DoctorLeaves doctorLeaves;
     private final CheckInLeaves checkInLeaves;
 
+    @Operation(summary = "접수 등록",
+            description = "의사를 고르지 않으면 근무 중인 같은 진료과 의사에게 배정한다. 배정할 의사가 없으면 담당의 없이 대기로 둔다")
     @PostMapping("/register")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     @AuditLog(action = AuditLog.ActionType.CREATE)
@@ -60,6 +65,7 @@ public class CheckInController {
         return ResponseEntity.status(HttpStatus.CREATED).body(CheckInResponse.from(checkIn));
     }
 
+    @Operation(summary = "휴진 중인 의사 조회")
     @GetMapping("/doctors-on-leave")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE" })
     public ResponseEntity<Set<Long>> getDoctorsOnLeave(
@@ -68,12 +74,14 @@ public class CheckInController {
         return ResponseEntity.ok(doctorLeaves.onLeave(at != null ? List.of(at) : doctorLeaves.visitTimes(reservationId)));
     }
 
+    @Operation(summary = "환자의 담당의 배정 조회")
     @GetMapping("/assignment")
     @AuthRole({ "DOCTOR", "NURSE" })
     public ResponseEntity<List<AssignmentResponse>> getAssignment(@AuthUser Long userId, @RequestParam Long patientNo) {
         return ResponseEntity.ok(assignmentService.findForPatient(userId, patientNo));
     }
 
+    @Operation(summary = "담당의 배정 거절")
     @PostMapping("/{checkInId}/reject")
     @AuthRole({ "DOCTOR" })
     public ResponseEntity<Void> rejectAssignment(@AuthUser Long userId, @PathVariable Long checkInId) {
@@ -81,6 +89,7 @@ public class CheckInController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "담당의 배정 요청")
     @PostMapping("/{checkInId}/assignment-request")
     @AuthRole({ "STAFF" })
     public ResponseEntity<Void> requestAssignment(@AuthUser Long userId, @PathVariable Long checkInId) {
@@ -88,12 +97,14 @@ public class CheckInController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "오늘 배정 현황 조회")
     @GetMapping("/assignments")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<List<AssignmentResponse>> getTodayAssignments(@AuthUser Long userId) {
         return ResponseEntity.ok(assignmentService.findToday(userId));
     }
 
+    @Operation(summary = "배정할 수 있는 의사 조회")
     @GetMapping("/{checkInId}/candidates")
     @AuthRole({ "NURSE", "ADMIN" })
     public ResponseEntity<List<AssignmentCandidateResponse>> getCandidates(
@@ -101,6 +112,8 @@ public class CheckInController {
         return ResponseEntity.ok(assignmentService.findCandidates(userId, checkInId));
     }
 
+    @Operation(summary = "담당의 다시 배정",
+            description = "휴진 중인 의사에게는 배정할 수 없다")
     @PostMapping("/{checkInId}/reassign")
     @AuthRole({ "NURSE", "ADMIN" })
     public ResponseEntity<Void> reassign(@AuthUser Long userId, @PathVariable Long checkInId,
@@ -109,12 +122,14 @@ public class CheckInController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "오늘 접수 요약 조회")
     @GetMapping("/today/summary")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE" })
     public ResponseEntity<VisitSummaryResponse> getTodaySummary() {
         return ResponseEntity.ok(visitSummaryService.today());
     }
 
+    @Operation(summary = "접수 상세 조회")
     @GetMapping("/{checkInId}")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<CheckInResponse> getCheckIn(
@@ -125,6 +140,7 @@ public class CheckInController {
         return ResponseEntity.ok(CheckInResponse.from(checkIn, !checkInLeaves.away(List.of(checkIn)).isEmpty()));
     }
 
+    @Operation(summary = "접수 목록 조회")
     @GetMapping
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<List<CheckInResponse>> getCheckIns(
@@ -140,6 +156,8 @@ public class CheckInController {
                 .toList());
     }
 
+    @Operation(summary = "접수 완료",
+            description = "담당의가 없으면 완료할 수 없다")
     @PostMapping("/{checkInId}/complete")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     @AuditLog(action = AuditLog.ActionType.UPDATE)
@@ -147,6 +165,7 @@ public class CheckInController {
         return ResponseEntity.ok(CheckInResponse.from(checkInService.completeCheckIn(checkInId)));
     }
 
+    @Operation(summary = "접수 취소")
     @PostMapping("/{checkInId}/cancel")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     @AuditLog(action = AuditLog.ActionType.DELETE)

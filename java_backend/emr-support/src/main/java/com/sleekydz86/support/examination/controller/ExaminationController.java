@@ -1,5 +1,7 @@
 package com.sleekydz86.support.examination.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.annotation.AuthRole;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "검사 항목")
 @RestController
 @RequestMapping("/api/examination")
 @RequiredArgsConstructor
@@ -23,6 +26,7 @@ public class ExaminationController {
 
     private final ExaminationService examinationService;
 
+    @Operation(summary = "검사 항목 등록")
     @PostMapping("/register")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerExamination(@Valid @RequestBody ExaminationRegisterRequest request) {
@@ -33,6 +37,7 @@ public class ExaminationController {
         ));
     }
 
+    @Operation(summary = "검사 항목 상세 조회")
     @GetMapping("/read/{examinationId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> viewExamination(@PathVariable Long examinationId) {
@@ -43,6 +48,7 @@ public class ExaminationController {
         ));
     }
 
+    @Operation(summary = "장비로 검사 항목 조회")
     @GetMapping("/read/equipment/{equipmentId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getExaminationByEquipmentId(@PathVariable("equipmentId") Long equipmentId) {
@@ -53,6 +59,7 @@ public class ExaminationController {
         ));
     }
 
+    @Operation(summary = "검사 항목 전체 조회")
     @GetMapping("/read/all")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getAllExaminationInfo() {
@@ -63,6 +70,7 @@ public class ExaminationController {
         ));
     }
 
+    @Operation(summary = "검사 항목 수정")
     @PostMapping("/update/{examinationId}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> updateExamination(
@@ -75,6 +83,7 @@ public class ExaminationController {
         ));
     }
 
+    @Operation(summary = "검사 항목 삭제")
     @PostMapping("/delete/{examinationId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteExamination(@AuthUser Long actorId, @PathVariable Long examinationId,

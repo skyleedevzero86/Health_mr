@@ -5,6 +5,8 @@ import com.sleekydz86.domain.department.dto.DepartmentResponse;
 import com.sleekydz86.domain.department.dto.OrgChartResponse;
 import com.sleekydz86.domain.department.service.DepartmentService;
 import com.sleekydz86.domain.department.service.OrgChartService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+@Tag(name = "부서")
 @RestController
 @RequestMapping("/api/departments")
 @RequiredArgsConstructor
@@ -29,6 +32,7 @@ public class DepartmentController {
     private final DepartmentService departmentService;
     private final OrgChartService orgChartService;
 
+    @Operation(summary = "부서 목록 조회")
     @GetMapping
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<List<DepartmentResponse>> getDepartments() {
@@ -37,6 +41,7 @@ public class DepartmentController {
                 .toList());
     }
 
+    @Operation(summary = "부서 등록")
     @PostMapping
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<DepartmentResponse> createDepartment(@Valid @RequestBody DepartmentCreateRequest request) {
@@ -44,6 +49,7 @@ public class DepartmentController {
                 .body(DepartmentResponse.from(departmentService.createDepartment(request)));
     }
 
+    @Operation(summary = "부서 수정")
     @PutMapping("/{departmentId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<DepartmentResponse> updateDepartment(@PathVariable Long departmentId,
@@ -51,6 +57,7 @@ public class DepartmentController {
         return ResponseEntity.ok(DepartmentResponse.from(departmentService.updateDepartment(departmentId, request)));
     }
 
+    @Operation(summary = "조직도 조회")
     @GetMapping("/org-chart")
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<OrgChartResponse> getOrgChart() {

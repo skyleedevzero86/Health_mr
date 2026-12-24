@@ -1,6 +1,8 @@
 package com.sleekydz86.emrclinical.reservation.controller;
 
 import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.Set;
 import java.util.function.Function;
 import com.sleekydz86.core.audit.annotation.AuditLog;
@@ -29,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Tag(name = "예약")
 @RestController
 @RequestMapping("/api/reservation")
 @RequiredArgsConstructor
@@ -38,6 +41,8 @@ public class ReservationController {
     private final ExcelExportService excelExportService;
     private final DoctorLeaves doctorLeaves;
 
+    @Operation(summary = "예약 등록",
+            description = "승인된 휴진 시간에는 예약할 수 없다")
     @PostMapping("/register")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     @AuditLog(action = AuditLog.ActionType.CREATE)
@@ -49,6 +54,7 @@ public class ReservationController {
                 .body(withLeave(List.of(reservation)).apply(reservation));
     }
 
+    @Operation(summary = "예약 목록 조회")
     @GetMapping
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<ReservationResponse>> getAllReservations(
@@ -76,6 +82,7 @@ public class ReservationController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "예약 상세 조회")
     @GetMapping("/{reservationId}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<ReservationDetailResponse> getReservationDetail(
@@ -86,6 +93,7 @@ public class ReservationController {
         return ResponseEntity.ok(ReservationDetailResponse.from(reservation));
     }
 
+    @Operation(summary = "환자의 예약 목록 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<ReservationResponse>> getReservationsByPatient(
@@ -99,6 +107,7 @@ public class ReservationController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "날짜별 예약 조회")
     @GetMapping("/date/{date}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<List<ReservationResponse>> getReservationsByDate(
@@ -112,6 +121,7 @@ public class ReservationController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "기간별 예약 조회")
     @GetMapping("/date-range")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<List<ReservationResponse>> getReservationsByDateRange(
@@ -127,6 +137,7 @@ public class ReservationController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "오늘 예약 조회")
     @GetMapping("/today")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<List<ReservationResponse>> getTodayReservations(
@@ -139,6 +150,7 @@ public class ReservationController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "상태별 예약 목록 조회")
     @GetMapping("/status/{status}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Page<ReservationResponse>> getReservationsByStatus(
@@ -152,6 +164,7 @@ public class ReservationController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "의사의 예약 조회")
     @GetMapping("/doctor/{doctorId}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<List<ReservationResponse>> getReservationsByDoctor(
@@ -167,6 +180,7 @@ public class ReservationController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "예약 수정")
     @PutMapping("/{reservationId}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     @AuditLog(action = AuditLog.ActionType.UPDATE)
@@ -177,6 +191,8 @@ public class ReservationController {
         return ResponseEntity.ok(withLeave(List.of(reservation)).apply(reservation));
     }
 
+    @Operation(summary = "예약 취소",
+            description = "유효한 접수가 연결된 예약은 취소할 수 없다")
     @PostMapping("/{reservationId}/cancel")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     @AuditLog(action = AuditLog.ActionType.UPDATE)
@@ -187,6 +203,7 @@ public class ReservationController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "예약 확정")
     @PostMapping("/{reservationId}/confirm")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Void> confirmReservation(@PathVariable Long reservationId) {
@@ -194,6 +211,7 @@ public class ReservationController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "예약 완료")
     @PostMapping("/{reservationId}/complete")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<Void> completeReservation(@PathVariable Long reservationId) {
@@ -201,6 +219,7 @@ public class ReservationController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "예약 목록 엑셀 내려받기")
     @GetMapping("/export")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public void exportReservationsToExcel(

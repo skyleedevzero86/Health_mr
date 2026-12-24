@@ -5,6 +5,8 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.emrclinical.prescription.api.dto.DrugInfoItemResponse;
 import com.sleekydz86.emrclinical.prescription.api.dto.DrugInfoSearchRequest;
 import com.sleekydz86.emrclinical.prescription.service.DrugInfoService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -15,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "의약품 정보")
 @RestController
 @RequestMapping("/api/prescription/drug-info")
 @RequiredArgsConstructor
@@ -22,6 +25,7 @@ public class DrugInfoApiController {
 
     private final DrugInfoService drugInfoService;
 
+    @Operation(summary = "의약품 검색")
     @GetMapping("/search")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
@@ -50,6 +54,7 @@ public class DrugInfoApiController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "품목 기준 코드로 의약품 조회")
     @GetMapping("/item-seq/{itemSeq}")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
@@ -63,6 +68,7 @@ public class DrugInfoApiController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "제품 이름으로 의약품 검색")
     @GetMapping("/item-name/{itemName}")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
@@ -77,6 +83,7 @@ public class DrugInfoApiController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "약품 코드 확인")
     @GetMapping("/validate/{drugCode}")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     public ResponseEntity<Map<String, Object>> validateDrugCode(@PathVariable String drugCode) {
@@ -90,6 +97,7 @@ public class DrugInfoApiController {
         return ResponseEntity.ok(response);
     }
 
+    @Operation(summary = "함께 먹으면 안 되는 약 확인")
     @PostMapping("/check-interactions")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)

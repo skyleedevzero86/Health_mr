@@ -1,5 +1,7 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.examination.journal.dto.ExaminationJournalRegisterRequest;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "검사 일지")
 @RestController
 @RequestMapping("/api/examination/journal")
 @RequiredArgsConstructor
@@ -22,6 +25,7 @@ public class ExaminationJournalController {
 
     private final ExaminationJournalService journalService;
 
+    @Operation(summary = "검사 일지 등록")
     @PostMapping("/register")
     @AuthRole(roles = {"DOCTOR", "NURSE"})
     public ResponseEntity<Map<String, Object>> registerJournal(@RequestBody ExaminationJournalRegisterRequest request) {
@@ -46,6 +50,7 @@ public class ExaminationJournalController {
         }
     }
 
+    @Operation(summary = "검사 일지 상세 조회")
     @GetMapping("/{journalId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getJournal(
@@ -68,6 +73,7 @@ public class ExaminationJournalController {
         }
     }
 
+    @Operation(summary = "환자의 검사 일지 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getJournalsByPatient(
@@ -90,6 +96,7 @@ public class ExaminationJournalController {
         }
     }
 
+    @Operation(summary = "검사 항목의 검사 일지 조회")
     @GetMapping("/examination/{examinationId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getJournalsByExamination(
@@ -112,6 +119,7 @@ public class ExaminationJournalController {
         }
     }
 
+    @Operation(summary = "진료의 검사 일지 조회")
     @GetMapping("/treatment/{treatmentId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<Map<String, Object>> getJournalsByTreatment(
@@ -134,6 +142,7 @@ public class ExaminationJournalController {
         }
     }
 
+    @Operation(summary = "검사 일지 수정")
     @PutMapping("/{journalId}")
     @AuthRole(roles = {"DOCTOR", "NURSE"})
     public ResponseEntity<Map<String, Object>> updateJournal(
@@ -155,6 +164,7 @@ public class ExaminationJournalController {
         }
     }
 
+    @Operation(summary = "검사 일지 삭제")
     @DeleteMapping("/{journalId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteJournal(@AuthUser Long actorId, @PathVariable Long journalId, @RequestParam(required = false) String reason) {

@@ -4,6 +4,8 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.support.holiday.dto.HolidayRequest;
 import com.sleekydz86.support.holiday.dto.HolidayResponse;
 import com.sleekydz86.support.holiday.service.HolidayService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "휴일")
 @RestController
 @RequestMapping("/api/holiday")
 @RequiredArgsConstructor
@@ -18,6 +21,7 @@ public class HolidayController {
 
     private final HolidayService holidayService;
 
+    @Operation(summary = "휴일 등록")
     @PostMapping
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> register(@RequestBody HolidayRequest req) {
@@ -28,6 +32,7 @@ public class HolidayController {
         ));
     }
 
+    @Operation(summary = "휴일 수정")
     @PutMapping("/{id}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> update(
@@ -40,6 +45,7 @@ public class HolidayController {
         ));
     }
 
+    @Operation(summary = "휴일 삭제")
     @DeleteMapping("/{id}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> delete(@PathVariable Long id) {
@@ -49,6 +55,7 @@ public class HolidayController {
         ));
     }
 
+    @Operation(summary = "기간별 휴일 조회")
     @GetMapping("/{period}/{number}")
     public ResponseEntity<Map<String, Object>> list(
             @PathVariable String period,

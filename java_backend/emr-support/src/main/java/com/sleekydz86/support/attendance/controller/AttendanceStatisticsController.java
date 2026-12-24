@@ -5,6 +5,8 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.support.attendance.dto.AttendanceStatisticsResponse;
 import com.sleekydz86.support.attendance.service.AttendanceStatisticsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.util.Map;
 
+@Tag(name = "근태 통계")
 @RestController
 @RequestMapping("/api/attendance/statistics")
 @RequiredArgsConstructor
@@ -19,6 +22,7 @@ public class AttendanceStatisticsController {
 
     private final AttendanceStatisticsService attendanceStatisticsService;
 
+    @Operation(summary = "일별 근태 통계 조회")
     @GetMapping("/daily")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
@@ -40,6 +44,7 @@ public class AttendanceStatisticsController {
         }
     }
 
+    @Operation(summary = "주별 근태 통계 조회")
     @GetMapping("/weekly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getWeeklyStatistics(
@@ -62,6 +67,7 @@ public class AttendanceStatisticsController {
         }
     }
 
+    @Operation(summary = "월별 근태 통계 조회")
     @GetMapping("/monthly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getMonthlyStatistics(
@@ -84,6 +90,7 @@ public class AttendanceStatisticsController {
         }
     }
 
+    @Operation(summary = "내 근태 통계 조회")
     @GetMapping("/user")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getUserStatistics(
@@ -106,6 +113,7 @@ public class AttendanceStatisticsController {
         }
     }
 
+    @Operation(summary = "병원 전체 근태 통계 조회")
     @GetMapping("/admin")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAdminStatistics(

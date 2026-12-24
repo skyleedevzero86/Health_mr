@@ -6,6 +6,8 @@ import com.sleekydz86.domain.message.dto.MessageListResponse;
 import com.sleekydz86.domain.message.dto.MessageResponse;
 import com.sleekydz86.domain.message.dto.MessageSendRequest;
 import com.sleekydz86.domain.message.service.MessageService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -13,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
+@Tag(name = "쪽지")
 @RestController
 @RequestMapping("/api/messages")
 @RequiredArgsConstructor
@@ -20,6 +23,7 @@ public class MessageController {
 
     private final MessageService messageService;
 
+    @Operation(summary = "쪽지 보내기")
     @PostMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> sendMessage(
@@ -32,6 +36,7 @@ public class MessageController {
         ));
     }
 
+    @Operation(summary = "쪽지 상세 조회")
     @GetMapping("/{messageId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getMessage(
@@ -44,6 +49,7 @@ public class MessageController {
         ));
     }
 
+    @Operation(summary = "보낸 쪽지 조회")
     @GetMapping("/sent")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getSentMessages(@AuthUser Long userId) {
@@ -54,6 +60,7 @@ public class MessageController {
         ));
     }
 
+    @Operation(summary = "받은 쪽지 조회")
     @GetMapping("/received")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getReceivedMessages(@AuthUser Long userId) {
@@ -64,6 +71,7 @@ public class MessageController {
         ));
     }
 
+    @Operation(summary = "내 쪽지 전체 조회")
     @GetMapping("/all")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getAllMessages(@AuthUser Long userId) {
@@ -74,6 +82,7 @@ public class MessageController {
         ));
     }
 
+    @Operation(summary = "쪽지 삭제")
     @DeleteMapping("/{messageId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> deleteMessage(

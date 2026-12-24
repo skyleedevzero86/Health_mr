@@ -4,6 +4,8 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.finance.medicalfee.dto.NonPaymentItemCodeRequest;
 import com.sleekydz86.finance.medicalfee.dto.NonPaymentItemHospSearchRequest;
 import com.sleekydz86.finance.medicalfee.service.NonCoveredMedicalFeeService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -11,6 +13,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.Map;
 
+@Tag(name = "비급여 진료비")
 @RestController
 @RequestMapping("/api/non-covered-medical-fee")
 @RequiredArgsConstructor
@@ -18,6 +21,7 @@ public class NonCoveredMedicalFeeApiController {
 
     private final NonCoveredMedicalFeeService service;
 
+    @Operation(summary = "비급여 항목 코드 조회")
     @GetMapping("/codes")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public Mono<ResponseEntity<Map<String, Object>>> getNonPaymentItemCodes(
@@ -45,6 +49,7 @@ public class NonCoveredMedicalFeeApiController {
                 )));
     }
 
+    @Operation(summary = "병원별 비급여 가격 상세 조회")
     @GetMapping("/hospitals/detail")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public Mono<ResponseEntity<Map<String, Object>>> getHospitalDetail(
@@ -76,6 +81,7 @@ public class NonCoveredMedicalFeeApiController {
                 )));
     }
 
+    @Operation(summary = "병원별 비급여 가격 요약 조회")
     @GetMapping("/hospitals/summary")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public Mono<ResponseEntity<Map<String, Object>>> getHospitalSummary(
@@ -107,6 +113,7 @@ public class NonCoveredMedicalFeeApiController {
                 )));
     }
 
+    @Operation(summary = "비급여 항목으로 병원 검색")
     @GetMapping("/hospitals/search")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public Mono<ResponseEntity<Map<String, Object>>> searchHospitalsByItem(

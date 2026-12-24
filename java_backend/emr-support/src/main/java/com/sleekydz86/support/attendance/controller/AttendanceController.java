@@ -14,6 +14,8 @@ import com.sleekydz86.support.attendance.dto.AttendanceResponse;
 import com.sleekydz86.support.attendance.dto.LeaveRegisterRequest;
 import com.sleekydz86.support.attendance.dto.LeaveResponse;
 import com.sleekydz86.support.attendance.service.AttendanceService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -24,6 +26,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "근태와 휴진")
 @RestController
 @RequestMapping("/api/attendance")
 @RequiredArgsConstructor
@@ -33,6 +36,8 @@ public class AttendanceController {
     private final StaffStatusService staffStatusService;
     private final AttendanceRecordService attendanceRecordService;
 
+    @Operation(summary = "근태 등록",
+            description = "종료 예정은 출근 9시간 뒤이고 최대 24시간이다. 다른 병원에서 근무 중이면 출근할 수 없다")
     @PostMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> registerAttendance(
@@ -45,6 +50,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "근태 상세 조회")
     @GetMapping("/{attendanceId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getAttendance(
@@ -57,6 +63,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "근태 이력 검색")
     @GetMapping("/records")
     @AuthRole
     public ResponseEntity<AttendanceRecordPageResponse> searchRecords(
@@ -70,24 +77,28 @@ public class AttendanceController {
         return ResponseEntity.ok(attendanceRecordService.search(actorId, userId, type, from, to, page, size));
     }
 
+    @Operation(summary = "병원별 오늘 근무 현황 조회")
     @GetMapping("/institutions/today")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<List<InstitutionAttendanceResponse>> getInstitutionSummaries() {
         return ResponseEntity.ok(attendanceRecordService.summarizeInstitutions());
     }
 
+    @Operation(summary = "직원들의 오늘 근무 상태 조회")
     @GetMapping("/status/today")
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<List<StaffStatusResponse>> getTodayStaffStatuses(@AuthUser Long userId) {
         return ResponseEntity.ok(staffStatusService.getTodayStatuses(userId));
     }
 
+    @Operation(summary = "내 근무 상태 조회")
     @GetMapping("/status/me")
     @AuthRole
     public ResponseEntity<StaffStatusResponse> getMyStaffStatus(@AuthUser Long userId) {
         return ResponseEntity.ok(staffStatusService.getMyStatus(userId));
     }
 
+    @Operation(summary = "내 근태 조회")
     @GetMapping("/my")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getMyAttendances(@AuthUser Long userId) {
@@ -98,6 +109,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "전체 근태 조회")
     @GetMapping("/all")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> getAllAttendances(@AuthUser Long userId) {
@@ -108,6 +120,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "날짜별 근태 조회")
     @GetMapping("/date")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getAttendancesByDate(
@@ -120,6 +133,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "근태 수정")
     @PutMapping("/{attendanceId}")
     @AuthRole
     public ResponseEntity<Map<String, Object>> updateAttendance(
@@ -133,6 +147,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "휴가와 휴진 신청")
     @PostMapping("/leave")
     @AuthRole
     public ResponseEntity<Map<String, Object>> registerLeave(
@@ -145,6 +160,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "내 휴가 조회")
     @GetMapping("/leave/my")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getMyLeaves(@AuthUser Long userId) {
@@ -155,6 +171,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "전체 휴가 조회")
     @GetMapping("/leave/all")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAllLeaves(@AuthUser Long userId) {
@@ -165,6 +182,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "휴가 승인")
     @PutMapping("/leave/{leaveId}/approve")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> approveLeave(@AuthUser Long actorId, @PathVariable Long leaveId) {
@@ -175,6 +193,8 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "승인한 휴가 취소",
+            description = "처리한 사람과 때를 이력으로 남긴다")
     @PutMapping("/leave/{leaveId}/cancel")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> cancelLeave(@AuthUser Long actorId, @PathVariable Long leaveId,
@@ -186,6 +206,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "휴가 처리 이력 조회")
     @GetMapping("/leave/{leaveId}/history")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getLeaveHistory(@AuthUser Long actorId, @PathVariable Long leaveId) {
@@ -195,6 +216,7 @@ public class AttendanceController {
         ));
     }
 
+    @Operation(summary = "휴가 거절")
     @PutMapping("/leave/{leaveId}/reject")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> rejectLeave(@AuthUser Long actorId, @PathVariable Long leaveId) {

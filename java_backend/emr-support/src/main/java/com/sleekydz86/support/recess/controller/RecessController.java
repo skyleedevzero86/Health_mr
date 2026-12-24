@@ -5,6 +5,8 @@ import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.support.recess.dto.RecessRequest;
 import com.sleekydz86.support.recess.dto.RecessResponse;
 import com.sleekydz86.support.recess.service.RecessService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "휴게 시간")
 @RestController
 @RequestMapping("/api/recess")
 @RequiredArgsConstructor
@@ -19,6 +22,7 @@ public class RecessController {
 
     private final RecessService recessService;
 
+    @Operation(summary = "휴게 시간 등록")
     @PostMapping
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> register(@RequestBody RecessRequest req) {
@@ -29,6 +33,7 @@ public class RecessController {
         ));
     }
 
+    @Operation(summary = "휴게 시간 수정")
     @PutMapping("/{id}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> update(
@@ -41,6 +46,7 @@ public class RecessController {
         ));
     }
 
+    @Operation(summary = "휴게 시간 삭제")
     @DeleteMapping("/{id}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> delete(@PathVariable Long id) {
@@ -50,6 +56,7 @@ public class RecessController {
         ));
     }
 
+    @Operation(summary = "직군별 휴게 시간 조회")
     @GetMapping
     public ResponseEntity<Map<String, Object>> list(@RequestParam RoleType role) {
         List<RecessResponse> list = recessService.listByRole(role);

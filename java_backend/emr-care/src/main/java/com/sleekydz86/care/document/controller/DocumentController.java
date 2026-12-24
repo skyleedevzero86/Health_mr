@@ -4,6 +4,8 @@ import com.sleekydz86.care.document.service.DocumentContent;
 import com.sleekydz86.care.document.service.DocumentService;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Locale;
 
+@Tag(name = "의료 문서")
 @RestController
 @RequestMapping("/api/documents")
 @RequiredArgsConstructor
@@ -27,6 +30,8 @@ public class DocumentController {
 
     private final DocumentService documentService;
 
+    @Operation(summary = "의료 문서 올리기",
+            description = "파일 내용을 요청 본문에 그대로 담고 형식은 Content-Type 으로 알린다")
     @PostMapping
     @AuthRole({"MEDICAL_RECORDS", "STAFF"})
     public ResponseEntity<DocumentUploadResponse> upload(
@@ -40,6 +45,8 @@ public class DocumentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(DocumentUploadResponse.from(version));
     }
 
+    @Operation(summary = "의료 문서의 새 버전 올리기",
+            description = "파일 내용을 요청 본문에 그대로 담는다")
     @PostMapping("/{documentId}/versions")
     @AuthRole({"MEDICAL_RECORDS", "STAFF"})
     public ResponseEntity<DocumentUploadResponse> uploadNewVersion(
@@ -51,6 +58,7 @@ public class DocumentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(DocumentUploadResponse.from(version));
     }
 
+    @Operation(summary = "의료 문서 내려받기")
     @GetMapping("/{documentId}")
     @AuthRole({"DOCTOR", "NURSE", "MEDICAL_RECORDS"})
     public ResponseEntity<byte[]> read(

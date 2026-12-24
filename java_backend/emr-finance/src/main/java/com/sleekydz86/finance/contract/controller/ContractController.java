@@ -7,6 +7,8 @@ import com.sleekydz86.finance.contract.entity.ContractEntity;
 import com.sleekydz86.finance.contract.service.ContractService;
 import com.sleekydz86.finance.contract.service.ContractStatisticsService;
 import com.sleekydz86.finance.type.ContractStatus;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -21,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "계약처")
 @RestController
 @RequestMapping("/api/contract")
 @RequiredArgsConstructor
@@ -30,6 +33,7 @@ public class ContractController {
     private final ContractStatisticsService contractStatisticsService;
     private final ExcelExportService excelExportService;
 
+    @Operation(summary = "계약처 목록 조회")
     @GetMapping("/list")
     @AuthRole({"STAFF", "ADMIN"})
     public ResponseEntity<Page<ContractResponse>> getAllContracts(Pageable pageable) {
@@ -37,6 +41,7 @@ public class ContractController {
         return ResponseEntity.ok(contracts);
     }
 
+    @Operation(summary = "계약처 상세 조회")
     @GetMapping("/{contractCode}")
     @AuthRole({"STAFF", "ADMIN"})
     public ResponseEntity<Map<String, Object>> getContract(@PathVariable Long contractCode) {
@@ -47,6 +52,7 @@ public class ContractController {
         ));
     }
 
+    @Operation(summary = "상태별 계약처 조회")
     @GetMapping("/status/{status}")
     @AuthRole({"STAFF", "ADMIN"})
     public ResponseEntity<Page<ContractResponse>> getContractsByStatus(
@@ -56,6 +62,7 @@ public class ContractController {
         return ResponseEntity.ok(contracts);
     }
 
+    @Operation(summary = "계약처 검색")
     @GetMapping("/search")
     @AuthRole({"STAFF", "ADMIN"})
     public ResponseEntity<Map<String, Object>> searchContracts(@RequestParam String keyword) {
@@ -66,6 +73,7 @@ public class ContractController {
         ));
     }
 
+    @Operation(summary = "계약처 등록")
     @PostMapping("/create")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> createContract(@Valid @RequestBody ContractRequest request) {
@@ -76,6 +84,7 @@ public class ContractController {
         ));
     }
 
+    @Operation(summary = "계약처 수정")
     @PutMapping("/{contractCode}")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> updateContract(
@@ -88,6 +97,7 @@ public class ContractController {
         ));
     }
 
+    @Operation(summary = "계약처 삭제")
     @PostMapping("/delete")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> deleteContract(@RequestParam Long contractCode) {
@@ -97,6 +107,7 @@ public class ContractController {
         ));
     }
 
+    @Operation(summary = "계약처 사용 시작")
     @PostMapping("/{contractCode}/activate")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> activateContract(@PathVariable Long contractCode) {
@@ -106,6 +117,7 @@ public class ContractController {
         ));
     }
 
+    @Operation(summary = "계약처 사용 중지")
     @PostMapping("/{contractCode}/deactivate")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> deactivateContract(@PathVariable Long contractCode) {
@@ -115,6 +127,7 @@ public class ContractController {
         ));
     }
 
+    @Operation(summary = "계약처 통계 조회")
     @GetMapping("/statistics")
     @AuthRole({"STAFF", "ADMIN"})
     public ResponseEntity<Map<String, Object>> getContractStatistics() {
@@ -125,6 +138,7 @@ public class ContractController {
                 "data", statistics));
     }
 
+    @Operation(summary = "계약처 목록 엑셀 내려받기")
     @GetMapping("/export")
     @AuthRole({"STAFF", "ADMIN"})
     public void exportContracts(HttpServletResponse response) throws IOException {

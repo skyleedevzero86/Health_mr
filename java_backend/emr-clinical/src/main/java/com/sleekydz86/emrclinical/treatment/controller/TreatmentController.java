@@ -16,6 +16,8 @@ import com.sleekydz86.emrclinical.treatment.statistics.TreatmentStatisticsRespon
 import com.sleekydz86.emrclinical.treatment.statistics.TreatmentStatisticsService;
 import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import com.sleekydz86.emrclinical.types.TreatmentType;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "진료")
 @RestController
 @RequestMapping("/api/treatment")
 @RequiredArgsConstructor
@@ -49,6 +52,8 @@ public class TreatmentController {
     private final TreatmentStatisticsService treatmentStatisticsService;
     private final ExcelExportService excelExportService;
 
+    @Operation(summary = "진료 등록",
+            description = "휴진 중인 의사에게는 등록할 수 없다")
     @PostMapping
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     @AuditLog(action = AuditLog.ActionType.CREATE)
@@ -58,6 +63,7 @@ public class TreatmentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(TreatmentResponse.from(treatment));
     }
 
+    @Operation(summary = "진료 상세 조회")
     @GetMapping("/{treatmentId}")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentDetailResponse> getTreatmentDetail(
@@ -68,6 +74,7 @@ public class TreatmentController {
         return ResponseEntity.ok(TreatmentDetailResponse.from(treatment));
     }
 
+    @Operation(summary = "진료 목록 조회")
     @GetMapping
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getAllTreatments(
@@ -99,6 +106,7 @@ public class TreatmentController {
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
     }
 
+    @Operation(summary = "환자의 진료 목록 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByPatient(
@@ -111,6 +119,7 @@ public class TreatmentController {
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
     }
 
+    @Operation(summary = "의사의 진료 목록 조회")
     @GetMapping("/doctor/{doctorId}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByDoctor(
@@ -123,6 +132,7 @@ public class TreatmentController {
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
     }
 
+    @Operation(summary = "종류별 진료 목록 조회")
     @GetMapping("/type/{type}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByType(
@@ -135,6 +145,7 @@ public class TreatmentController {
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
     }
 
+    @Operation(summary = "상태별 진료 목록 조회")
     @GetMapping("/status/{status}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<Page<TreatmentResponse>> getTreatmentsByStatus(
@@ -147,6 +158,7 @@ public class TreatmentController {
         return ResponseEntity.ok(treatments.map(TreatmentResponse::from));
     }
 
+    @Operation(summary = "기간별 진료 조회")
     @GetMapping("/date-range")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<List<TreatmentResponse>> getTreatmentsByDateRange(
@@ -159,6 +171,7 @@ public class TreatmentController {
         return ResponseEntity.ok(treatments.stream().map(TreatmentResponse::from).toList());
     }
 
+    @Operation(summary = "오늘 진료 조회")
     @GetMapping("/today")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<List<TreatmentResponse>> getTodayTreatments(
@@ -168,12 +181,14 @@ public class TreatmentController {
         return ResponseEntity.ok(treatments.stream().map(TreatmentResponse::from).toList());
     }
 
+    @Operation(summary = "진료 대기 현황 조회")
     @GetMapping("/waiting")
     @AuthRole({ "STAFF", "DOCTOR", "NURSE" })
     public ResponseEntity<List<TreatmentWaitingResponse>> getWaitingBoard() {
         return ResponseEntity.ok(treatmentService.getWaitingBoard());
     }
 
+    @Operation(summary = "환자 호출")
     @PostMapping("/{treatmentId}/call")
     @AuthRole({ "DOCTOR", "NURSE" })
     public ResponseEntity<Void> callPatient(
@@ -183,6 +198,7 @@ public class TreatmentController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "접수의 진료 조회")
     @GetMapping("/checkin/{checkInId}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentResponse> getTreatmentByCheckIn(
@@ -193,6 +209,7 @@ public class TreatmentController {
         return ResponseEntity.ok(TreatmentResponse.from(treatment));
     }
 
+    @Operation(summary = "진료 수정")
     @PutMapping("/{treatmentId}")
     @AuthRole({ "DOCTOR", "ADMIN" })
     @AuditLog(action = AuditLog.ActionType.UPDATE)
@@ -203,6 +220,7 @@ public class TreatmentController {
         return ResponseEntity.ok(TreatmentResponse.from(treatment));
     }
 
+    @Operation(summary = "진료 시작")
     @PostMapping("/{treatmentId}/start")
     @AuthRole({ "DOCTOR", "ADMIN" })
     public ResponseEntity<Void> startTreatment(@PathVariable Long treatmentId) {
@@ -210,6 +228,8 @@ public class TreatmentController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "진료 완료",
+            description = "시작한 진료만 완료할 수 있다. 완료하면 수납이 만들어진다")
     @PostMapping("/{treatmentId}/complete")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     @AuditLog(action = AuditLog.ActionType.UPDATE)
@@ -220,6 +240,7 @@ public class TreatmentController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "진료 취소")
     @PostMapping("/{treatmentId}/cancel")
     @AuthRole({ "DOCTOR", "ADMIN" })
     @AuditLog(action = AuditLog.ActionType.DELETE)
@@ -231,12 +252,14 @@ public class TreatmentController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "일별 진료 통계 조회")
     @GetMapping("/statistics/daily")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentStatisticsResponse> getDailyStatistics(@RequestParam LocalDate date) {
         return ResponseEntity.ok(treatmentStatisticsService.getDailyStatistics(date));
     }
 
+    @Operation(summary = "기간별 진료 통계 조회")
     @GetMapping("/statistics/period")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentStatisticsResponse> getPeriodStatistics(
@@ -245,6 +268,7 @@ public class TreatmentController {
         return ResponseEntity.ok(treatmentStatisticsService.getPeriodStatistics(startDate, endDate));
     }
 
+    @Operation(summary = "의사별 진료 통계 조회")
     @GetMapping("/statistics/doctor/{doctorId}")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentStatisticsResponse> getDoctorStatistics(
@@ -254,6 +278,7 @@ public class TreatmentController {
         return ResponseEntity.ok(treatmentStatisticsService.getDoctorStatistics(doctorId, startDate, endDate));
     }
 
+    @Operation(summary = "진료 목록 엑셀 내려받기")
     @GetMapping("/export")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public void exportTreatmentsToExcel(

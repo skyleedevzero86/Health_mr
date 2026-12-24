@@ -1,5 +1,7 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
@@ -16,6 +18,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "검사 결과")
 @RestController
 @RequestMapping("/api/examination/result")
 @RequiredArgsConstructor
@@ -23,6 +26,7 @@ public class ExaminationResultController {
 
     private final ExaminationResultService resultService;
 
+    @Operation(summary = "검사 결과 등록")
     @PostMapping("/register")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> registerResult(@RequestBody ExaminationResultRegisterRequest request) {
@@ -47,6 +51,7 @@ public class ExaminationResultController {
         }
     }
 
+    @Operation(summary = "검사 결과 상세 조회")
     @GetMapping("/{resultId}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getResult(
@@ -69,6 +74,7 @@ public class ExaminationResultController {
         }
     }
 
+    @Operation(summary = "환자의 검사 결과 조회")
     @GetMapping("/patient/{patientNo}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getResultsByPatient(
@@ -91,6 +97,7 @@ public class ExaminationResultController {
         }
     }
 
+    @Operation(summary = "검사 항목의 결과 조회")
     @GetMapping("/examination/{examinationId}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getResultsByExamination(
@@ -113,6 +120,7 @@ public class ExaminationResultController {
         }
     }
 
+    @Operation(summary = "날짜별 검사 결과 조회")
     @GetMapping("/date/{date}")
     @AuthRole({ "DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getResultsByDate(
@@ -135,6 +143,7 @@ public class ExaminationResultController {
         }
     }
 
+    @Operation(summary = "검사 결과 수정")
     @PutMapping("/{resultId}")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updateResult(
@@ -156,6 +165,7 @@ public class ExaminationResultController {
         }
     }
 
+    @Operation(summary = "검사 결과 삭제")
     @DeleteMapping("/{resultId}")
     @AuthRole({ "ADMIN" })
     public ResponseEntity<Map<String, Object>> deleteResult(@AuthUser Long actorId, @PathVariable Long resultId, @RequestParam(required = false) String reason) {
