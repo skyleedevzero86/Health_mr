@@ -10,4 +10,6 @@ import java.lang.annotation.Target;
 public @interface AuthRole {
     String[] value() default {};
     String[] roles() default {};
+    String[] permissions() default {};
+    String[] anyPermissions() default {};
 }

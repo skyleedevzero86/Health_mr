@@ -1,6 +1,14 @@
 package com.sleekydz86.finance.permission.grant;
 
 public enum FinancePermission {
+    PAYMENT_VIEW,
+    PAYMENT_REGISTER,
+    PAYMENT_RECOVERY_VIEW,
+    PAYMENT_RECOVERY_RETRY,
+    FEE_VIEW,
+    FEE_BILL,
+    PARKING_VIEW,
+    SURVEY_VIEW,
     FEE_WAIVE,
     FEE_REFUND,
     FEE_CANCEL,

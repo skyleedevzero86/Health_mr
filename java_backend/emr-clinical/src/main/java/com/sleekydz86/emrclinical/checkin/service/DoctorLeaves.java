@@ -37,9 +37,19 @@ public class DoctorLeaves {
     }
 
     public boolean lockAndCheck(Set<Long> doctorIds, Collection<LocalDateTime> times) {
+        return !lockAndFind(doctorIds, times).isEmpty();
+    }
+
+    public Set<Long> lockAndFind(Set<Long> doctorIds, Collection<LocalDateTime> times) {
         DoctorLeaveSource source = sources.getIfAvailable();
-        return source != null && !doctorsAway(source.lockedPeriods(TenantContext.requireTenantId(), doctorIds,
-                Collections.min(times), Collections.max(times)), times).isEmpty();
+        return source == null ? Set.of() : doctorsAway(source.lockedPeriods(TenantContext.requireTenantId(), doctorIds,
+                Collections.min(times), Collections.max(times)), times);
+    }
+
+    public List<LeavePeriod> periods(Collection<LocalDateTime> times) {
+        DoctorLeaveSource source = sources.getIfAvailable();
+        return source == null || times.isEmpty() ? List.of()
+                : source.periods(TenantContext.requireTenantId(), Collections.min(times), Collections.max(times));
     }
 
     public List<LocalDateTime> visitTimes(Long reservationId) {

@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.service;
 
+import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
 import com.sleekydz86.domain.common.tenant.CancelReason;
 import com.sleekydz86.domain.common.tenant.MedicalActGuard;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -74,6 +75,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     private final ObjectProvider<TreatmentPaymentGuard> treatmentPaymentGuard;
     private final AuditService auditService;
     private final NotificationPublisher notificationPublisher;
+    private final DoctorLeaves doctorLeaves;
 
     @Value("${clinical.integration.auto-complete-reservation-on-treatment-complete:true}")
     private boolean autoCompleteReservationOnTreatmentComplete;
@@ -113,6 +115,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         }
 
         UserEntity doctor = resolveDoctor(request.getDoctorId());
+        requireDoctorPresent(doctor, LocalDateTime.now());
 
         TreatmentEntity treatment = TreatmentEntity.builder()
                 .treatmentType(request.getTreatmentType())
@@ -399,6 +402,10 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         UserEntity doctor = null;
         if (request.getDoctorId() != null) {
             doctor = resolveDoctor(request.getDoctorId());
+            if (treatment.getTreatmentDoc() == null || !treatment.getTreatmentDoc().getId().equals(doctor.getId())) {
+                requireDoctorPresent(doctor, treatment.getTreatmentStartTime() != null
+                        ? treatment.getTreatmentStartTime() : LocalDateTime.now());
+            }
         }
 
         treatment.update(request.getComment(), department, doctor);
@@ -513,6 +520,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         }
 
         UserEntity defaultDoctor = resolveDoctor(checkIn.getUserEntity() != null ? checkIn.getUserEntity().getId() : null);
+        requireDoctorPresent(defaultDoctor, LocalDateTime.now());
 
         TreatmentEntity treatment = TreatmentEntity.builder()
                 .checkInEntity(checkIn)
@@ -554,6 +562,12 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
             return treatmentRepository.findStoredPatientNo(treatment.getTreatmentId());
         }
         return null;
+    }
+
+    private void requireDoctorPresent(UserEntity doctor, LocalDateTime treatedAt) {
+        if (doctorLeaves.lockAndCheck(doctor.getId(), List.of(treatedAt))) {
+            throw new BusinessException("진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.");
+        }
     }
 
     private UserEntity resolveDoctor(Long userId) {

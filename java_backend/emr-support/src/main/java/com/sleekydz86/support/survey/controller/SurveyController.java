@@ -21,7 +21,7 @@ public class SurveyController {
     private final SurveyService surveyService;
 
     @GetMapping
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, anyPermissions = {"SURVEY_VIEW", "SURVEY_MANAGE"})
     public Page<SurveyResponse> list(@AuthUser Long userId,
                                      @RequestParam(required = false) String type,
                                      @RequestParam(required = false) String status,
@@ -31,43 +31,43 @@ public class SurveyController {
     }
 
     @PostMapping
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, permissions = {"SURVEY_MANAGE"})
     public ResponseEntity<SurveyResponse> create(@AuthUser Long userId, @RequestBody SaveRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(surveyService.create(userId, request));
     }
 
     @GetMapping("/{surveyId}")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, anyPermissions = {"SURVEY_VIEW", "SURVEY_MANAGE"})
     public SurveyDetailResponse get(@AuthUser Long userId, @PathVariable Long surveyId) {
         return surveyService.get(userId, surveyId);
     }
 
     @PutMapping("/{surveyId}")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, permissions = {"SURVEY_MANAGE"})
     public SurveyResponse update(@AuthUser Long userId, @PathVariable Long surveyId, @RequestBody SaveRequest request) {
         return surveyService.update(userId, surveyId, request);
     }
 
     @PutMapping("/{surveyId}/questions")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, permissions = {"SURVEY_MANAGE"})
     public SurveyDetailResponse questions(@AuthUser Long userId, @PathVariable Long surveyId, @RequestBody QuestionsRequest request) {
         return surveyService.replaceQuestions(userId, surveyId, request);
     }
 
     @PostMapping("/{surveyId}/open")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, permissions = {"SURVEY_MANAGE"})
     public SurveyResponse open(@AuthUser Long userId, @PathVariable Long surveyId) {
         return surveyService.open(userId, surveyId);
     }
 
     @PostMapping("/{surveyId}/close")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, permissions = {"SURVEY_MANAGE"})
     public SurveyResponse close(@AuthUser Long userId, @PathVariable Long surveyId) {
         return surveyService.close(userId, surveyId);
     }
 
     @GetMapping("/{surveyId}/targets")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, anyPermissions = {"SURVEY_VIEW", "SURVEY_MANAGE"})
     public Page<TargetResponse> targets(@AuthUser Long userId, @PathVariable Long surveyId,
                                         @RequestParam(required = false) String status,
                                         @RequestParam(defaultValue = "0") int page,
@@ -76,32 +76,32 @@ public class SurveyController {
     }
 
     @PostMapping("/{surveyId}/targets")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, permissions = {"SURVEY_MANAGE"})
     public TargetAddResponse addTargets(@AuthUser Long userId, @PathVariable Long surveyId, @RequestBody TargetsRequest request) {
         return surveyService.addTargets(userId, surveyId, request);
     }
 
     @PostMapping(value = "/{surveyId}/targets/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, permissions = {"SURVEY_MANAGE"})
     public TargetAddResponse upload(@AuthUser Long userId, @PathVariable Long surveyId, @RequestParam("file") MultipartFile file) {
         return surveyService.upload(userId, surveyId, file);
     }
 
     @DeleteMapping("/{surveyId}/targets/{targetId}")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, permissions = {"SURVEY_MANAGE"})
     public ResponseEntity<Void> removeTarget(@AuthUser Long userId, @PathVariable Long surveyId, @PathVariable Long targetId) {
         surveyService.removeTarget(userId, surveyId, targetId);
         return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/{surveyId}/assignments")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, permissions = {"SURVEY_MANAGE"})
     public AssignResponse assign(@AuthUser Long userId, @PathVariable Long surveyId, @RequestBody AssignRequest request) {
         return surveyService.assign(userId, surveyId, request);
     }
 
     @GetMapping("/{surveyId}/results")
-    @AuthRole(roles = {"ADMIN", "STAFF"})
+    @AuthRole(roles = {"ADMIN", "STAFF"}, anyPermissions = {"SURVEY_VIEW", "SURVEY_MANAGE"})
     public ResultResponse results(@AuthUser Long userId, @PathVariable Long surveyId) {
         return surveyService.results(userId, surveyId);
     }

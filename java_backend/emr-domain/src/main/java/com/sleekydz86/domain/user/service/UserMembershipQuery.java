@@ -6,6 +6,7 @@ import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.entity.UserInstitution;
 import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
 import com.sleekydz86.domain.user.repository.UserRepository;
+import com.sleekydz86.domain.user.type.RoleType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -41,6 +42,10 @@ public class UserMembershipQuery {
 
     public void lockMembership(Long userId, String institutionCode) {
         userInstitutionRepository.lockMembership(userId, institutionCode);
+    }
+
+    public Optional<RoleType> lockActiveRole(Long userId) {
+        return userRepository.lockActiveRole(userId).map(RoleType::valueOf);
     }
 
     public UserEntity requireMember(Long userId) {

@@ -60,7 +60,7 @@ public class SurveyService {
 
     @Transactional(readOnly = true)
     public Page<SurveyResponse> list(Long actorId, String type, String status, int page, int size) {
-        String institution = accessService.requireManager(actorId);
+        String institution = accessService.requireViewer(actorId);
         String typeName = isBlank(type) ? null : parse(SurveyType.class, type, "설문 유형").name();
         String statusName = isBlank(status) ? null : parse(SurveyStatus.class, status, "상태").name();
         Page<SurveyEntity> result = surveyRepository.search(institution, typeName, statusName, pageOf(page, size));
@@ -79,7 +79,7 @@ public class SurveyService {
 
     @Transactional(readOnly = true)
     public SurveyDetailResponse get(Long actorId, Long surveyId) {
-        String institution = accessService.requireManager(actorId);
+        String institution = accessService.requireViewer(actorId);
         SurveyEntity survey = owned(surveyId, institution);
         return new SurveyDetailResponse(toResponse(survey, institution), questions(surveyId, institution));
     }
@@ -186,7 +186,7 @@ public class SurveyService {
 
     @Transactional
     public Page<TargetResponse> targets(Long actorId, Long surveyId, String status, int page, int size) {
-        String institution = accessService.requireManager(actorId);
+        String institution = accessService.requireViewer(actorId);
         SurveyEntity survey = owned(surveyId, institution);
         String statusName = isBlank(status) ? null : parse(TargetStatus.class, status, "대상 상태").name();
         Page<SurveyTargetEntity> result = targetRepository.search(surveyId, institution, statusName, pageOf(page, size));
@@ -352,7 +352,7 @@ public class SurveyService {
 
     @Transactional
     public ResultResponse results(Long actorId, Long surveyId) {
-        String institution = accessService.requireManager(actorId);
+        String institution = accessService.requireViewer(actorId);
         owned(surveyId, institution).requireStatus(SurveyStatus.CLOSED.name(), "종료한 설문만 결과를 볼 수 있습니다.");
         Map<String, Long> counts = counts(surveyId, institution);
         long answered = counts.getOrDefault(TargetStatus.ANSWERED.name(), 0L);

@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.checkin.controller;
 
+import com.sleekydz86.emrclinical.checkin.service.CheckInLeaves;
 import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
 import org.springframework.format.annotation.DateTimeFormat;
 import java.time.LocalDateTime;
@@ -44,6 +45,7 @@ public class CheckInController {
     private final AssignmentRequestService assignmentRequestService;
     private final VisitSummaryService visitSummaryService;
     private final DoctorLeaves doctorLeaves;
+    private final CheckInLeaves checkInLeaves;
 
     @PostMapping("/register")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
@@ -119,7 +121,8 @@ public class CheckInController {
             @AuthUser Long userId,
             @PathVariable Long checkInId,
             @RequestParam(value = "reason", required = false) String reason) {
-        return ResponseEntity.ok(CheckInResponse.from(checkInService.readCheckInById(userId, checkInId, reason)));
+        CheckInEntity checkIn = checkInService.readCheckInById(userId, checkInId, reason);
+        return ResponseEntity.ok(CheckInResponse.from(checkIn, !checkInLeaves.away(List.of(checkIn)).isEmpty()));
     }
 
     @GetMapping
@@ -131,7 +134,10 @@ public class CheckInController {
         List<CheckInEntity> checkIns = patientNo != null
                 ? checkInService.readCheckInsByPatientNo(userId, patientNo, reason)
                 : List.of();
-        return ResponseEntity.ok(checkIns.stream().map(CheckInResponse::from).toList());
+        Set<Long> away = checkInLeaves.away(checkIns);
+        return ResponseEntity.ok(checkIns.stream()
+                .map(checkIn -> CheckInResponse.from(checkIn, away.contains(checkIn.getCheckInId())))
+                .toList());
     }
 
     @PostMapping("/{checkInId}/complete")

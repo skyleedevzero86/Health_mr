@@ -1,11 +1,14 @@
 package com.sleekydz86.support.doctortreatment.service;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.domain.user.service.UserMembershipQuery;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.entity.UserEntity;
+import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.support.doctortreatment.dto.*;
 import com.sleekydz86.support.doctortreatment.entity.DoctorTreatmentEntity;
 import com.sleekydz86.support.doctortreatment.repository.DoctorTreatmentRepository;
@@ -26,6 +29,7 @@ public class DoctorTreatmentService {
     private final DoctorTreatmentRepository doctorTreatmentRepository;
     private final PatientRepository patientRepository;
     private final UserMembershipQuery members;
+    private final DoctorLeaves doctorLeaves;
 
     @Transactional
     public DoctorTreatmentResponse registerDoctorTreatment(DoctorTreatmentRegisterRequest request) {
@@ -38,6 +42,10 @@ public class DoctorTreatmentService {
         PatientEntity patient = TenantGuard.requireOwned(patientRepository.findByPatientNo(request.getPatientNo()).orElse(null), "환자를 찾을 수 없습니다.");
 
         UserEntity doctor = members.requireMember(request.getUserId());
+        if (doctor.getRole() == RoleType.DOCTOR
+                && doctorLeaves.lockAndCheck(doctor.getId(), List.of(request.getDoctorTreatmentStart()))) {
+            throw new BusinessException("진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.");
+        }
 
         DoctorTreatmentEntity entity = DoctorTreatmentEntity.builder()
                 .patientEntity(patient)

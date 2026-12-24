@@ -66,6 +66,7 @@ class SurveyServiceTest {
     void tenant() {
         TenantContext.setTenantId("H001");
         when(accessService.requireManager(any())).thenReturn("H001");
+        when(accessService.requireViewer(any())).thenReturn("H001");
     }
 
     @AfterEach
@@ -192,9 +193,11 @@ class SurveyServiceTest {
     void managementRequiresGrant() {
         // given
         when(accessService.requireManager(7L)).thenThrow(new ForbiddenException("설문 관리 권한이 없습니다."));
+        when(accessService.requireViewer(7L)).thenThrow(new ForbiddenException("설문 관리 권한이 없습니다."));
 
         // when then
         assertThatThrownBy(() -> service.list(7L, null, null, 0, 20)).isInstanceOf(ForbiddenException.class);
+        org.mockito.Mockito.doReturn("H001").when(accessService).requireViewer(7L);
         assertThatThrownBy(() -> service.close(7L, 1L)).isInstanceOf(ForbiddenException.class);
         verify(surveyRepository, never()).search(any(), any(), any(), any());
         verify(surveyRepository, never()).lockOwned(any(), any());

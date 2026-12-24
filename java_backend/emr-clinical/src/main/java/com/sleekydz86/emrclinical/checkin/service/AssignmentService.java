@@ -1,5 +1,7 @@
 package com.sleekydz86.emrclinical.checkin.service;
 
+import com.sleekydz86.emrclinical.types.TreatmentStatus;
+import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
@@ -51,6 +53,7 @@ public class AssignmentService {
     private final AssignmentNotifier assignmentNotifier;
     private final AuditService auditService;
     private final DoctorLeaves doctorLeaves;
+    private final CheckInLeaves checkInLeaves;
 
     @Transactional
     public List<AssignmentResponse> findToday(Long actorId) {
@@ -59,7 +62,7 @@ public class AssignmentService {
         }
         String institution = TenantContext.requireTenantId();
         UserEntity actor = userService.getUserInInstitution(actorId);
-        List<CheckInEntity> checkIns = todayAndCarriedOver(institution);
+        List<CheckInEntity> checkIns = openCheckIns(institution);
         Map<Long, List<CheckInRejectionEntity>> rejections = rejectionsOf(checkIns);
         List<CheckInEntity> visible = checkIns.stream()
                 .filter(checkIn -> isVisible(checkIn, actor, institution, rejections.getOrDefault(checkIn.getCheckInId(), List.of())))
@@ -74,14 +77,28 @@ public class AssignmentService {
     private List<AssignmentResponse> findWaitingForAdmin(Long actorId) {
         UserEntity actor = userService.getUserById(actorId);
         String institution = TenantContext.requireTenantId();
-        List<CheckInEntity> waiting = todayAndCarriedOver(institution).stream()
-                .filter(checkIn -> checkIn.getCheckInStatus() == CheckInStatus.PENDING && isWaiting(checkIn))
+        List<CheckInEntity> checkIns = openCheckIns(institution);
+        Set<Long> away = checkInLeaves.away(checkIns);
+        List<CheckInEntity> waiting = checkIns.stream()
+                .filter(checkIn -> checkIn.getCheckInStatus() == CheckInStatus.PENDING && isWaiting(checkIn)
+                        || away.contains(checkIn.getCheckInId()))
                 .toList();
         List<AssignmentResponse> responses = toResponses(waiting, actor, institution, rejectionsOf(waiting));
         if (!responses.isEmpty()) {
             auditService.logRead(actorId, "CheckInAssignment", "today", "배정 대기 환자 확인");
         }
         return responses;
+    }
+
+    private List<CheckInEntity> openCheckIns(String institution) {
+        List<CheckInEntity> checkIns = todayAndCarriedOver(institution);
+        Set<Long> listed = checkIns.stream().map(CheckInEntity::getCheckInId).collect(Collectors.toSet());
+        List<CheckInEntity> yesterday = checkInRepository.findByDayAndInttCd(LocalDate.now().minusDays(1), institution).stream()
+                .filter(checkIn -> !listed.contains(checkIn.getCheckInId()))
+                .toList();
+        Set<Long> away = checkInLeaves.away(yesterday);
+        return Stream.concat(yesterday.stream().filter(checkIn -> away.contains(checkIn.getCheckInId())), checkIns.stream())
+                .toList();
     }
 
     private List<CheckInEntity> todayAndCarriedOver(String institution) {
@@ -166,22 +183,40 @@ public class AssignmentService {
         String institution = checkIn.getInttCd();
         List<CheckInRejectionEntity> rejections = rejectionRepository.findByCheckInId(checkInId);
         requireReassignRight(checkIn, actorId, institution, rejections);
-        requireNotStarted(checkIn);
-        if (!isWaiting(checkIn)) {
+        Long previous = isWaiting(checkIn) ? null : checkIn.getUserEntity().getId();
+        List<TreatmentEntity> treatments = List.of();
+        if (previous == null) {
+            requireNotStarted(checkIn);
+        } else {
+            treatments = treatmentRepository.findByCheckInIdAndInttCdForUpdate(checkInId, institution);
+        }
+        Set<Long> away = doctorLeaves.lockAndFind(
+                Stream.of(doctorId, previous).filter(Objects::nonNull).collect(Collectors.toSet()),
+                doctorLeaves.visitTimes(checkIn.getReservationId()));
+        if (previous != null && (!away.contains(previous) || hasBegun(checkIn, treatments))) {
+            requireNotStarted(checkIn);
             throw new DuplicateException("이미 담당 의사가 배정된 접수입니다.");
+        }
+        if (away.contains(doctorId)) {
+            throw new BusinessException("휴진 중인 의사에게는 배정할 수 없습니다. 다른 의사를 골라 주세요.");
         }
         if (!doctorAssigner.candidates(institution, departmentOf(checkIn), rejectorIds(rejections)).contains(doctorId)) {
             throw new BusinessException("업무 대기 중이고 이 환자를 거절하지 않은 같은 진료과 의사만 배정할 수 있습니다.");
         }
-        if (doctorLeaves.lockAndCheck(doctorId, doctorLeaves.visitTimes(checkIn.getReservationId()))) {
-            throw new BusinessException("휴진 중인 의사에게는 배정할 수 없습니다. 다른 의사를 골라 주세요.");
+        UserEntity doctor = userService.getUserById(doctorId);
+        if (previous == null) {
+            checkIn.reassign(doctor);
+        } else {
+            checkIn.replaceDoctorOnLeave(doctor);
         }
-        checkIn.reassign(userService.getUserById(doctorId));
         checkInRepository.saveAndFlush(checkIn);
+        treatments.stream()
+                .filter(treatment -> Objects.equals(treatment.getTreatmentDoc().getId(), previous))
+                .forEach(treatment -> treatment.update(null, null, doctor));
         historyRepository.save(new CheckInAssignmentHistoryEntity(
                 institution, checkInId, doctorId, actorId, AssignmentAction.REASSIGNED, note));
         auditService.logAuditRequired(actorId, "REASSIGN", "CheckInAssignment", String.valueOf(checkInId),
-                Map.of("waiting", true),
+                previous != null ? Map.of("doctorId", previous, "doctorOnLeave", true) : Map.of("waiting", true),
                 note != null ? Map.of("doctorId", doctorId, "reason", note) : Map.of("doctorId", doctorId), null, null);
         assignmentNotifier.notifyAssignment(checkIn);
     }
@@ -198,12 +233,24 @@ public class AssignmentService {
         }
     }
 
+    private static boolean hasBegun(CheckInEntity checkIn, List<TreatmentEntity> treatments) {
+        return !CheckInLeaves.awaitsDoctor(checkIn)
+                || treatments.stream().anyMatch(treatment -> treatment.getTreatmentStatus() != TreatmentStatus.PENDING);
+    }
+
+    private static Long doctorForNurses(CheckInEntity checkIn, List<CheckInRejectionEntity> rejections) {
+        return isWaiting(checkIn) ? lastRejector(rejections) : checkIn.getUserEntity().getId();
+    }
+
     private void requireReassignRight(CheckInEntity checkIn, Long actorId, String institution,
                                       List<CheckInRejectionEntity> rejections) {
         if (TenantContext.isAdmin()) {
             return;
         }
-        if (!responsibleNurses.find(institution, departmentOf(checkIn), lastRejector(rejections)).contains(actorId)) {
+        boolean onLeave = !isWaiting(checkIn) && doctorLeaves.onLeave(doctorLeaves.visitTimes(checkIn.getReservationId()))
+                .contains(checkIn.getUserEntity().getId());
+        Long doctorId = onLeave ? checkIn.getUserEntity().getId() : lastRejector(rejections);
+        if (!responsibleNurses.find(institution, departmentOf(checkIn), doctorId).contains(actorId)) {
             throw new ForbiddenException("이 환자의 담당 간호사만 다시 배정할 수 있습니다.");
         }
     }
@@ -255,14 +302,16 @@ public class AssignmentService {
                 .toList();
         Map<Long, String> names = userIds.isEmpty() ? Map.of() : userRepository.findAllById(userIds).stream()
                 .collect(Collectors.toMap(UserEntity::getId, UserEntity::getName, (first, second) -> first));
+        Set<Long> away = checkInLeaves.away(checkIns);
         List<AssignmentResponse> responses = new ArrayList<>();
         for (CheckInEntity checkIn : checkIns) {
             Long checkInId = checkIn.getCheckInId();
             boolean waiting = isWaiting(checkIn);
             boolean open = checkIn.getCheckInStatus() == CheckInStatus.PENDING;
-            boolean canReassign = open && waiting && (TenantContext.isAdmin()
+            boolean onLeave = away.contains(checkInId);
+            boolean canReassign = (open && waiting || onLeave) && (TenantContext.isAdmin()
                     || actor.getRole() == RoleType.NURSE && responsibleNurses.find(institution, departmentOf(checkIn),
-                    lastRejector(rejections.getOrDefault(checkInId, List.of()))).contains(actor.getId()));
+                    doctorForNurses(checkIn, rejections.getOrDefault(checkInId, List.of()))).contains(actor.getId()));
             responses.add(new AssignmentResponse(checkInId,
                     checkIn.getPatientEntity().getPatientNoValue(),
                     checkIn.getPatientEntity().getPatientName(),
@@ -278,7 +327,8 @@ public class AssignmentService {
                                     entry.getReason(),
                                     entry.getOccurredAt()))
                             .toList(),
-                    checkIn.getCheckinDay()));
+                    checkIn.getCheckinDay(),
+                    onLeave));
         }
         return responses;
     }

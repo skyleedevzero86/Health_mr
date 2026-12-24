@@ -15,8 +15,6 @@ import com.sleekydz86.support.survey.dto.SurveyDtos.QuestionRequest;
 import com.sleekydz86.support.survey.dto.SurveyDtos.QuestionsRequest;
 import com.sleekydz86.support.survey.dto.SurveyDtos.SaveRequest;
 import com.sleekydz86.support.survey.dto.SurveyDtos.TargetsRequest;
-import com.sleekydz86.support.survey.entity.SurveyManagerGrantEntity;
-import com.sleekydz86.support.survey.repository.SurveyManagerGrantRepository;
 import com.sleekydz86.support.survey.service.SurveyService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,7 +34,6 @@ import javax.sql.DataSource;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -48,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(classes = EmrSupportApplicationTests.TestApp.class)
+@org.springframework.context.annotation.Import(SurveyMySqlTest.SurveyManagers.class)
 @ActiveProfiles("test")
 @EnabledIfEnvironmentVariable(named = DirectMySqlTestSupport.ENABLE_VARIABLE, matches = "true")
 class SurveyMySqlTest {
@@ -65,7 +63,43 @@ class SurveyMySqlTest {
     private SurveyService surveyService;
 
     @Autowired
-    private SurveyManagerGrantRepository grantRepository;
+    private SurveyManagers managers;
+
+    static class SurveyManagers implements com.sleekydz86.domain.permission.OperationPermissionPolicy {
+
+        private final java.util.Set<String> granted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+        void grant(String institution, Long userId) {
+            granted.add(institution + ":" + userId);
+        }
+
+        @Override
+        public boolean isAllowed(Long userId, com.sleekydz86.domain.permission.OperationPermission permission) {
+            return permission == com.sleekydz86.domain.permission.OperationPermission.SURVEY_MANAGE
+                    && granted.contains(TenantContext.requireTenantId() + ":" + userId);
+        }
+
+        @Override
+        public void require(Long userId, com.sleekydz86.domain.permission.OperationPermission permission) {
+            if (!isAllowed(userId, permission)) {
+                throw new ForbiddenException("권한이 없습니다.");
+            }
+        }
+
+        @Override
+        public boolean managesPeople(Long userId) {
+            return false;
+        }
+
+        @Override
+        public List<Long> holders(String institution, com.sleekydz86.domain.permission.OperationPermission permission) {
+            return List.of();
+        }
+
+        @Override
+        public void revokeAll(Long actorId, Long userId, String reason) {
+        }
+    }
 
     @Autowired
     private InstitutionRepository institutionRepository;
@@ -88,12 +122,12 @@ class SurveyMySqlTest {
             DirectMySqlTestSupport.requireAllowedConnection(connection);
             var jdbc = new JdbcTemplate(dataSource);
             for (String table : List.of("survey_answer", "survey_target", "survey_choice", "survey_question",
-                    "survey", "survey_manager_grant")) {
+                    "survey")) {
                 jdbc.execute("DROP TABLE IF EXISTS " + table);
             }
             for (String file : List.of("V64__Create_survey_table.sql", "V65__Create_survey_question_table.sql",
                     "V66__Create_survey_choice_table.sql", "V67__Create_survey_target_table.sql",
-                    "V68__Create_survey_answer_table.sql", "V69__Create_survey_manager_grant_table.sql")) {
+                    "V68__Create_survey_answer_table.sql")) {
                 ScriptUtils.executeSqlScript(connection, new FileSystemResource(Path.of("..", "db", "mysql", "migration", file)));
             }
         }
@@ -132,8 +166,7 @@ class SurveyMySqlTest {
 
     private Long managerIn(String institution) {
         Long manager = userIn(institution);
-        grantRepository.saveAndFlush(SurveyManagerGrantEntity.builder().inttCd(institution).userId(manager)
-                .activeMarker(1).grantedBy(manager).reason("시험 최초 부여").grantedAt(LocalDateTime.now()).build());
+        managers.grant(institution, manager);
         return manager;
     }
 

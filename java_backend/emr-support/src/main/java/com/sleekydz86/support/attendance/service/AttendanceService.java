@@ -1,5 +1,9 @@
 package com.sleekydz86.support.attendance.service;
 
+import com.sleekydz86.support.attendance.type.LeaveAction;
+import com.sleekydz86.support.attendance.repository.LeaveHistoryRepository;
+import com.sleekydz86.support.attendance.entity.LeaveHistoryEntity;
+import com.sleekydz86.support.attendance.dto.LeaveHistoryResponse;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import java.util.Map;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
@@ -44,6 +48,7 @@ public class AttendanceService implements BaseService<AttendanceEntity, Long> {
     private final AttendanceRepository attendanceRepository;
     private final LeaveRepository leaveRepository;
     private final DoctorLeaveFinder doctorLeaveFinder;
+    private final LeaveHistoryRepository leaveHistoryRepository;
     private final UserRepository userRepository;
     private final ShiftFinder shiftFinder;
     private final AttendanceFactory attendanceFactory;
@@ -248,6 +253,7 @@ public class AttendanceService implements BaseService<AttendanceEntity, Long> {
         String before = leave.getStatus();
 
         leave.approve();
+        leaveHistoryRepository.save(new LeaveHistoryEntity(leave.getInttCd(), leaveId, LeaveAction.APPROVED, actorId, null));
         auditService.logAuditRequired(actorId, "APPROVE", "Leave", String.valueOf(leaveId),
                 Map.of("status", before),
                 Map.of("status", leave.getStatus(), "institution", leave.getInttCd()), null, null);
@@ -260,13 +266,53 @@ public class AttendanceService implements BaseService<AttendanceEntity, Long> {
         String before = leave.getStatus();
 
         leave.reject();
+        leaveHistoryRepository.save(new LeaveHistoryEntity(leave.getInttCd(), leaveId, LeaveAction.REJECTED, actorId, null));
         auditService.logAuditRequired(actorId, "REJECT", "Leave", String.valueOf(leaveId),
                 Map.of("status", before),
                 Map.of("status", leave.getStatus(), "institution", leave.getInttCd()), null, null);
         return LeaveResponse.from(leave);
     }
 
+    @Transactional
+    public LeaveResponse cancelLeave(Long actorId, Long leaveId, String cancelReason) {
+        LeaveEntity leave = requireLeaveToProcess(actorId, leaveId);
+        if (!leave.isApproved()) {
+            throw new BusinessException("승인된 휴진만 취소할 수 있습니다.");
+        }
+        String reason = cancelReason.trim();
+        leave.cancel();
+        leaveHistoryRepository.save(new LeaveHistoryEntity(leave.getInttCd(), leaveId, LeaveAction.CANCELLED, actorId, reason));
+        auditService.logAuditRequired(actorId, "CANCEL", "Leave", String.valueOf(leaveId),
+                Map.of("status", "APPROVED"),
+                Map.of("status", leave.getStatus(), "institution", leave.getInttCd(), "reason", reason), null, null);
+        return LeaveResponse.from(leave);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LeaveHistoryResponse> getLeaveHistory(Long actorId, Long leaveId) {
+        permissions.require(actorId, OperationPermission.LEAVE_APPROVE);
+        String institution = TenantContext.requireTenantId();
+        leaveRepository.findOwnerId(leaveId, institution)
+                .orElseThrow(() -> new NotFoundException("휴가 신청을 찾을 수 없습니다."));
+        List<LeaveHistoryEntity> histories = leaveHistoryRepository.findByLeaveIdAndInttCdOrderByHistoryIdAsc(leaveId, institution);
+        Map<Long, String> names = userRepository.findAllById(
+                        histories.stream().map(LeaveHistoryEntity::getActorId).distinct().toList()).stream()
+                .collect(Collectors.toMap(UserEntity::getId, UserEntity::getName));
+        return histories.stream()
+                .map(history -> new LeaveHistoryResponse(history.getAction(), names.get(history.getActorId()),
+                        history.getReason(), history.getOccurredAt()))
+                .toList();
+    }
+
     private LeaveEntity requireDecidableLeave(Long actorId, Long leaveId) {
+        LeaveEntity leave = requireLeaveToProcess(actorId, leaveId);
+        if (!leave.isPending()) {
+            throw new BusinessException("이미 처리한 휴가 신청입니다.");
+        }
+        return leave;
+    }
+
+    private LeaveEntity requireLeaveToProcess(Long actorId, Long leaveId) {
         permissions.require(actorId, OperationPermission.LEAVE_APPROVE);
         String institution = TenantContext.requireTenantId();
         leaveRepository.findOwnerId(leaveId, institution)
@@ -275,9 +321,6 @@ public class AttendanceService implements BaseService<AttendanceEntity, Long> {
                 leaveRepository.findWithLockByLeaveId(leaveId).orElse(null), "휴가 신청을 찾을 수 없습니다.");
         if (leave.getUserEntity().getId().equals(actorId)) {
             throw new ForbiddenException("자기 휴가 신청은 처리할 수 없습니다.");
-        }
-        if (!leave.isPending()) {
-            throw new BusinessException("이미 처리한 휴가 신청입니다.");
         }
         return leave;
     }

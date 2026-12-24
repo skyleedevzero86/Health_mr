@@ -1,5 +1,6 @@
 package com.sleekydz86.support.attendance.controller;
 
+import com.sleekydz86.support.attendance.dto.LeaveCancelRequest;
 import com.sleekydz86.support.attendance.service.AttendanceRecordService;
 import com.sleekydz86.support.attendance.service.StaffStatusService;
 import com.sleekydz86.support.attendance.dto.AttendanceRecordPageResponse;
@@ -171,6 +172,26 @@ public class AttendanceController {
         return ResponseEntity.ok(Map.of(
                 "message", "휴가 승인 성공",
                 "data", response
+        ));
+    }
+
+    @PutMapping("/leave/{leaveId}/cancel")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
+    public ResponseEntity<Map<String, Object>> cancelLeave(@AuthUser Long actorId, @PathVariable Long leaveId,
+                                                           @Valid @RequestBody LeaveCancelRequest request) {
+        LeaveResponse response = attendanceService.cancelLeave(actorId, leaveId, request.reason());
+        return ResponseEntity.ok(Map.of(
+                "message", "휴가 승인 취소 성공",
+                "data", response
+        ));
+    }
+
+    @GetMapping("/leave/{leaveId}/history")
+    @AuthRole(roles = {"ADMIN", "STAFF"})
+    public ResponseEntity<Map<String, Object>> getLeaveHistory(@AuthUser Long actorId, @PathVariable Long leaveId) {
+        return ResponseEntity.ok(Map.of(
+                "message", "휴가 처리 이력 조회 성공",
+                "data", attendanceService.getLeaveHistory(actorId, leaveId)
         ));
     }
 

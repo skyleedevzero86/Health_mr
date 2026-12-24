@@ -21,6 +21,17 @@ public interface FinancePermissionGrantRepository extends JpaRepository<FinanceP
     List<FinancePermissionGrant> findByInstitutionCodeAndUserIdAndActiveMarker(
             String institutionCode, Long userId, Integer activeMarker);
 
+    @Query("select g.userId as userId, g.permission as permission from FinancePermissionGrant g "
+            + "where g.institutionCode = :inttCd and g.activeMarker = 1 order by g.grantId")
+    List<ActiveGrant> findActiveByInstitution(@Param("inttCd") String inttCd);
+
+    interface ActiveGrant {
+
+        Long getUserId();
+
+        FinancePermission getPermission();
+    }
+
     boolean existsByUserIdAndPermissionInAndActiveMarker(
             Long userId, List<FinancePermission> permissions, Integer activeMarker);
 

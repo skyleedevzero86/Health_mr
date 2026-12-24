@@ -64,7 +64,7 @@ public class PaymentController {
     private final PaymentBasisGate paymentBasisGate;
 
     @PostMapping("/register")
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_REGISTER"})
     public ResponseEntity<Map<String, Object>> registerPayment(
             @Valid @RequestBody PaymentRegisterRequest request,
             @RequestHeader(value = "X-Idempotency-Key", required = false) String requestKey,
@@ -76,7 +76,7 @@ public class PaymentController {
     }
 
     @GetMapping("/{paymentId}")
-    @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
+    @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getPayment(
             @AuthUser Long userId,
             @PathVariable Long paymentId,
@@ -88,7 +88,7 @@ public class PaymentController {
     }
 
     @GetMapping
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Page<PaymentResponse>> getAllPayments(
             @AuthUser Long userId,
             @RequestParam(value = "reason", required = false) String reason,
@@ -111,7 +111,7 @@ public class PaymentController {
     }
 
     @GetMapping("/treatment/{treatmentId}")
-    @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
+    @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getPaymentByTreatmentId(
             @AuthUser Long userId,
             @PathVariable Long treatmentId,
@@ -123,7 +123,7 @@ public class PaymentController {
     }
 
     @GetMapping("/patient/{patientNo}")
-    @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
+    @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Page<PaymentResponse>> getPaymentsByPatientNo(
             @AuthUser Long userId,
             @PathVariable Long patientNo,
@@ -133,7 +133,7 @@ public class PaymentController {
     }
 
     @GetMapping("/status/{status}")
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Page<PaymentResponse>> getPaymentsByStatus(
             @AuthUser Long userId,
             @PathVariable PaymentStatus status,
@@ -143,7 +143,7 @@ public class PaymentController {
     }
 
     @GetMapping("/date-range")
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getPaymentsByDateRange(
             @AuthUser Long userId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate start,
@@ -156,7 +156,7 @@ public class PaymentController {
     }
 
     @GetMapping("/today")
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getTodayPayments(
             @AuthUser Long userId,
             @RequestParam(value = "reason", required = false) String reason) {
@@ -167,7 +167,7 @@ public class PaymentController {
     }
 
     @GetMapping("/patient/{patientNo}/unpaid")
-    @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
+    @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getUnpaidPaymentsByPatientNo(
             @AuthUser Long userId,
             @PathVariable Long patientNo,
@@ -179,7 +179,7 @@ public class PaymentController {
     }
 
     @PutMapping("/{paymentId}")
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "CASH_COLLECT"})
     public ResponseEntity<Map<String, Object>> updatePayment(
             @PathVariable Long paymentId,
             @Valid @RequestBody PaymentUpdateRequest request,
@@ -193,7 +193,7 @@ public class PaymentController {
     }
 
     @PostMapping("/{paymentId}/complete")
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_COMPLETE"})
     public ResponseEntity<Map<String, Object>> completePayment(
             @PathVariable Long paymentId,
             @Valid @RequestBody PaymentCompleteRequest request,
@@ -208,7 +208,7 @@ public class PaymentController {
     }
 
     @PostMapping("/{paymentId}/cancel")
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_CANCEL"})
     public ResponseEntity<Map<String, Object>> cancelPayment(
             @PathVariable Long paymentId,
             @Valid @RequestBody PaymentCancelRequest request,
@@ -221,7 +221,7 @@ public class PaymentController {
     }
 
     @PostMapping("/{paymentId}/refund")
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_REFUND"})
     public ResponseEntity<Map<String, Object>> refundPayment(
             @PathVariable Long paymentId,
             @Valid @RequestBody PaymentRefundRequest request,
@@ -235,7 +235,7 @@ public class PaymentController {
     }
 
     @GetMapping("/calculate")
-    @AuthRole({ "STAFF", "ADMIN", "DOCTOR" })
+    @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> calculatePaymentAmount(
             @AuthUser Long userId,
             @RequestParam Long treatmentId,

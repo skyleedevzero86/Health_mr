@@ -62,6 +62,14 @@ public interface TreatmentRepository extends BaseRepository<TreatmentEntity, Lon
     List<TreatmentEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
             @Param("inttCd") String inttCd);
 
+    @Query("SELECT t.checkInEntity.checkInId FROM Treatments t WHERE t.checkInEntity.checkInId IN :checkInIds "
+            + "AND t.treatmentStatus <> com.sleekydz86.emrclinical.types.TreatmentStatus.PENDING")
+    List<Long> findCheckInIdsBeyondPending(@Param("checkInIds") List<Long> checkInIds);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM Treatments t WHERE t.checkInEntity.checkInId = :checkInId AND t.inttCd = :inttCd")
+    List<TreatmentEntity> findByCheckInIdAndInttCdForUpdate(@Param("checkInId") Long checkInId, @Param("inttCd") String inttCd);
+
     @Query("SELECT t FROM Treatments t WHERE t.checkInEntity.checkInId = :checkInId AND t.inttCd = :inttCd")
     List<TreatmentEntity> findByCheckInIdAndInttCd(@Param("checkInId") Long checkInId, @Param("inttCd") String inttCd);
 

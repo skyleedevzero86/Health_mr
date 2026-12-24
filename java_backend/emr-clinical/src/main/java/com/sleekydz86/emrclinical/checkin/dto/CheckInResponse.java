@@ -18,6 +18,7 @@ public class CheckInResponse {
     private Long userId;
     private String userName;
     private boolean waitingDoctor;
+    private boolean doctorOnLeave;
     private Long departmentId;
     private String departmentName;
     private Long reservationId;
@@ -28,6 +29,10 @@ public class CheckInResponse {
     private LocalDateTime lastModifiedDate;
 
     public static CheckInResponse from(CheckInEntity entity) {
+        return from(entity, false);
+    }
+
+    public static CheckInResponse from(CheckInEntity entity, boolean doctorOnLeave) {
         return CheckInResponse.builder()
                 .checkInId(entity.getCheckInId())
                 .patientNo(entity.getPatientEntity().getPatientNoValue())
@@ -35,6 +40,7 @@ public class CheckInResponse {
                 .userId(entity.getUserEntity() != null ? entity.getUserEntity().getId() : null)
                 .userName(entity.getUserEntity() != null ? entity.getUserEntity().getName() : null)
                 .waitingDoctor(entity.getUserEntity() == null || entity.getUserEntity().getRole() != RoleType.DOCTOR)
+                .doctorOnLeave(doctorOnLeave)
                 .departmentId(entity.getDepartmentEntity() != null ? entity.getDepartmentEntity().getId() : null)
                 .departmentName(entity.getDepartmentEntity() != null ? entity.getDepartmentEntity().getName() : null)
                 .reservationId(entity.getReservationId())

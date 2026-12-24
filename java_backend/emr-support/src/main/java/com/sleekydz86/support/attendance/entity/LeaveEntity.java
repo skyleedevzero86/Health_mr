@@ -64,6 +64,14 @@ public class LeaveEntity extends BaseEntity {
         return "PENDING".equals(status);
     }
 
+    public boolean isApproved() {
+        return "APPROVED".equals(status);
+    }
+
+    public void cancel() {
+        this.status = "CANCELLED";
+    }
+
     public void approve() {
         this.status = "APPROVED";
     }

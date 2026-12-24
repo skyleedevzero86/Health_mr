@@ -160,7 +160,7 @@ class FinancePermissionMySqlTest {
         // when
         var grant = permissionService.grant(manager, staff, FinancePermission.FEE_WAIVE, "면제 담당");
         boolean afterGrant = permissionService.isAllowed(staff, FinancePermission.FEE_WAIVE);
-        permissionService.revoke(manager, grant.getGrantId(), "시험 회수");
+        permissionService.revoke(manager, grant.getGrantId(), null, "시험 회수");
 
         // then
         assertThat(afterGrant).isTrue();
@@ -205,8 +205,8 @@ class FinancePermissionMySqlTest {
     }
 
     @Test
-    @DisplayName("부여와 회수는 감사 기록을 남기고 마지막 권한 관리자는 회수할 수 없으며 두 번째 회수는 거부된다")
-    void auditAndLastManagerProtection() {
+    @DisplayName("부여와 회수는 감사 기록을 남기고 두 번째 회수는 거부되며 자기 관리 권한은 내려놓을 수 없다")
+    void auditAndDuplicateRevokeProtection() {
         // given
         enter("P007");
         Long manager = managerIn("P007", FinancePermission.FEE_WAIVE);
@@ -215,14 +215,15 @@ class FinancePermissionMySqlTest {
 
         // when
         var grant = permissionService.grant(manager, staff, FinancePermission.FEE_WAIVE, "면제 담당");
-        permissionService.revoke(manager, grant.getGrantId(), "시험 회수");
+        permissionService.revoke(manager, grant.getGrantId(), null, "시험 회수");
 
         // then
-        assertThatThrownBy(() -> permissionService.revoke(manager, grant.getGrantId(), "시험 회수"))
+        assertThatThrownBy(() -> permissionService.revoke(manager, grant.getGrantId(), null, "시험 회수"))
                 .isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class);
-        assertThatThrownBy(() -> permissionService.revoke(manager, managerGrant, "시험 회수"))
-                .isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class);
+        assertThatThrownBy(() -> permissionService.revoke(manager, managerGrant, null, "시험 회수"))
+                .isInstanceOf(ForbiddenException.class);
         assertThat(permissionService.isAllowed(manager, FinancePermission.PERMISSION_MANAGE)).isTrue();
+        assertThat(revokeAudits(managerGrant)).isZero();
         assertThat(auditRepository.findAll().stream()
                 .filter(audit -> "FinancePermissionGrant".equals(audit.getEntityType()))
                 .filter(audit -> audit.getUserId().equals(manager))
@@ -230,8 +231,8 @@ class FinancePermissionMySqlTest {
     }
 
     @Test
-    @DisplayName("기관에서 빠진 관리자는 남은 관리자로 세지 않는다")
-    void departedManagerDoesNotCount() {
+    @DisplayName("기관에서 빠진 관리자가 함께 있어도 스스로 내려놓을 수 없다")
+    void cannotStepDownBesideDepartedManager() {
         // given
         enter("P010");
         Long manager = managerIn("P010");
@@ -241,9 +242,10 @@ class FinancePermissionMySqlTest {
 
         // when
         // then
-        assertThatThrownBy(() -> permissionService.revoke(manager, managerGrant.getGrantId(), "시험 회수"))
-                .isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class);
+        assertThatThrownBy(() -> permissionService.revoke(manager, managerGrant.getGrantId(), null, "시험 회수"))
+                .isInstanceOf(ForbiddenException.class);
         assertThat(permissionService.isAllowed(manager, FinancePermission.PERMISSION_MANAGE)).isTrue();
+        assertThat(revokeAudits(managerGrant.getGrantId())).isZero();
     }
 
     @Test
@@ -258,8 +260,8 @@ class FinancePermissionMySqlTest {
 
         // when
         List<Throwable> failures = runTogetherAs(() -> enterAsAdmin("P011"), List.of(
-                () -> permissionService.revoke(9001L, firstGrant, "담당 변경"),
-                () -> permissionService.revoke(9002L, firstGrant, "담당 변경")));
+                () -> permissionService.revoke(9001L, firstGrant, null, "담당 변경"),
+                () -> permissionService.revoke(9002L, firstGrant, null, "담당 변경")));
 
         // then
         assertThat(failures).hasSize(1);
@@ -335,8 +337,8 @@ class FinancePermissionMySqlTest {
 
             // when
             List<Throwable> failures = runTogetherAs(() -> enterAsAdmin(institution), List.of(
-                    () -> permissionService.revoke(9001L, secondGrant, "시험 회수"),
-                    () -> permissionService.revoke(9002L, firstGrant, "시험 회수")));
+                    () -> permissionService.revoke(9001L, secondGrant, null, "시험 회수"),
+                    () -> permissionService.revoke(9002L, firstGrant, null, "시험 회수")));
 
             // then
             failures.stream().forEach(error -> lockErrors.add(institution + " " + error.getClass().getSimpleName()));
@@ -362,8 +364,8 @@ class FinancePermissionMySqlTest {
 
             // when
             List<Throwable> failures = runTogether(institution, List.of(
-                    () -> permissionService.revoke(first, secondGrant, "시험 회수"),
-                    () -> permissionService.revoke(second, firstGrant, "시험 회수")));
+                    () -> permissionService.revoke(first, secondGrant, null, "시험 회수"),
+                    () -> permissionService.revoke(second, firstGrant, null, "시험 회수")));
 
             // then
             failures.stream().filter(error -> !(error instanceof ForbiddenException))
@@ -375,8 +377,8 @@ class FinancePermissionMySqlTest {
     }
 
     @Test
-    @DisplayName("관리자가 스스로 물러나는 일이 동시에 일어나도 마지막 한 명은 남는다")
-    void lastManagerSurvivesConcurrentSelfRevoke() throws Exception {
+    @DisplayName("권한 관리자들이 동시에 스스로 내려놓으려 해도 모두 거부되고 모두 남는다")
+    void concurrentSelfRevokeIsAlwaysRefused() throws Exception {
         // given
         List<String> unexpected = new java.util.ArrayList<>();
 
@@ -390,21 +392,23 @@ class FinancePermissionMySqlTest {
 
             // when
             List<Throwable> failures = runTogether(institution, List.of(
-                    () -> permissionService.revoke(first, firstGrant, "시험 회수"),
-                    () -> permissionService.revoke(second, secondGrant, "시험 회수")));
+                    () -> permissionService.revoke(first, firstGrant, null, "시험 회수"),
+                    () -> permissionService.revoke(second, secondGrant, null, "시험 회수")));
 
             // then
             failures.stream()
-                    .filter(error -> !(error instanceof com.sleekydz86.core.common.exception.custom.BusinessException))
+                    .filter(error -> !(error instanceof ForbiddenException))
                     .forEach(error -> unexpected.add(institution + " " + error.getClass().getSimpleName()));
-            assertThat(activeManagers(institution, List.of(first, second))).isEqualTo(1L);
+            assertThat(failures).hasSize(2);
+            assertThat(activeManagers(institution, List.of(first, second))).isEqualTo(2L);
+            assertThat(revokeAudits(firstGrant) + revokeAudits(secondGrant)).isZero();
         }
         assertThat(unexpected).isEmpty();
     }
 
     @Test
-    @DisplayName("퇴직한 관리자만 남게 되는 회수는 거절된다")
-    void retiredManagerDoesNotCountAsRemaining() {
+    @DisplayName("퇴직한 관리자가 함께 있어도 스스로 내려놓을 수 없다")
+    void cannotStepDownBesideRetiredManager() {
         // given
         enter("P020");
         Long working = managerIn("P020");
@@ -415,12 +419,12 @@ class FinancePermissionMySqlTest {
 
         // when
         Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
-                () -> permissionService.revoke(working, grantId, "시험 회수"));
+                () -> permissionService.revoke(working, grantId, null, "시험 회수"));
 
         // then
-        assertThat(thrown).isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class)
-                .hasMessageContaining("마지막 권한 관리자");
+        assertThat(thrown).isInstanceOf(ForbiddenException.class);
         assertThat(permissionService.isAllowed(working, FinancePermission.PERMISSION_MANAGE)).isTrue();
+        assertThat(revokeAudits(grantId)).isZero();
     }
 
     @Test
@@ -442,15 +446,88 @@ class FinancePermissionMySqlTest {
 
             // when
             List<Throwable> failures = runTogether(institution, List.of(
-                    () -> permissionService.revoke(first, firstGrant, "시험 회수"),
+                    () -> {
+                        enterAsAdmin(institution);
+                        permissionService.revoke(9001L, firstGrant, null, "시험 회수");
+                    },
                     () -> permissionService.grant(third, earlyStaff, FinancePermission.FEE_WAIVE, "시험 부여"),
-                    () -> permissionService.revoke(third, feeGrant, "시험 회수")));
+                    () -> permissionService.revoke(third, feeGrant, null, "시험 회수")));
 
             // then
             failures.forEach(error -> lockErrors.add(institution + " " + error.getClass().getSimpleName()));
             assertThat(activeManagers(institution, List.of(first, second, third))).isGreaterThanOrEqualTo(2L);
         }
         assertThat(lockErrors).isEmpty();
+    }
+
+    private long revokeAudits(Long grantId) {
+        return auditRepository.findAll().stream()
+                .filter(audit -> "FinancePermissionGrant".equals(audit.getEntityType()))
+                .filter(audit -> "UPDATE".equals(audit.getActionType()))
+                .filter(audit -> String.valueOf(grantId).equals(audit.getEntityId()))
+                .count();
+    }
+
+    @Test
+    @DisplayName("시스템 관리자는 마지막 권한 관리자도 회수하고 다시 지정할 수 있으며 새 관리자는 권한을 줄 수 있다")
+    void adminRestoresManagementAfterLastRevoke() {
+        // given
+        enter("P021");
+        Long last = managerIn("P021");
+        Long next = userIn("P021");
+        Long staff = userIn("P021");
+        Long lastGrant = manageGrantOf("P021", last);
+
+        // when
+        enterAsAdmin("P021");
+        permissionService.revoke(9001L, lastGrant, null, "담당 변경");
+        long remaining = activeManagers("P021", List.of(last, next, staff));
+        enterAsAdmin("P021");
+        permissionService.grant(9001L, next, FinancePermission.PERMISSION_MANAGE, "담당 지정");
+        permissionService.grant(9001L, next, FinancePermission.FEE_WAIVE, "담당 지정");
+        enter("P021");
+        permissionService.grant(next, staff, FinancePermission.FEE_WAIVE, "업무 분담");
+
+        // then
+        assertThat(remaining).isZero();
+        assertThat(revokeAudits(lastGrant)).isEqualTo(1L);
+        assertThat(permissionService.isAllowed(staff, FinancePermission.FEE_WAIVE)).isTrue();
+        assertThatThrownBy(() -> permissionService.grant(last, staff, FinancePermission.FEE_REFUND, "업무 분담"))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    @DisplayName("시스템 관리자의 회수와 본인의 회수가 서른 번 겹쳐도 관리자 회수만 한 번 기록되고 잠금 오류가 없다")
+    void adminRevokeRacesWithSelfRevoke() throws Exception {
+        // given
+        List<String> unexpected = new java.util.ArrayList<>();
+
+        for (int round = 0; round < 30; round++) {
+            String institution = "V" + (100 + round);
+            enter(institution);
+            Long first = managerIn(institution);
+            Long second = managerIn(institution);
+            Long firstGrant = manageGrantOf(institution, first);
+
+            // when
+            List<Throwable> failures = runTogether(institution, List.of(
+                    () -> {
+                        enterAsAdmin(institution);
+                        permissionService.revoke(9001L, firstGrant, null, "담당 변경");
+                    },
+                    () -> permissionService.revoke(first, firstGrant, null, "시험 회수")));
+
+            // then
+            failures.stream()
+                    .filter(error -> !(error instanceof ForbiddenException
+                            || error instanceof com.sleekydz86.core.common.exception.custom.BusinessException))
+                    .forEach(error -> unexpected.add(institution + " " + error.getClass().getSimpleName()));
+            assertThat(failures).hasSize(1);
+            assertThat(activeManagers(institution, List.of(first, second))).isEqualTo(1L);
+            assertThat(revokeAudits(firstGrant)).isEqualTo(1L);
+            assertThat(grantRepository.findById(firstGrant).orElseThrow().getRevokedBy()).isEqualTo(9001L);
+        }
+        assertThat(unexpected).isEmpty();
     }
 
     @Test

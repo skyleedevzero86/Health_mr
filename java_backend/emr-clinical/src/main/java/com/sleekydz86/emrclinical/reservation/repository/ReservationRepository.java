@@ -42,6 +42,9 @@ public interface ReservationRepository extends BaseRepository<ReservationEntity,
     @Query("SELECT r FROM Reservation r WHERE r.reservationId = :reservationId AND r.inttCd = :inttCd")
     Optional<ReservationEntity> findByIdAndInttCdForUpdate(@Param("reservationId") Long reservationId, @Param("inttCd") String inttCd);
 
+    @Query("SELECT r FROM Reservation r WHERE r.reservationId IN :reservationIds AND r.inttCd = :inttCd")
+    List<ReservationEntity> findByIdsAndInttCd(@Param("reservationIds") List<Long> reservationIds, @Param("inttCd") String inttCd);
+
     @Query("SELECT r FROM Reservation r WHERE r.reservationId = :reservationId AND r.inttCd = :inttCd")
     Optional<ReservationEntity> findByIdAndInttCd(@Param("reservationId") Long reservationId, @Param("inttCd") String inttCd);
 

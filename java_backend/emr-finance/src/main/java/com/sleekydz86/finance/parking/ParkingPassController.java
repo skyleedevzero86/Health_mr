@@ -35,7 +35,7 @@ public class ParkingPassController {
     private final ParkingPassService service;
 
     @PostMapping
-    @AuthRole({"STAFF"})
+    @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_ISSUE"})
     public ResponseEntity<PassResponse> issue(@AuthUser Long userId, @RequestBody IssueRequest request) {
         financePermissionService.require(userId, FinancePermission.PARKING_ISSUE);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -43,7 +43,7 @@ public class ParkingPassController {
     }
 
     @GetMapping
-    @AuthRole({"STAFF"})
+    @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW"})
     public ResponseEntity<Page<PassResponse>> list(
             @RequestParam(value = "date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             @RequestParam(value = "page", defaultValue = "0") int page,
@@ -52,13 +52,13 @@ public class ParkingPassController {
     }
 
     @GetMapping("/{passId}")
-    @AuthRole({"STAFF"})
+    @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW"})
     public ResponseEntity<PassResponse> get(@PathVariable("passId") Long passId) {
         return ResponseEntity.ok(PassResponse.of(service.get(passId)));
     }
 
     @PostMapping("/{passId}/use")
-    @AuthRole({"STAFF"})
+    @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_USE"})
     public ResponseEntity<PassResponse> use(@AuthUser Long userId, @PathVariable("passId") Long passId,
                                             @RequestBody VersionRequest request) {
         financePermissionService.require(userId, FinancePermission.PARKING_USE);
@@ -66,7 +66,7 @@ public class ParkingPassController {
     }
 
     @PostMapping("/{passId}/cancel")
-    @AuthRole({"STAFF"})
+    @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_CANCEL"})
     public ResponseEntity<PassResponse> cancel(@AuthUser Long userId, @PathVariable("passId") Long passId,
                                                @RequestBody CancelRequest request) {
         financePermissionService.require(userId, FinancePermission.PARKING_CANCEL);
@@ -74,7 +74,7 @@ public class ParkingPassController {
     }
 
     @PostMapping("/{passId}/vehicle-correction")
-    @AuthRole({"STAFF"})
+    @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_CORRECT"})
     public ResponseEntity<PassResponse> correctVehicle(@AuthUser Long userId, @PathVariable("passId") Long passId,
                                                        @RequestBody CorrectVehicleRequest request) {
         financePermissionService.require(userId, FinancePermission.PARKING_CORRECT);
@@ -83,7 +83,7 @@ public class ParkingPassController {
     }
 
     @PostMapping("/{passId}/vehicle-view")
-    @AuthRole({"STAFF"})
+    @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "VEHICLE_NUMBER_VIEW"})
     public ResponseEntity<VehicleViewResponse> viewVehicle(@AuthUser Long userId, @PathVariable("passId") Long passId,
                                                            @RequestBody VehicleViewRequest request) {
         return ResponseEntity.ok(new VehicleViewResponse(passId, service.viewVehicle(userId, passId, request.reason())));

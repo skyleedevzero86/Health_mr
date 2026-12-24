@@ -55,7 +55,7 @@ class TreatmentReadAuditTest {
     @BeforeEach
     void setUp() {
         auditService = mock(AuditService.class);
-        service = spy(new TreatmentService(null, null, null, null, null, null, null, null, null, null, null, null, auditService, null));
+        service = spy(new TreatmentService(null, null, null, null, null, null, null, null, null, null, null, null, auditService, null, null));
         treatment = mock(TreatmentEntity.class);
         when(treatment.getTreatmentId()).thenReturn(5L);
         page = new PageImpl<>(List.of(treatment));

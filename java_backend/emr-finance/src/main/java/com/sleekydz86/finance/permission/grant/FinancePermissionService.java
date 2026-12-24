@@ -2,6 +2,7 @@ package com.sleekydz86.finance.permission.grant;
 
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
+import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -13,13 +14,16 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -32,6 +36,12 @@ public class FinancePermissionService {
     private static final List<FinancePermission> OPERATOR_PERMISSIONS = List.of(
             FinancePermission.PERMISSION_MANAGE, FinancePermission.STAFF_MANAGE, FinancePermission.LEAVE_APPROVE,
             FinancePermission.SURVEY_MANAGE, FinancePermission.STATISTICS_VIEW, FinancePermission.OPERATION_STATUS_VIEW);
+    static final Set<FinancePermission> SURVEY_PERMISSIONS =
+            Set.of(FinancePermission.SURVEY_VIEW, FinancePermission.SURVEY_MANAGE);
+    static final Set<FinancePermission> STAFF_DUTIES = Set.of(
+            FinancePermission.PAYMENT_VIEW, FinancePermission.PAYMENT_REGISTER,
+            FinancePermission.PAYMENT_RECOVERY_VIEW, FinancePermission.PAYMENT_RECOVERY_RETRY,
+            FinancePermission.FEE_VIEW, FinancePermission.FEE_BILL, FinancePermission.PARKING_VIEW);
 
     private static final Logger log = LoggerFactory.getLogger(FinancePermissionService.class);
     private static final String DENIED_MESSAGE = "이 작업을 할 권한이 없습니다.";
@@ -47,7 +57,7 @@ public class FinancePermissionService {
         if (TenantContext.isAdmin()) {
             return userId != null;
         }
-        return userId != null && belongs(userId, institution)
+        return userId != null && belongs(userId, institution) && isUsableStaff(userId)
                 && grantRepository.existsByInstitutionCodeAndUserIdAndPermissionAndActiveMarker(
                 institution, userId, permission, 1);
     }
@@ -60,7 +70,7 @@ public class FinancePermissionService {
         throw new ForbiddenException(DENIED_MESSAGE);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FinancePermissionGrant grant(Long actorId, Long targetUserId, FinancePermission permission, String reason) {
         String institution = TenantContext.requireTenantId();
         require(actorId, FinancePermission.PERMISSION_MANAGE);
@@ -74,9 +84,19 @@ public class FinancePermissionService {
         }
         if (!TenantContext.isAdmin()) {
             requireDelegable(actorId, permission, institution);
+            for (FinancePermission opened : openedBy(permission, targetUserId, institution)) {
+                requireDelegable(actorId, opened, institution);
+            }
         }
         requireGrantable(targetUserId);
         requireReason(reason);
+        userQuery.lockMembership(targetUserId, institution);
+        if (STAFF_DUTIES.contains(permission) && hasRole(targetUserId, RoleType.STAFF)) {
+            throw new BusinessException("원무 직원이 이미 할 수 있는 업무입니다.");
+        }
+        if (permission == FinancePermission.SURVEY_VIEW && hasRole(targetUserId, RoleType.STAFF)) {
+            throw new BusinessException("원무 직원에게는 설문 조회 대신 설문 관리 권한을 주세요.");
+        }
         if (grantRepository.existsByInstitutionCodeAndUserIdAndPermissionAndActiveMarker(
                 institution, targetUserId, permission, 1)) {
             throw new BusinessException("이미 부여된 권한입니다.");
@@ -84,12 +104,12 @@ public class FinancePermissionService {
         FinancePermissionGrant saved = grantRepository.saveAndFlush(FinancePermissionGrant.grant(
                 institution, targetUserId, permission, actorId, reason.trim(), LocalDateTime.now()));
         auditService.logAuditRequired(actorId, "CREATE", "FinancePermissionGrant",
-                String.valueOf(saved.getGrantId()), null, "권한 부여 " + permission.name(), null, null);
+                String.valueOf(saved.getGrantId()), snapshot(saved, false, null), snapshot(saved, true, reason), null, null);
         return saved;
     }
 
-    @Transactional
-    public void revoke(Long actorId, Long grantId, String reason) {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void revoke(Long actorId, Long grantId, Set<PermissionMenu> affectedMenus, String reason) {
         String institution = TenantContext.requireTenantId();
         require(actorId, FinancePermission.PERMISSION_MANAGE);
         requireReason(reason);
@@ -101,19 +121,28 @@ public class FinancePermissionService {
         FinancePermission revoked = grant.getPermission();
         if (!TenantContext.isAdmin()) {
             boolean own = grant.getUserId().equals(actorId);
-            if (revoked == FinancePermission.STAFF_MANAGE || (!own && managesPeople(grant.getUserId()))) {
+            if (ADMIN_ONLY_PERMISSIONS.contains(revoked) || (!own && !SURVEY_PERMISSIONS.contains(revoked)
+                    && managesPeople(grant.getUserId()))) {
                 recordDenial(actorId, FinancePermission.PERMISSION_MANAGE);
-                throw new ForbiddenException("직원 관리 권한과 다른 운영 담당자의 권한은 시스템 관리자만 회수할 수 있습니다.");
+                throw new ForbiddenException("업무 권한 관리와 직원 관리 권한과 다른 운영 담당자의 권한은 시스템 관리자만 회수할 수 있습니다.");
             }
-            if (revoked == FinancePermission.PERMISSION_MANAGE) {
-                requireAnotherManager(actorId, grantId, institution);
+        }
+        if (PermissionMenu.contains(revoked)) {
+            userQuery.lockMembership(grant.getUserId(), institution);
+            Set<FinancePermission> held = grantRepository
+                    .findByInstitutionCodeAndUserIdAndActiveMarker(institution, grant.getUserId(), 1).stream()
+                    .map(FinancePermissionGrant::getPermission)
+                    .collect(Collectors.toSet());
+            if (!held.contains(revoked)) {
+                throw new BusinessException("이미 회수한 권한입니다.");
             }
+            requireConfirmedMenus(grant.getUserId(), institution, held, Set.of(revoked), affectedMenus);
         }
         if (grantRepository.revokeIfActive(grantId, institution, actorId, LocalDateTime.now()) != 1) {
             throw new BusinessException("이미 회수한 권한입니다.");
         }
         auditService.logAuditRequired(actorId, "UPDATE", "FinancePermissionGrant",
-                String.valueOf(grantId), "권한 부여 상태", "권한 회수 " + revoked.name() + " 사유 " + reason.trim(), null, null);
+                String.valueOf(grantId), snapshot(grant, true, null), snapshot(grant, false, reason), null, null);
     }
 
     @Transactional(readOnly = true)
@@ -127,7 +156,7 @@ public class FinancePermissionService {
         for (FinancePermissionGrant grant : grantRepository.findByUserIdAndActiveMarkerOrderByGrantId(userId, 1)) {
             if (grantRepository.revokeIfActive(grant.getGrantId(), grant.getInstitutionCode(), actorId, LocalDateTime.now()) == 1) {
                 auditService.logAuditRequired(actorId, "UPDATE", "FinancePermissionGrant", String.valueOf(grant.getGrantId()),
-                        "권한 부여 상태", "권한 회수 " + grant.getPermission().name() + " 사유 " + reason, null, null);
+                        snapshot(grant, true, null), snapshot(grant, false, reason), null, null);
             }
         }
     }
@@ -178,7 +207,41 @@ public class FinancePermissionService {
                         .toList());
     }
 
-    private void requireDelegable(Long actorId, FinancePermission permission, String institution) {
+    private static Map<String, Object> snapshot(FinancePermissionGrant grant, boolean active, String reason) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("institution", grant.getInstitutionCode());
+        values.put("targetUserId", grant.getUserId());
+        values.put("permission", grant.getPermission().name());
+        values.put("active", active);
+        if (reason != null) {
+            values.put("reason", reason.trim());
+        }
+        return values;
+    }
+
+    void requireConfirmedMenus(Long targetUserId, String institution, Set<FinancePermission> held,
+                               Set<FinancePermission> removed, Set<PermissionMenu> confirmed) {
+        boolean shared = removed.stream().anyMatch(PermissionMenu::isShared);
+        if (confirmed == null) {
+            if (shared) {
+                throw new BusinessException("여러 메뉴가 함께 쓰는 권한은 영향받는 메뉴를 확인해야 회수할 수 있습니다. 화면을 새로 고친 뒤 다시 확인해 주세요.");
+            }
+            return;
+        }
+        Optional<RoleType> role = shared ? userQuery.lockActiveRole(targetUserId)
+                : userQuery.findById(targetUserId)
+                .filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
+                .map(UserEntity::getRole);
+        Set<PermissionMenu> affected = belongs(targetUserId, institution)
+                ? role.filter(FinancePermissionService::isGrantableRole)
+                .map(value -> PermissionMenu.affectedBy(removed, held, value)).orElse(Set.of())
+                : Set.of();
+        if (!affected.equals(confirmed)) {
+            throw new DuplicateException("영향받는 메뉴가 확인한 내용과 다릅니다. 최신 내용을 확인한 뒤 다시 회수해 주세요.");
+        }
+    }
+
+    void requireDelegable(Long actorId, FinancePermission permission, String institution) {
         if (lockActiveManagers(institution).stream()
                 .noneMatch(manager -> manager.getUserId().equals(actorId))) {
             throw new ForbiddenException(DENIED_MESSAGE);
@@ -187,10 +250,23 @@ public class FinancePermissionService {
             recordDenial(actorId, FinancePermission.PERMISSION_MANAGE);
             throw new ForbiddenException("권한 관리와 직원 관리 권한은 시스템 관리자만 줄 수 있습니다.");
         }
-        if (!holdsLocked(actorId, permission, institution)) {
+        if (!(STAFF_DUTIES.contains(permission) && hasRole(actorId, RoleType.STAFF))
+                && !holdsLocked(actorId, permission, institution)
+                && !(permission == FinancePermission.SURVEY_VIEW
+                && holdsLocked(actorId, FinancePermission.SURVEY_MANAGE, institution))) {
             recordDenial(actorId, permission);
             throw new ForbiddenException("자신이 가진 권한만 다른 직원에게 줄 수 있습니다.");
         }
+    }
+
+    private List<FinancePermission> openedBy(FinancePermission permission, Long targetUserId, String institution) {
+        return Stream.of(PermissionMenu.values())
+                .filter(menu -> menu.requiresView() && menu.view() == permission)
+                .flatMap(menu -> grantRepository.findByInstitutionCodeAndUserIdAndActiveMarker(institution, targetUserId, 1)
+                        .stream()
+                        .map(FinancePermissionGrant::getPermission)
+                        .filter(menu.permissions()::contains))
+                .toList();
     }
 
     private boolean holdsLocked(Long userId, FinancePermission permission, String institution) {
@@ -199,7 +275,11 @@ public class FinancePermissionService {
                 .anyMatch(grant -> grantRepository.lockActiveById(grant.getGrantId(), institution).isPresent());
     }
 
-    private void requireGrantable(Long targetUserId) {
+    private boolean hasRole(Long userId, RoleType role) {
+        return userQuery.findById(userId).filter(user -> user.getRole() == role).isPresent();
+    }
+
+    void requireGrantable(Long targetUserId) {
         if (!isUsableStaff(targetUserId)) {
             throw new BusinessException("사용 중인 직원에게만 권한을 줄 수 있습니다.");
         }
@@ -212,26 +292,17 @@ public class FinancePermissionService {
                 .isPresent();
     }
 
-    private static boolean isGrantableRole(UserEntity user) {
-        return user.getRole() != RoleType.ADMIN && user.getRole() != RoleType.WAIT;
+    static boolean isGrantableRole(UserEntity user) {
+        return isGrantableRole(user.getRole());
     }
 
-    private static void requireReason(String reason) {
+    private static boolean isGrantableRole(RoleType role) {
+        return role != RoleType.ADMIN && role != RoleType.WAIT;
+    }
+
+    static void requireReason(String reason) {
         if (reason == null || reason.isBlank() || reason.length() > 200) {
             throw new BusinessException("사유를 1자에서 200자로 입력해 주세요.");
-        }
-    }
-
-    private void requireAnotherManager(Long actorId, Long grantId, String institution) {
-        var managers = lockActiveManagers(institution);
-        if (managers.stream().noneMatch(manager -> manager.getUserId().equals(actorId))) {
-            recordDenial(actorId, FinancePermission.PERMISSION_MANAGE);
-            throw new ForbiddenException(DENIED_MESSAGE);
-        }
-        if (managers.stream()
-                .filter(manager -> !manager.getGrantId().equals(grantId))
-                .noneMatch(manager -> belongs(manager.getUserId(), institution) && isUsableStaff(manager.getUserId()))) {
-            throw new BusinessException("기관의 마지막 권한 관리자는 회수할 수 없습니다.");
         }
     }
 
@@ -242,11 +313,11 @@ public class FinancePermissionService {
                 .toList();
     }
 
-    private boolean belongs(Long userId, String institution) {
+    boolean belongs(Long userId, String institution) {
         return userQuery.findByUserIdAndInstitutionCode(userId, institution).isPresent();
     }
 
-    private void recordDenial(Long userId, FinancePermission permission) {
+    void recordDenial(Long userId, FinancePermission permission) {
         if (userId == null) {
             return;
         }

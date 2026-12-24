@@ -237,7 +237,8 @@ class ReservationCheckInReadAuditTest {
     void checkInListWithoutPatientReturnsEmpty() {
         // given
         CheckInService mockedService = mock(CheckInService.class);
-        CheckInController controller = new CheckInController(mockedService, null, null, null, null, null);
+        CheckInController controller = new CheckInController(mockedService, null, null, null, null, null,
+                mock(com.sleekydz86.emrclinical.checkin.service.CheckInLeaves.class));
 
         // when
         ResponseEntity<?> response = controller.getCheckIns(9L, null, null);

@@ -101,6 +101,13 @@ public class CheckInEntity extends BaseEntity {
         this.userEntity = doctor;
     }
 
+    public void replaceDoctorOnLeave(UserEntity doctor) {
+        if (this.checkInStatus == CheckInStatus.CANCELLED || doctor == null) {
+            throw new IllegalStateException("취소된 접수이거나 새 담당 의사가 없어 담당 의사를 바꿀 수 없습니다.");
+        }
+        this.userEntity = doctor;
+    }
+
     public void complete() {
         this.checkInStatus = CheckInStatus.COMPLETED;
         refreshDuplicateSlot();

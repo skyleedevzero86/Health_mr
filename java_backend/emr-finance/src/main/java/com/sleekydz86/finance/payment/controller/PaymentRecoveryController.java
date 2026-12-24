@@ -22,7 +22,7 @@ public class PaymentRecoveryController {
     private final PaymentRecoveryAdminService recoveryService;
 
     @GetMapping
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_RECOVERY_VIEW"})
     public PaymentRecoveryAdminService.RecoveryPage list(
             @RequestParam(required = false) RecoveryCaseState state,
             @RequestParam(defaultValue = "0") int page,
@@ -31,7 +31,7 @@ public class PaymentRecoveryController {
     }
 
     @PostMapping("/{treatmentId}/retry")
-    @AuthRole({ "STAFF", "ADMIN" })
+    @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_RECOVERY_VIEW", "PAYMENT_RECOVERY_RETRY"})
     public Map<String, Object> retry(@PathVariable Long treatmentId, @AuthUser Long userId) {
         PaymentRecoveryAdminService.RetryOutcome outcome = recoveryService.retry(userId, treatmentId);
         return Map.of("result", outcome.name());
