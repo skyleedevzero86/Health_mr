@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.lock.service.DistributedLockService;
 import com.sleekydz86.core.lock.service.IdempotencyService;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
@@ -21,7 +22,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import javax.sql.DataSource;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -39,13 +39,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("하루치 조회의 날짜 경계와 색인 스크립트 재실행")
 class DailyLookupBoundaryMySqlTest {
 
-    private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
     private static final List<String> INDEX_MIGRATIONS = List.of(
-            "V11__Add_payment_lookup_indexes.sql",
-            "V12__Add_prescription_date_index.sql",
-            "V13__Add_audit_log_entity_index.sql",
-            "V14__Add_check_in_status_date_index.sql",
-            "V15__Add_treatment_status_date_index.sql");
+            "add_payment_lookup_indexes",
+            "add_prescription_date_index",
+            "add_audit_log_entity_index",
+            "add_check_in_status_date_index",
+            "add_treatment_status_date_index");
     private static final List<String> BOUNDARIES = List.of("'1999-12-31 23:59:59.999999'", "'2000-01-01 00:00:00'",
             "'2000-01-01 23:59:59.999999'", "'2000-01-02 00:00:00'");
 
@@ -204,7 +203,7 @@ class DailyLookupBoundaryMySqlTest {
         try (Connection connection = dataSource.getConnection(); Statement st = connection.createStatement()) {
             for (String file : INDEX_MIGRATIONS) {
                 StringBuilder statement = new StringBuilder();
-                for (String line : Files.readAllLines(MIGRATIONS.resolve(file))) {
+                for (String line : Files.readAllLines(MigrationSql.upgrade(file))) {
                     if (line.trim().startsWith("--")) {
                         continue;
                     }

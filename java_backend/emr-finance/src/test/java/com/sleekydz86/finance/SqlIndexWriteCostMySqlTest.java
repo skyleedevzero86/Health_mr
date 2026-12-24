@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledWhenContainersAllowed;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -31,7 +32,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers(disabledWithoutDocker = true)
 class SqlIndexWriteCostMySqlTest {
 
-    private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
     private static final int ROWS = 200_000;
     private static final int UPDATES = 20_000;
     private static final int RUNS = 3;
@@ -56,8 +56,8 @@ class SqlIndexWriteCostMySqlTest {
 
             // when
             results.addAll(measurePhase(connection, "인덱스 없음"));
-            runMigration(connection, "V11__Add_payment_lookup_indexes.sql");
-            runMigration(connection, "V13__Add_audit_log_entity_index.sql");
+            runMigration(connection, "add_payment_lookup_indexes");
+            runMigration(connection, "add_audit_log_entity_index");
             results.addAll(measurePhase(connection, "인덱스 있음"));
 
             // then
@@ -187,7 +187,7 @@ class SqlIndexWriteCostMySqlTest {
 
     private static void runMigration(Connection connection, String file) throws Exception {
         StringBuilder body = new StringBuilder();
-        for (String line : Files.readAllLines(MIGRATIONS.resolve(file), StandardCharsets.UTF_8)) {
+        for (String line : Files.readAllLines(MigrationSql.upgrade(file), StandardCharsets.UTF_8)) {
             if (!line.stripLeading().startsWith("--")) {
                 body.append(line).append('\n');
             }

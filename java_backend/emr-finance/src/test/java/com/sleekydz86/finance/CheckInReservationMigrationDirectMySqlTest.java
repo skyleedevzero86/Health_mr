@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -8,7 +9,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -20,11 +20,10 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-@DisplayName("접수의 예약 번호 V84 V85")
+@DisplayName("접수의 예약 번호 칸과 외래 키")
 @EnabledIfEnvironmentVariable(named = DirectMySqlTestSupport.ENABLE_VARIABLE, matches = "true")
 class CheckInReservationMigrationDirectMySqlTest {
 
-    private static final Path MIGRATION = Path.of("..", "db", "mysql", "migration");
 
     private Connection connection;
     private Statement statement;
@@ -67,8 +66,8 @@ class CheckInReservationMigrationDirectMySqlTest {
     }
 
     private void migrate() {
-        for (String name : List.of("V84__Add_check_in_reservation_column.sql", "V85__Add_check_in_reservation_foreign_key.sql")) {
-            ScriptUtils.executeSqlScript(connection, new FileSystemResource(MIGRATION.resolve(name)));
+        for (String name : List.of("add_check_in_reservation_column", "add_check_in_reservation_foreign_key")) {
+            ScriptUtils.executeSqlScript(connection, new FileSystemResource(MigrationSql.upgrade(name)));
         }
     }
 

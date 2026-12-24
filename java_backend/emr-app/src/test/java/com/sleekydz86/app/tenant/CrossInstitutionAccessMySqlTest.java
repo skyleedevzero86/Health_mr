@@ -1,5 +1,6 @@
 package com.sleekydz86.app.tenant;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.core.testsupport.RedisTarget;
@@ -153,10 +154,10 @@ class CrossInstitutionAccessMySqlTest {
     @BeforeEach
     void seed() throws Exception {
         jdbc = new JdbcTemplate(dataSource);
-        for (String migration : List.of("V10__Create_ai_review_item_table.sql", "V37__Create_payment_recovery_attempt_table.sql",
-                "V69__Create_survey_manager_grant_table.sql")) {
+        for (String migration : List.of("create_ai_review_item_table", "create_payment_recovery_attempt_table",
+                "create_survey_manager_grant_table")) {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-                    new org.springframework.core.io.FileSystemResource("../db/mysql/migration/" + migration)).execute(dataSource);
+                    new org.springframework.core.io.FileSystemResource(MigrationSql.upgrade(migration))).execute(dataSource);
         }
         clear();
         jdbc.update("INSERT INTO patient_number_counter (counter_name, current_value, updated_at) VALUES ('patient', 0, NOW(6))");
@@ -3961,7 +3962,7 @@ class CrossInstitutionAccessMySqlTest {
     private void moveSurveyGrants() throws Exception {
         try (var connection = dataSource.getConnection()) {
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
-                    new org.springframework.core.io.FileSystemResource("../db/mysql/migration/V91__Move_survey_manager_grant.sql"));
+                    new org.springframework.core.io.FileSystemResource(MigrationSql.upgrade("move_survey_manager_grant")));
         }
     }
 

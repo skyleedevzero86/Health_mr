@@ -1,5 +1,6 @@
 package com.sleekydz86.app.tenant;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.app.EmrApplication;
 import com.sleekydz86.core.config.PrefixedStringRedisSerializer;
 import com.sleekydz86.core.security.jwt.JwtUtil;
@@ -163,7 +164,7 @@ class TokenRevocationMySqlTest {
         jdbc.execute("DROP TABLE IF EXISTS token_revocation");
         for (int i = 0; i < 2; i++) {
             new ResourceDatabasePopulator(new FileSystemResource(
-                    "../db/mysql/migration/V86__Create_token_revocation_table.sql")).execute(dataSource);
+                    MigrationSql.upgrade("create_token_revocation_table"))).execute(dataSource);
         }
         clear();
         jdbc.update("INSERT INTO institution (institution_code, institution_name, is_active, intt_cd, created_date, last_modified_date) "

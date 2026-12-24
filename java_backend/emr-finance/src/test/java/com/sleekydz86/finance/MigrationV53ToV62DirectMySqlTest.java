@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.finance.certfee.CertificateFeeEntity;
 import com.sleekydz86.finance.parking.ParkingIncidentEntity;
 import com.sleekydz86.finance.parking.ParkingPassEntity;
@@ -31,7 +32,6 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @EnabledIfEnvironmentVariable(named = DirectMySqlTestSupport.ENABLE_VARIABLE, matches = "true")
 class MigrationV53ToV62DirectMySqlTest {
 
-    private static final Path DIR = Path.of("..", "db", "mysql", "migration");
     private static final String[] OWNED_TABLES = {
             "parking_exemption_incident", "parking_exemption_pass", "certificate_fee",
             "consent_instances", "document_versions", "medical_documents", "treatments", "patient"
@@ -75,7 +75,7 @@ class MigrationV53ToV62DirectMySqlTest {
     }
 
     private void run(String name) throws Exception {
-        Path path = DIR.resolve(name);
+        Path path = MigrationSql.upgrade(name);
         assertThat(Files.exists(path)).isTrue();
         ScriptUtils.executeSqlScript(connection, new FileSystemResource(path));
     }
@@ -115,14 +115,14 @@ class MigrationV53ToV62DirectMySqlTest {
     }
 
     @Test
-    @DisplayName("V53과 V54가 신규 설치에서 기관 칸을 만들고 두 번 실행해도 오류가 없다")
-    void v53IsRepeatableOnFreshInstall() throws Exception {
+    @DisplayName("문서 기관 칸과 문서 이관 SQL이 신규 설치에서 기관 칸을 만들고 두 번 실행해도 오류가 없다")
+    void institutionColumnIsRepeatableOnFreshInstall() throws Exception {
         // given
-        run("V3__Create_document_tables.sql");
+        run("create_document_tables");
 
         // when
-        run("V53__Add_medical_document_institution_column.sql");
-        run("V53__Add_medical_document_institution_column.sql");
+        run("add_medical_document_institution_column");
+        run("add_medical_document_institution_column");
 
         // then
         assertThat(scalar("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "
@@ -132,17 +132,17 @@ class MigrationV53ToV62DirectMySqlTest {
     }
 
     @Test
-    @DisplayName("V54가 기존 문서를 기관에 귀속하거나 격리하고 합계가 실행 전과 같으며 재실행해도 변하지 않는다")
-    void v54AssignsAndQuarantinesWithReconciliation() throws Exception {
+    @DisplayName("문서 이관 SQL이 기존 문서를 기관에 귀속하거나 격리하고 합계가 실행 전과 같으며 재실행해도 변하지 않는다")
+    void assignsAndQuarantinesWithReconciliation() throws Exception {
         // given
-        run("V3__Create_document_tables.sql");
-        run("V53__Add_medical_document_institution_column.sql");
+        run("create_document_tables");
+        run("add_medical_document_institution_column");
         legacySchemaAndData();
         long totalBefore = scalar("SELECT COUNT(*) FROM medical_documents");
         long activeBefore = scalar("SELECT COUNT(*) FROM medical_documents WHERE status = 'ACTIVE'");
 
         // when
-        run("V54__Assign_medical_document_institution.sql");
+        run("assign_medical_document_institution");
 
         // then
         Map<Long, String> inst = new LinkedHashMap<>();
@@ -172,34 +172,34 @@ class MigrationV53ToV62DirectMySqlTest {
                 + "WHERE d.status = 'ACTIVE' AND d.intt_cd <> p.intt_cd")).isZero();
 
         String snapshot = text("SELECT GROUP_CONCAT(CONCAT(document_id,':',IFNULL(intt_cd,'-'),':',status) ORDER BY document_id) FROM medical_documents");
-        run("V54__Assign_medical_document_institution.sql");
+        run("assign_medical_document_institution");
         assertThat(text("SELECT GROUP_CONCAT(CONCAT(document_id,':',IFNULL(intt_cd,'-'),':',status) ORDER BY document_id) FROM medical_documents"))
                 .isEqualTo(snapshot);
     }
 
     @Test
-    @DisplayName("V54가 빈 표에서도 오류 없이 끝난다")
-    void v54RunsOnEmptyTable() throws Exception {
+    @DisplayName("문서 이관 SQL이 빈 표에서도 오류 없이 끝난다")
+    void documentAssignRunsOnEmptyTable() throws Exception {
         // given
-        run("V3__Create_document_tables.sql");
-        run("V53__Add_medical_document_institution_column.sql");
+        run("create_document_tables");
+        run("add_medical_document_institution_column");
         statement.execute("CREATE TABLE patient (patient_no BIGINT PRIMARY KEY, intt_cd VARCHAR(10) NULL)");
         statement.execute("CREATE TABLE treatments (treatment_id BIGINT PRIMARY KEY, intt_cd VARCHAR(10) NULL)");
         statement.execute("CREATE TABLE consent_instances (consent_id BIGINT PRIMARY KEY, document_id BIGINT NOT NULL, patient_no BIGINT NOT NULL)");
 
         // when
-        run("V54__Assign_medical_document_institution.sql");
+        run("assign_medical_document_institution");
 
         // then
         assertThat(scalar("SELECT COUNT(*) FROM medical_documents")).isZero();
     }
 
     @Test
-    @DisplayName("V60부터 V62가 신규 설치에서 표와 유일 키를 만들고 두 번 실행해도 오류가 없다")
-    void v60ToV62CreateTablesAndAreRepeatable() throws Exception {
+    @DisplayName("수수료와 면제권 SQL이 신규 설치에서 표와 유일 키를 만들고 두 번 실행해도 오류가 없다")
+    void feeAndParkingSqlCreateTablesAndAreRepeatable() throws Exception {
         // given
-        String[] scripts = {"V60__Create_certificate_fee_table.sql", "V61__Create_parking_exemption_pass_table.sql",
-                "V62__Create_parking_exemption_incident_table.sql"};
+        String[] scripts = {"create_certificate_fee_table", "create_parking_exemption_pass_table",
+                "create_parking_exemption_incident_table"};
 
         // when
         for (String script : scripts) {
@@ -224,10 +224,37 @@ class MigrationV53ToV62DirectMySqlTest {
     }
 
     @Test
-    @DisplayName("V60 표가 유효 청구 키와 승인 키 중복을 막고 빈 키는 여러 건 허용한다")
+    @DisplayName("사용 상태만 받던 문서 상태 칸도 넓힌 뒤 격리하고 문서를 잃지 않는다")
+    void narrowStatusColumnIsWidenedBeforeQuarantine() throws Exception {
+        // given
+        run("create_document_tables");
+        statement.execute("ALTER TABLE medical_documents MODIFY COLUMN status ENUM('ACTIVE') NOT NULL");
+        run("add_medical_document_institution_column");
+        statement.execute("CREATE TABLE patient (patient_no BIGINT PRIMARY KEY, intt_cd VARCHAR(10) NULL)");
+        statement.execute("CREATE TABLE treatments (treatment_id BIGINT PRIMARY KEY, intt_cd VARCHAR(10) NULL)");
+        statement.execute("CREATE TABLE consent_instances (consent_id BIGINT PRIMARY KEY, document_id BIGINT NOT NULL, patient_no BIGINT NOT NULL)");
+        statement.execute("INSERT INTO patient VALUES (1,'T001'),(2,NULL)");
+        statement.execute("INSERT INTO medical_documents (document_id, patient_no, document_type, current_version, status, created_by, created_at) VALUES "
+                + "(1,1,'SCAN',1,'ACTIVE',5,NOW(6)),(2,2,'SCAN',1,'ACTIVE',5,NOW(6))");
+        Throwable narrow = catchThrowable(() -> run("assign_medical_document_institution"));
+
+        // when
+        run("expand_document_status_column");
+        run("expand_document_status_column");
+        run("assign_medical_document_institution");
+
+        // then
+        assertThat(narrow).isNotNull();
+        assertThat(scalar("SELECT COUNT(*) FROM medical_documents")).isEqualTo(2);
+        assertThat(text("SELECT status FROM medical_documents WHERE document_id = 1")).isEqualTo("ACTIVE");
+        assertThat(text("SELECT status FROM medical_documents WHERE document_id = 2")).isEqualTo("QUARANTINED");
+    }
+
+    @Test
+    @DisplayName("수수료 표가 유효 청구 키와 승인 키 중복을 막고 빈 키는 여러 건 허용한다")
     void certificateFeeConstraintsWork() throws Exception {
         // given
-        run("V60__Create_certificate_fee_table.sql");
+        run("create_certificate_fee_table");
         String head = "INSERT INTO certificate_fee (intt_cd, doc_type, certificate_id, certificate_number, patient_no, billed_amount, "
                 + "policy_version, status, active_key, approval_key, version, created_by, created_at) VALUES ";
         statement.execute(head + "('T001','DIAG',1,'N1',1,100,'v1','UNPAID','T001:DIAG:1',NULL,0,5,NOW(6))");
@@ -248,11 +275,11 @@ class MigrationV53ToV62DirectMySqlTest {
     }
 
     @Test
-    @DisplayName("V61과 V62 표가 면제권 중복 발급과 이상 기록 중복을 막는다")
+    @DisplayName("면제권과 사고 표가 면제권 중복 발급과 이상 기록 중복을 막는다")
     void parkingConstraintsWork() throws Exception {
         // given
-        run("V61__Create_parking_exemption_pass_table.sql");
-        run("V62__Create_parking_exemption_incident_table.sql");
+        run("create_parking_exemption_pass_table");
+        run("create_parking_exemption_incident_table");
         String head = "INSERT INTO parking_exemption_pass (intt_cd, certificate_id, certificate_number, patient_no, vehicle_no_masked, "
                 + "exempt_minutes, pass_date, valid_until, zone_id, policy_version, status, settlement_status, version, "
                 + "source_once_key, active_patient_day_key, active_vehicle_day_key, issued_by, issued_at) VALUES ";
@@ -281,9 +308,9 @@ class MigrationV53ToV62DirectMySqlTest {
     @DisplayName("엔티티가 쓰는 모든 열 이름이 마이그레이션 SQL 표에 존재한다")
     void entityColumnsExistInMigrationTables() throws Exception {
         // given
-        run("V60__Create_certificate_fee_table.sql");
-        run("V61__Create_parking_exemption_pass_table.sql");
-        run("V62__Create_parking_exemption_incident_table.sql");
+        run("create_certificate_fee_table");
+        run("create_parking_exemption_pass_table");
+        run("create_parking_exemption_incident_table");
         Map<String, Class<?>> mapping = new LinkedHashMap<>();
         mapping.put("certificate_fee", CertificateFeeEntity.class);
         mapping.put("parking_exemption_pass", ParkingPassEntity.class);

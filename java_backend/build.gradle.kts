@@ -48,9 +48,11 @@ subprojects {
             inputs.property("env.$name", providers.environmentVariable(name).orElse(""))
         }
         if (project.name in migrationSqlReaders) {
-            inputs.dir(rootProject.layout.projectDirectory.dir("db/mysql/migration"))
-                .withPathSensitivity(PathSensitivity.RELATIVE)
-                .withPropertyName("mysqlMigrationSql")
+            mapOf("migration" to "emr-app/src/main/resources/db/migration/mysql", "upgrade" to "db/upgrade/mysql").forEach { (name, path) ->
+                inputs.dir(rootProject.layout.projectDirectory.dir(path))
+                    .withPathSensitivity(PathSensitivity.RELATIVE)
+                    .withPropertyName("mysqlSql.$name")
+            }
         }
         if (project.name in clickHouseSqlReaders) {
             inputs.dir(rootProject.layout.projectDirectory.dir("pipeline-python/sql/clickhouse"))

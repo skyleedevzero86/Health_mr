@@ -1,5 +1,6 @@
 package com.sleekydz86.fhir.hl7v2;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.DisplayName;
@@ -22,8 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledOnMySqlTarget
 class Hl7v2InboundMigrationMySqlTest {
 
-    private static final Path MIGRATION = Path.of("..", "db", "mysql", "migration",
-            "V20__Create_hl7_inbound_message_table.sql");
+    private static final Path MIGRATION = MigrationSql.upgrade("create_hl7_inbound_message_table");
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("hl7_migration")
@@ -77,7 +77,7 @@ class Hl7v2InboundMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V20 마이그레이션을 두 번 실행해도 안전하고 만든 표가 엔티티 매핑 검증을 통과한다")
+    @DisplayName("수신 메시지 표 SQL을 두 번 실행해도 안전하고 만든 표가 엔티티 매핑 검증을 통과한다")
     void migrationMatchesEntityAndIsIdempotent() {
         // given when then
         assertThat(repository.count()).isZero();

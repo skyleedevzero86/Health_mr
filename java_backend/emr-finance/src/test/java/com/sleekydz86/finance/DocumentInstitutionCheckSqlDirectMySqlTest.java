@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -49,8 +50,8 @@ class DocumentInstitutionCheckSqlDirectMySqlTest {
         DirectMySqlTestSupport.requireAllowedConnection(connection);
         statement = connection.createStatement();
         dropOwned();
-        ScriptUtils.executeSqlScript(connection, new FileSystemResource(MYSQL.resolve("migration/V3__Create_document_tables.sql")));
-        ScriptUtils.executeSqlScript(connection, new FileSystemResource(MYSQL.resolve("migration/V53__Add_medical_document_institution_column.sql")));
+        ScriptUtils.executeSqlScript(connection, new FileSystemResource(MigrationSql.upgrade("create_document_tables")));
+        ScriptUtils.executeSqlScript(connection, new FileSystemResource(MigrationSql.upgrade("add_medical_document_institution_column")));
         statement.execute("CREATE TABLE check_in (check_in_id BIGINT PRIMARY KEY, patient_no BIGINT NOT NULL)");
         statement.execute("CREATE TABLE consent_instances (consent_id BIGINT PRIMARY KEY, document_id BIGINT NULL, patient_no BIGINT NOT NULL, treatment_id BIGINT NULL)");
     }

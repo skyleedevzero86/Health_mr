@@ -1,5 +1,6 @@
 package com.sleekydz86.support.survey;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -31,7 +32,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import javax.sql.DataSource;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -125,10 +125,10 @@ class SurveyMySqlTest {
                     "survey")) {
                 jdbc.execute("DROP TABLE IF EXISTS " + table);
             }
-            for (String file : List.of("V64__Create_survey_table.sql", "V65__Create_survey_question_table.sql",
-                    "V66__Create_survey_choice_table.sql", "V67__Create_survey_target_table.sql",
-                    "V68__Create_survey_answer_table.sql")) {
-                ScriptUtils.executeSqlScript(connection, new FileSystemResource(Path.of("..", "db", "mysql", "migration", file)));
+            for (String file : List.of("create_survey_table", "create_survey_question_table",
+                    "create_survey_choice_table", "create_survey_target_table",
+                    "create_survey_answer_table")) {
+                ScriptUtils.executeSqlScript(connection, new FileSystemResource(MigrationSql.upgrade(file)));
             }
         }
         migrated = true;

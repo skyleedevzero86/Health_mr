@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,10 +21,9 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @EnabledOnMySqlTarget
 class PatientPassportMigrationMySqlTest {
 
-    private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
-    private static final String V25 = "V25__Modify_patient_passport_column_length.sql";
-    private static final String V26 = "V26__Add_patient_passport_enc_version_column.sql";
-    private static final String V27 = "V27__Create_encryption_key_check_table.sql";
+    private static final String PASSPORT_LENGTH = "modify_patient_passport_column_length";
+    private static final String PASSPORT_VERSION = "add_patient_passport_enc_version_column";
+    private static final String KEY_CHECK = "create_encryption_key_check_table";
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("passport_migration")
@@ -35,7 +35,7 @@ class PatientPassportMigrationMySqlTest {
     }
 
     private void run(Statement statement, String file) throws Exception {
-        Path path = MIGRATIONS.resolve(file).toAbsolutePath().normalize();
+        Path path = MigrationSql.upgrade(file);
         assertThat(Files.exists(path)).as(path.toString()).isTrue();
         StringBuilder body = new StringBuilder();
         for (String line : Files.readAllLines(path)) {
@@ -76,13 +76,13 @@ class PatientPassportMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V25는 여권 열을 500자로 넓히고 기존 값과 행 수를 그대로 둔다")
-    void v25WidensColumnAndKeepsData() throws Exception {
+    @DisplayName("여권 열 길이 SQL은 여권 열을 500자로 넓히고 기존 값과 행 수를 그대로 둔다")
+    void widensColumnAndKeepsData() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
 
             // when
-            run(statement, V25);
+            run(statement, PASSPORT_LENGTH);
 
             // then
             assertThat(queryLong(statement, "SELECT character_maximum_length FROM information_schema.columns "
@@ -98,14 +98,14 @@ class PatientPassportMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V25를 다시 실행해도 아무것도 바뀌지 않고 240자 암호문이 들어간다")
-    void v25IsRerunnableAndHoldsMaximumCiphertext() throws Exception {
+    @DisplayName("여권 열 길이 SQL을 다시 실행해도 아무것도 바뀌지 않고 240자 암호문이 들어간다")
+    void isRerunnableAndHoldsMaximumCiphertext() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            run(statement, V25);
+            run(statement, PASSPORT_LENGTH);
 
             // when
-            run(statement, V25);
+            run(statement, PASSPORT_LENGTH);
             statement.execute("UPDATE patient SET patient_passport = '" + "B".repeat(240) + "' WHERE patient_no = 2");
 
             // then
@@ -118,14 +118,14 @@ class PatientPassportMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("여권 열이 없는 표에서 V25는 조용히 넘어가지 않고 실패한다")
-    void v25FailsWhenColumnIsMissing() throws Exception {
+    @DisplayName("여권 열이 없는 표에서 여권 열 길이 SQL은 조용히 넘어가지 않고 실패한다")
+    void failsWhenColumnIsMissing() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             statement.execute("ALTER TABLE patient DROP COLUMN patient_passport");
 
             // when
-            Throwable thrown = catchThrowable(() -> run(statement, V25));
+            Throwable thrown = catchThrowable(() -> run(statement, PASSPORT_LENGTH));
 
             // then
             assertThat(thrown).isInstanceOf(SQLException.class).hasMessageContaining("patient_passport_column_missing");
@@ -133,14 +133,14 @@ class PatientPassportMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V26은 버전 열을 비어 있는 값으로 추가하고 다시 실행해도 안전하다")
-    void v26AddsNullableVersionColumn() throws Exception {
+    @DisplayName("여권 버전 열 SQL은 버전 열을 비어 있는 값으로 추가하고 다시 실행해도 안전하다")
+    void addsNullableVersionColumn() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
 
             // when
-            run(statement, V26);
-            run(statement, V26);
+            run(statement, PASSPORT_VERSION);
+            run(statement, PASSPORT_VERSION);
 
             // then
             assertThat(queryString(statement, "SELECT column_type FROM information_schema.columns "
@@ -154,16 +154,16 @@ class PatientPassportMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V27은 키 확인 표를 만들고 다시 실행해도 기존 행을 건드리지 않는다")
-    void v27CreatesTableAndKeepsRows() throws Exception {
+    @DisplayName("키 확인 표 SQL은 키 확인 표를 만들고 다시 실행해도 기존 행을 건드리지 않는다")
+    void createsTableAndKeepsRows() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            run(statement, V27);
+            run(statement, KEY_CHECK);
             statement.execute("INSERT INTO encryption_key_check (check_name, encrypted_label, label_hmac, created_at) "
                     + "VALUES ('default', 'enc', 'hmac', NOW(6))");
 
             // when
-            run(statement, V27);
+            run(statement, KEY_CHECK);
 
             // then
             assertThat(queryLong(statement, "SELECT COUNT(*) FROM encryption_key_check")).isEqualTo(1L);

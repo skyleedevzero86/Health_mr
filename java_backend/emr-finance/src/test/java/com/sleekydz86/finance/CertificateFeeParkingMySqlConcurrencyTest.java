@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.audit.entity.AuditEntity;
 import com.sleekydz86.core.audit.repository.AuditRepository;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
@@ -151,7 +152,6 @@ class CertificateFeeParkingMySqlConcurrencyTest {
     @Autowired
     private javax.sql.DataSource dataSource;
 
-    private static final java.nio.file.Path MIGRATION_DIR = java.nio.file.Path.of("..", "db", "mysql", "migration");
 
     private void useMigrationSchemaForFinanceTables() throws Exception {
         try (java.sql.Connection connection = dataSource.getConnection();
@@ -168,10 +168,10 @@ class CertificateFeeParkingMySqlConcurrencyTest {
                 statement.execute("DROP TABLE IF EXISTS parking_exemption_incident");
                 statement.execute("DROP TABLE IF EXISTS parking_exemption_pass");
                 statement.execute("DROP TABLE IF EXISTS certificate_fee");
-                for (String script : List.of("V60__Create_certificate_fee_table.sql",
-                        "V61__Create_parking_exemption_pass_table.sql", "V62__Create_parking_exemption_incident_table.sql")) {
+                for (String script : List.of("create_certificate_fee_table",
+                        "create_parking_exemption_pass_table", "create_parking_exemption_incident_table")) {
                     org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
-                            new org.springframework.core.io.FileSystemResource(MIGRATION_DIR.resolve(script)));
+                            new org.springframework.core.io.FileSystemResource(MigrationSql.upgrade(script)));
                 }
             }
         }

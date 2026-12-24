@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.lock.service.DistributedLockService;
 import com.sleekydz86.core.lock.service.IdempotencyService;
 import com.sleekydz86.finance.permission.FinancePermissionPolicy;
@@ -39,14 +40,13 @@ class FinanceSchemaIndexMySqlTest {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FinanceSchemaIndexMySqlTest.class);
 
 
-    private static final Path MIGRATION_DIR = Path.of("..", "db", "mysql", "migration");
     private static final Path PRECHECK = Path.of("..", "db", "mysql", "precheck", "P60__Check_certificate_fee_table_before_create.sql");
     private static final Map<String, String> TWINS = Map.of(
             "certificate_fee", "parity_certificate_fee",
             "parking_exemption_pass", "parity_parking_exemption_pass",
             "parking_exemption_incident", "parity_parking_exemption_incident");
-    private static final List<String> SCRIPTS = List.of("V60__Create_certificate_fee_table.sql",
-            "V61__Create_parking_exemption_pass_table.sql", "V62__Create_parking_exemption_incident_table.sql");
+    private static final List<String> SCRIPTS = List.of("create_certificate_fee_table",
+            "create_parking_exemption_pass_table", "create_parking_exemption_incident_table");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -106,7 +106,7 @@ class FinanceSchemaIndexMySqlTest {
         requireEntityCreatedTables(connection);
         dropTwins(connection);
         for (String script : SCRIPTS) {
-            String sql = Files.readString(MIGRATION_DIR.resolve(script));
+            String sql = Files.readString(MigrationSql.upgrade(script));
             for (Map.Entry<String, String> twin : TWINS.entrySet()) {
                 sql = sql.replace("CREATE TABLE IF NOT EXISTS " + twin.getKey() + " (", "CREATE TABLE " + twin.getValue() + " (");
             }

@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.DisplayName;
@@ -19,9 +20,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledOnMySqlTarget
 class MySqlMigrationScriptTest {
 
-    private static final Path SCRIPT = Path.of("..", "db", "mysql", "migration", "V2__Add_audit_log_reason_column.sql");
-    private static final Path DOCUMENT_SCRIPT = Path.of("..", "db", "mysql", "migration", "V3__Create_document_tables.sql");
-    private static final Path ROLE_SCRIPT = Path.of("..", "db", "mysql", "migration", "V1__Expand_role_columns.sql");
+    private static final Path SCRIPT = MigrationSql.upgrade("add_audit_log_reason_column");
+    private static final Path DOCUMENT_SCRIPT = MigrationSql.upgrade("create_document_tables");
+    private static final Path ROLE_SCRIPT = MigrationSql.upgrade("expand_role_columns");
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("emr_migration_test")
@@ -29,7 +30,7 @@ class MySqlMigrationScriptTest {
             .withPassword("test");
 
     @Test
-    @DisplayName("V2 스크립트가 reason 칸을 만들고 두 번 실행해도 오류가 없다")
+    @DisplayName("조회 사유 칸 SQL이 reason 칸을 만들고 두 번 실행해도 오류가 없다")
     void addsReasonColumnAndIsRepeatable() throws Exception {
         // given
         FileSystemResource script = new FileSystemResource(SCRIPT);
@@ -61,7 +62,7 @@ class MySqlMigrationScriptTest {
     }
 
     @Test
-    @DisplayName("V1 스크립트가 role 칸을 VARCHAR 20으로 넓히고 새 역할 값을 넣을 수 있다")
+    @DisplayName("역할 칸 SQL이 role 칸을 VARCHAR 20으로 넓히고 새 역할 값을 넣을 수 있다")
     void expandsRoleColumns() throws Exception {
         // given
         FileSystemResource script = new FileSystemResource(ROLE_SCRIPT);
@@ -94,7 +95,7 @@ class MySqlMigrationScriptTest {
     }
 
     @Test
-    @DisplayName("V3 스크립트가 문서 표 두 개를 만들고 두 번 실행해도 오류가 없다")
+    @DisplayName("문서 표 SQL이 문서 표 두 개를 만들고 두 번 실행해도 오류가 없다")
     void createsDocumentTablesAndIsRepeatable() throws Exception {
         // given
         FileSystemResource script = new FileSystemResource(DOCUMENT_SCRIPT);

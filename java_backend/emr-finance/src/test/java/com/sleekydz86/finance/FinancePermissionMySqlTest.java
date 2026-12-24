@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.lock.service.DistributedLockService;
@@ -29,7 +30,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import javax.sql.DataSource;
-import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -565,9 +565,9 @@ class FinancePermissionMySqlTest {
 
             // when
             for (int round = 0; round < 2; round++) {
-                for (String file : List.of("V42__Create_finance_permission_grant_table.sql",
-                        "V43__Create_finance_permission_denial_table.sql")) {
-                    ScriptUtils.executeSqlScript(connection, new FileSystemResource(Path.of("..", "db", "mysql", "migration", file)));
+                for (String file : List.of("create_finance_permission_grant_table",
+                        "create_finance_permission_denial_table")) {
+                    ScriptUtils.executeSqlScript(connection, new FileSystemResource(MigrationSql.upgrade(file)));
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.domain.institution.entity.InstitutionEntity;
 import com.sleekydz86.domain.institution.repository.InstitutionRepository;
 import com.sleekydz86.domain.user.entity.UserInstitution;
@@ -88,7 +89,6 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -117,13 +117,12 @@ import static org.mockito.Mockito.when;
 class AiOutageAndDataQualityMySqlIntegrationTest {
 
     private static final AtomicLong SEQUENCE = new AtomicLong(9300001);
-    private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
     private static final List<String> AI_MIGRATIONS = List.of(
-            "V6__Create_ai_control_table.sql",
-            "V7__Create_ai_budget_usage_table.sql",
-            "V8__Create_ai_call_record_table.sql",
-            "V9__Create_ai_job_run_table.sql",
-            "V10__Create_ai_review_item_table.sql");
+            "create_ai_control_table",
+            "create_ai_budget_usage_table",
+            "create_ai_call_record_table",
+            "create_ai_job_run_table",
+            "create_ai_review_item_table");
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("health_mr_ai_flow")
@@ -230,7 +229,7 @@ class AiOutageAndDataQualityMySqlIntegrationTest {
         when(redisTemplate.opsForValue()).thenThrow(new DataAccessResourceFailureException("redis unavailable"));
         jdbc = new JdbcTemplate(dataSource);
         for (String file : AI_MIGRATIONS) {
-            runScript(Files.readString(MIGRATIONS.resolve(file), StandardCharsets.UTF_8));
+            runScript(Files.readString(MigrationSql.upgrade(file), StandardCharsets.UTF_8));
         }
         for (String table : List.of("ai_control", "ai_budget_usage", "ai_call_record", "ai_job_run",
                 "ai_review_item")) {

@@ -1,0 +1,1091 @@
+-- =============================================================================
+-- extend: 업무 기능 구조 더하기
+-- -----
+-- 목적
+-- - 통계 뷰와 업무 배정과 수납과 설문과 근태와 일정 구조를 더한다
+-- 대상
+-- - MySQL
+-- 주의
+-- - up1 rename 부터 up6 survey 까지 번호 순서로 실행한다
+-- - 오류가 나면 바로 멈추고 원인을 고친 뒤 멈춘 파일부터 다시 실행한다
+-- - 새 데이터베이스에는 실행하지 않는다 새 데이터베이스는 ms 묶음을 쓴다
+-- - 실행하기 전에 데이터베이스를 백업하고 서버를 멈춘다
+-- - 진단서 번호 중복과 제증명 수수료 표는 db 의 mysql 의 precheck 폴더의 점검을 먼저 돌린다
+-- =============================================================================
+
+-- ---
+-- replace_analytics_treatment_daily_view: 진료 일별 통계 뷰에 기관 구분 열을 더한다
+-- 기관별로 통계를 나누어 보여주기 위한 변경이다
+-- 기존 열의 순서와 이름은 그대로 두고 맨 끝에 기관 구분 열만 추가한다
+-- 기관 구분이 비어 있는 옛 진료는 어느 기관 통계에도 잡히지 않는다
+-- ---
+CREATE OR REPLACE VIEW analytics_treatment_daily AS
+SELECT
+    DATE(t.treatment_date) AS metric_date,
+    COALESCE(d.department_name, t.treatment_dept, '미지정') AS department_name,
+    COUNT(DISTINCT t.patient_no) AS patient_count,
+    COUNT(*) AS treatment_count,
+    COALESCE(SUM(COALESCE(p.total_medical_fee, 0)), 0) AS total_medical_fee,
+    t.intt_cd AS intt_cd
+FROM treatments t
+LEFT JOIN department d
+    ON d.id = t.department_id
+LEFT JOIN (
+    SELECT
+        treatment_id,
+        SUM(COALESCE(payment_total_amount, 0)) AS total_medical_fee
+    FROM `payment`
+    GROUP BY treatment_id
+) p
+    ON p.treatment_id = t.treatment_id
+WHERE t.treatment_date IS NOT NULL
+GROUP BY t.intt_cd, DATE(t.treatment_date), COALESCE(d.department_name, t.treatment_dept, '미지정');
+
+-- ---
+-- replace_analytics_payment_daily_view: 결제 일별 통계 뷰에 기관 구분 열을 더한다
+-- 기관별로 통계를 나누어 보여주기 위한 변경이다
+-- 기존 열의 순서와 이름은 그대로 두고 맨 끝에 기관 구분 열만 추가한다
+-- 기관 구분이 비어 있는 옛 결제는 어느 기관 통계에도 잡히지 않는다
+-- ---
+CREATE OR REPLACE VIEW analytics_payment_daily AS
+SELECT
+    DATE(COALESCE(p.payment_date, p.created_date)) AS metric_date,
+    COALESCE(p.payment_status, 'UNKNOWN') AS payment_status,
+    COUNT(*) AS payment_count,
+    COALESCE(SUM(COALESCE(p.payment_total_amount, 0)), 0) AS total_amount,
+    COALESCE(
+        SUM(
+            CASE
+                WHEN p.payment_status IN ('UNPAID', 'PARTIAL') THEN COALESCE(p.payment_remain_money, 0)
+                ELSE 0
+            END
+        ),
+        0
+    ) AS unpaid_amount,
+    p.intt_cd AS intt_cd
+FROM `payment` p
+WHERE COALESCE(p.payment_date, p.created_date) IS NOT NULL
+GROUP BY p.intt_cd, DATE(COALESCE(p.payment_date, p.created_date)), COALESCE(p.payment_status, 'UNKNOWN');
+
+-- ---
+-- create_diagnosis_certificate_counter_table: 진단서 번호 카운터 표 만들기
+-- 진단서 번호를 기관과 날짜마다 따로 발급하기 위한 표다
+-- 번호를 받을 때 해당 줄을 잠그므로 동시에 발급해도 같은 번호가 나가지 않는다
+-- 서버를 다시 켜도 번호가 처음으로 돌아가지 않는다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+-- 1. 카운터 표 만들기
+-- 설명: 카운터 키는 기관 코드와 날짜를 세로선으로 이은 글자다
+--       하루 값은 0부터 9999 까지만 허용한다
+
+CREATE TABLE IF NOT EXISTS diagnosis_certificate_counter (
+    counter_key   VARCHAR(40) NOT NULL COMMENT '기관 코드와 날짜를 이은 카운터 키',
+    current_value INT         NOT NULL COMMENT '그날 마지막으로 발급한 순번',
+    updated_at    DATETIME(6) NOT NULL COMMENT '마지막으로 값을 바꾼 시각',
+    PRIMARY KEY (counter_key),
+    CONSTRAINT chk_diagnosis_certificate_counter_range CHECK (current_value BETWEEN 0 AND 9999)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '진단서 번호 발급 카운터';
+
+-- ---
+-- add_diagnosis_certificate_institution_number_unique: 진단서 기관별 번호 유일 제약 더하기
+-- 같은 기관 안에서는 진단서 번호가 겹치지 않도록 기관 코드와 번호를 묶어 막는다
+-- 이미 있으면 아무것도 하지 않고 넘어간다 여러 번 실행해도 안전하다
+-- 기존 자료에 같은 기관 같은 번호가 있으면 실패하므로 먼저 사전 검증 파일로 확인한다
+-- 기관 코드가 비어 있는 줄은 이 제약으로 중복을 막지 못한다 사전 검증에서 따로 센다
+-- 단독 제약을 지우기 전에 이 제약을 먼저 확보한다
+-- ---
+-- 1. 기관 코드와 번호를 묶은 유일 제약 더하기
+
+SET @add_sql = (
+    SELECT IF(
+        EXISTS (SELECT 1 FROM information_schema.statistics
+                WHERE table_schema = DATABASE()
+                  AND table_name = 'diagnosis_certificate'
+                  AND index_name = 'uk_diagnosis_certificate_institution_number'),
+        'SELECT 1',
+        'ALTER TABLE diagnosis_certificate ADD CONSTRAINT uk_diagnosis_certificate_institution_number UNIQUE (intt_cd, certificate_number)')
+);
+
+PREPARE add_stmt FROM @add_sql;
+EXECUTE add_stmt;
+DEALLOCATE PREPARE add_stmt;
+
+-- ---
+-- drop_diagnosis_certificate_number_unique: 진단서 번호 단독 유일 제약 없애기
+-- 진단서 번호를 기관마다 따로 발급하므로 번호만으로 중복을 막는 제약이 있으면 없앤다
+-- 서로 다른 기관이 같은 번호를 받을 수 있어야 하기 때문이다
+-- 제약이 없으면 아무것도 하지 않고 넘어간다 여러 번 실행해도 안전하다
+-- 번호 단독 제약만 지우고 다른 제약은 건드리지 않는다
+-- 기관별 제약이 먼저 없으면 아무것도 지우지 않는다 그래서 반드시 앞 번호 파일을 먼저 실행한다
+-- 실행 전에 사전 검증 파일의 두 번째 결과가 한 줄도 없는지 확인한다
+-- 실행 뒤에는 인덱스 목록을 조회해 단독 제약이 없어졌는지 확인한다
+-- ---
+-- 1. 번호 열 하나만으로 된 유일 제약 찾아서 지우기
+-- 설명: 열이 번호 하나뿐인 유일 제약만 대상으로 한다
+--       기관과 번호를 함께 묶은 제약은 지우지 않는다
+
+SET @drop_sql = (
+    SELECT COALESCE(
+        (SELECT CONCAT('ALTER TABLE diagnosis_certificate DROP INDEX `', s.index_name, '`')
+         FROM information_schema.statistics s
+         WHERE s.table_schema = DATABASE()
+           AND s.table_name = 'diagnosis_certificate'
+           AND s.non_unique = 0
+           AND s.index_name <> 'PRIMARY'
+           AND EXISTS (SELECT 1 FROM information_schema.statistics k
+                       WHERE k.table_schema = DATABASE()
+                         AND k.table_name = 'diagnosis_certificate'
+                         AND k.index_name = 'uk_diagnosis_certificate_institution_number')
+         GROUP BY s.index_name
+         HAVING COUNT(*) = 1 AND MAX(s.column_name) = 'certificate_number'
+         LIMIT 1),
+        'SELECT 1')
+);
+
+PREPARE drop_stmt FROM @drop_sql;
+EXECUTE drop_stmt;
+DEALLOCATE PREPARE drop_stmt;
+
+-- ---
+-- create_education_course_table: 교육 과정 표 만들기
+-- 직원이 받아야 하는 교육 과정을 기관마다 따로 담는 표다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS education_course (
+    course_id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '교육 과정 번호',
+    title              VARCHAR(200) NOT NULL COMMENT '교육 과정 이름',
+    mandatory          TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '의무 교육 여부',
+    due_date           DATE         NULL COMMENT '이수 기한',
+    created_date       DATETIME(6)  NULL COMMENT '만든 시각',
+    last_modified_date DATETIME(6)  NULL COMMENT '마지막으로 바꾼 시각',
+    intt_cd            VARCHAR(10)  NULL COMMENT '기관 코드',
+    PRIMARY KEY (course_id),
+    KEY idx_education_course_institution (intt_cd, due_date)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '교육 과정';
+
+-- ---
+-- create_education_record_table: 교육 이수 기록 표 만들기
+-- 직원이 낸 교육 이수 기록과 관리자의 확인 결과를 담는 표다
+-- 한 직원은 한 과정에 기록을 하나만 가진다
+-- 상태는 제출 확인 반려 중 하나다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS education_record (
+    record_id          BIGINT       NOT NULL AUTO_INCREMENT COMMENT '이수 기록 번호',
+    course_id          BIGINT       NOT NULL COMMENT '교육 과정 번호',
+    user_id            BIGINT       NOT NULL COMMENT '제출한 직원 번호',
+    completed_date     DATE         NOT NULL COMMENT '이수한 날짜',
+    content            VARCHAR(1000) NULL COMMENT '이수 내용',
+    status             VARCHAR(20)  NOT NULL COMMENT '제출 확인 반려 상태',
+    reviewer_id        BIGINT       NULL COMMENT '확인한 사람 번호',
+    reviewed_at        DATETIME(6)  NULL COMMENT '확인한 시각',
+    reject_reason      VARCHAR(500) NULL COMMENT '반려 사유',
+    created_date       DATETIME(6)  NULL COMMENT '만든 시각',
+    last_modified_date DATETIME(6)  NULL COMMENT '마지막으로 바꾼 시각',
+    intt_cd            VARCHAR(10)  NULL COMMENT '기관 코드',
+    PRIMARY KEY (record_id),
+    UNIQUE KEY uk_education_record_course_user (course_id, user_id),
+    KEY idx_education_record_institution_status (intt_cd, status),
+    CONSTRAINT fk_education_record_course FOREIGN KEY (course_id) REFERENCES education_course (course_id),
+    CONSTRAINT chk_education_record_status CHECK (status IN ('SUBMITTED', 'CONFIRMED', 'REJECTED'))
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '교육 이수 기록';
+
+-- ---
+-- add_board_end_date_column: 게시글 종료일 칸 더하기
+-- 공지가 언제까지 보여야 하는지 적는 종료일 칸을 게시글 표에 더한다
+-- 비어 있으면 종료일이 없는 글이다
+-- 이미 칸이 있으면 아무것도 하지 않고 넘어간다
+-- ---
+SET @column_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'board'
+      AND COLUMN_NAME = 'end_date'
+);
+
+SET @add_column = IF(
+    @column_exists = 0,
+    'ALTER TABLE board ADD COLUMN end_date DATE NULL COMMENT ''공지 종료일''',
+    'SELECT 1'
+);
+
+PREPARE add_column_statement FROM @add_column;
+EXECUTE add_column_statement;
+DEALLOCATE PREPARE add_column_statement;
+
+-- ---
+-- add_board_type_manual_value: 게시판 종류에 업무 매뉴얼 더하기
+-- 게시판 종류 칸에 업무 매뉴얼 값을 더한다
+-- 기존 값 순서는 그대로 두고 맨 뒤에 더한다
+-- 같은 문장을 여러 번 실행해도 결과가 같다
+-- ---
+ALTER TABLE board
+    MODIFY COLUMN board_type ENUM('DEPARTMENT', 'GENERAL', 'NOTICE', 'MANUAL') NOT NULL;
+
+-- ---
+-- create_payment_recovery_attempt_table: 결제 복구 시도 기록 표 만들기
+-- 진료가 끝났는데 결제가 없어 자동으로 다시 만들다 실패한 기록을 담는 표다
+-- 진료 하나에 줄이 하나다
+-- 실패 횟수가 정해진 한도에 닿으면 자동 복구 대상에서 빠지고 사람이 확인한다
+-- 실패 원인에는 환자 정보를 넣지 않고 오류 종류 이름만 넣는다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS payment_recovery_attempt (
+    treatment_id    BIGINT       NOT NULL COMMENT '진료 번호',
+    intt_cd         VARCHAR(10)  NOT NULL COMMENT '기관 코드',
+    attempts        INT          NOT NULL COMMENT '실패한 횟수',
+    last_error_type VARCHAR(200) NULL COMMENT '마지막 실패의 오류 종류',
+    last_attempt_at DATETIME(6)  NOT NULL COMMENT '마지막으로 시도한 시각',
+    PRIMARY KEY (treatment_id),
+    KEY idx_payment_recovery_attempt_institution (intt_cd, attempts)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '결제 복구 시도 기록';
+
+-- ---
+-- add_treatment_called_at_column: 진료 호출 시각 칸 더하기
+-- 대기 중인 환자를 호출한 시각을 적는 칸을 진료 표에 더한다
+-- 비어 있으면 아직 호출하지 않은 진료다
+-- 이미 칸이 있으면 아무것도 하지 않고 넘어간다
+-- ---
+SET @column_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'treatments'
+      AND COLUMN_NAME = 'called_at'
+);
+
+SET @add_column = IF(
+    @column_exists = 0,
+    'ALTER TABLE treatments ADD COLUMN called_at DATETIME(6) NULL COMMENT ''환자 호출 시각''',
+    'SELECT 1'
+);
+
+PREPARE add_column_statement FROM @add_column;
+EXECUTE add_column_statement;
+DEALLOCATE PREPARE add_column_statement;
+
+-- ---
+-- create_notification_table: 업무 알림 표 만들기
+-- 예약 변경 진료실 호출 결제 복구 실패 같은 업무 알림을 받는 사람마다 한 줄씩 담는다
+-- 알림 내용에는 환자 이름과 연락처와 주민등록번호를 넣지 않고 번호와 종류만 넣는다
+-- 같은 사람에게 같은 중복 방지 키로는 한 번만 들어간다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS notification (
+    notification_id   BIGINT       NOT NULL AUTO_INCREMENT COMMENT '알림 번호',
+    intt_cd           VARCHAR(10)  NOT NULL COMMENT '기관 코드',
+    recipient_user_id BIGINT       NOT NULL COMMENT '받는 직원 번호',
+    notification_type VARCHAR(40)  NOT NULL COMMENT '알림 종류',
+    title             VARCHAR(200) NOT NULL COMMENT '제목',
+    body              VARCHAR(500) NULL COMMENT '내용',
+    ref_type          VARCHAR(40)  NULL COMMENT '관련 업무 종류',
+    ref_id            VARCHAR(40)  NULL COMMENT '관련 업무 번호',
+    dedupe_key        VARCHAR(100) NOT NULL COMMENT '중복 방지 키',
+    created_at        DATETIME(6)  NOT NULL COMMENT '만든 시각',
+    read_at           DATETIME(6)  NULL COMMENT '읽은 시각',
+    PRIMARY KEY (notification_id),
+    UNIQUE KEY uk_notification_recipient_dedupe (recipient_user_id, dedupe_key),
+    KEY idx_notification_recipient (intt_cd, recipient_user_id, read_at, created_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '업무 알림';
+
+-- ---
+-- create_work_task_table: 업무 배정 표 만들기
+-- 직원에게 배정하는 업무를 한 줄씩 담는다
+-- 제목과 설명에는 환자 이름과 연락처와 주민등록번호를 넣지 않는다
+-- 열린 업무는 같은 관련 업무로 두 번 만들 수 없다
+-- 완료하면 열린 업무 키를 비워 같은 관련 업무로 다시 만들 수 있다
+-- 버전 칸은 동시에 고치는 것을 막는 데 쓴다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS work_task (
+    task_id          BIGINT        NOT NULL AUTO_INCREMENT COMMENT '업무 번호',
+    intt_cd          VARCHAR(10)   NOT NULL COMMENT '기관 코드',
+    task_type        VARCHAR(30)   NOT NULL COMMENT '업무 유형',
+    title            VARCHAR(200)  NOT NULL COMMENT '제목',
+    description      VARCHAR(1000) NULL COMMENT '설명',
+    priority         VARCHAR(10)   NOT NULL COMMENT '우선순위',
+    status           VARCHAR(20)   NOT NULL COMMENT '상태',
+    assignee_user_id BIGINT        NULL COMMENT '담당 직원 번호',
+    department_id    BIGINT        NULL COMMENT '담당 부서 번호',
+    ref_type         VARCHAR(30)   NULL COMMENT '관련 업무 종류',
+    ref_id           VARCHAR(40)   NULL COMMENT '관련 업무 번호',
+    open_ref_key     VARCHAR(120)  NULL COMMENT '열린 업무 키 완료하면 비운다',
+    due_at           DATETIME(6)   NULL COMMENT '처리 기한',
+    created_by       BIGINT        NOT NULL COMMENT '등록한 직원 번호',
+    created_at       DATETIME(6)   NOT NULL COMMENT '등록 시각',
+    updated_at       DATETIME(6)   NOT NULL COMMENT '마지막 변경 시각',
+    completed_at     DATETIME(6)   NULL COMMENT '완료 시각',
+    version          BIGINT        NOT NULL DEFAULT 0 COMMENT '변경 버전',
+    PRIMARY KEY (task_id),
+    UNIQUE KEY uk_work_task_open_ref (intt_cd, open_ref_key),
+    KEY idx_work_task_status (intt_cd, status, priority, due_at),
+    KEY idx_work_task_assignee (intt_cd, assignee_user_id, status),
+    KEY idx_work_task_department (intt_cd, department_id, status)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '업무 배정';
+
+-- ---
+-- create_work_task_history_table: 업무 변경 이력 표 만들기
+-- 업무가 바뀔 때마다 한 줄씩 덧붙이는 이력이다
+-- 고치거나 지우지 않고 덧붙이기만 한다
+-- 사유에는 환자 이름과 연락처와 주민등록번호를 넣지 않는다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS work_task_history (
+    history_id    BIGINT       NOT NULL AUTO_INCREMENT COMMENT '이력 번호',
+    task_id       BIGINT       NOT NULL COMMENT '업무 번호',
+    intt_cd       VARCHAR(10)  NOT NULL COMMENT '기관 코드',
+    action        VARCHAR(20)  NOT NULL COMMENT '변경 종류',
+    from_status   VARCHAR(20)  NULL COMMENT '이전 상태',
+    to_status     VARCHAR(20)  NOT NULL COMMENT '변경 뒤 상태',
+    from_assignee BIGINT       NULL COMMENT '이전 담당 직원 번호',
+    to_assignee   BIGINT       NULL COMMENT '새 담당 직원 번호',
+    reason        VARCHAR(200) NULL COMMENT '사유',
+    actor_user_id BIGINT       NOT NULL COMMENT '바꾼 직원 번호',
+    created_at    DATETIME(6)  NOT NULL COMMENT '변경 시각',
+    PRIMARY KEY (history_id),
+    KEY idx_work_task_history_task (task_id, created_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '업무 변경 이력';
+
+-- ---
+-- create_finance_permission_grant_table: 재무 권한 부여 표를 만든다
+-- 같은 기관 같은 사용자 같은 권한의 유효한 부여는 하나만 둔다
+-- 회수하면 유효 표시를 비워 다시 부여할 수 있게 한다
+-- ---
+CREATE TABLE IF NOT EXISTS finance_permission_grant (
+    grant_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NOT NULL,
+    user_id BIGINT NOT NULL,
+    permission VARCHAR(40) NOT NULL,
+    active_marker INT NULL,
+    granted_by BIGINT NOT NULL,
+    granted_at DATETIME(6) NOT NULL,
+    grant_reason VARCHAR(200) NOT NULL,
+    revoked_by BIGINT NULL,
+    revoked_at DATETIME(6) NULL,
+    PRIMARY KEY (grant_id),
+    CONSTRAINT uk_finance_permission_grant_active UNIQUE (intt_cd, user_id, permission, active_marker)
+);
+
+-- ---
+-- create_finance_permission_denial_table: 재무 권한 거부 기록 표를 만든다
+-- 같은 날 같은 거부는 한 줄에 모아 횟수와 처음 시각과 마지막 시각을 남긴다
+-- 개인정보와 인증 정보 원문은 저장하지 않는다
+-- ---
+CREATE TABLE IF NOT EXISTS finance_permission_denial (
+    denial_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NOT NULL,
+    user_id BIGINT NOT NULL,
+    permission VARCHAR(40) NOT NULL,
+    denied_on DATE NOT NULL,
+    attempt_count BIGINT NOT NULL,
+    first_denied_at DATETIME(6) NOT NULL,
+    last_denied_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (denial_id),
+    CONSTRAINT uk_finance_permission_denial_day UNIQUE (intt_cd, user_id, permission, denied_on)
+);
+
+-- ---
+-- add_medical_document_institution_column: 의료 문서 기관 코드 칸 더하기
+-- 문서가 어느 기관의 것인지 적는 칸을 의료 문서 표에 더한다
+-- 이 칸이 없으면 다른 기관 사람이 문서 번호만 알아도 읽을 수 있었다
+-- 칸은 비워 둔 채로 더하고 값은 다음 파일에서 채운다
+-- 이미 칸이나 색인이 있으면 아무것도 하지 않고 넘어간다
+-- ---
+SET @column_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'medical_documents'
+      AND COLUMN_NAME = 'intt_cd'
+);
+
+SET @add_column = IF(
+    @column_exists = 0,
+    'ALTER TABLE medical_documents ADD COLUMN intt_cd VARCHAR(10) NULL COMMENT ''기관 코드 비어 있으면 기관을 알 수 없는 문서''',
+    'SELECT 1'
+);
+
+PREPARE add_column_statement FROM @add_column;
+EXECUTE add_column_statement;
+DEALLOCATE PREPARE add_column_statement;
+
+SET @index_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'medical_documents'
+      AND INDEX_NAME = 'idx_medical_documents_institution'
+);
+
+SET @add_index = IF(
+    @index_exists = 0,
+    'ALTER TABLE medical_documents ADD KEY idx_medical_documents_institution (intt_cd, document_id)',
+    'SELECT 1'
+);
+
+PREPARE add_index_statement FROM @add_index;
+EXECUTE add_index_statement;
+DEALLOCATE PREPARE add_index_statement;
+
+-- ---
+-- create_certificate_fee_table: 제증명 수수료 표 만들기
+-- 진단서 같은 제증명을 발급할 때 받는 수수료를 한 건씩 적는 표이다
+-- 진료비 수납 표와는 따로 둔다
+-- 청구 금액과 정책 버전은 청구한 때의 값을 그대로 남겨 나중에 정책이 바뀌어도 변하지 않는다
+-- 수납 기록은 직원이 입력한 값이며 외부 결제 시스템에서 확인한 것이 아니다
+-- 환불이 필요한 건은 환불 필요 표시만 하고 실제 환불 전에는 환불 완료로 바꾸지 않는다
+-- 미납 청구를 취소하면 같은 진단서에 새 청구를 만들 수 있으며 유효한 청구는 하나만 둔다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS certificate_fee (
+    fee_id             BIGINT       NOT NULL AUTO_INCREMENT COMMENT '수수료 번호',
+    intt_cd            VARCHAR(10)  NOT NULL COMMENT '기관 코드',
+    doc_type           VARCHAR(30)  NOT NULL COMMENT '문서 종류',
+    certificate_id     BIGINT       NOT NULL COMMENT '진단서 번호',
+    certificate_number VARCHAR(40)  NOT NULL COMMENT '진단서 발급번호',
+    patient_no         BIGINT       NOT NULL COMMENT '환자 번호',
+    billed_amount      BIGINT       NOT NULL COMMENT '청구 금액',
+    policy_version     VARCHAR(40)  NOT NULL COMMENT '청구 때 적용한 정책 버전',
+    status             VARCHAR(20)  NOT NULL COMMENT '상태',
+    payment_method     VARCHAR(20)  NULL COMMENT '결제 수단',
+    approval_number    VARCHAR(40)  NULL COMMENT '승인 번호',
+    active_key         VARCHAR(80)  NULL COMMENT '유효한 청구 키 취소되면 비움 같은 진단서에 유효한 청구는 하나만',
+    paid_amount        BIGINT       NULL COMMENT '수납 금액 청구 금액과 같아야 함',
+    payment_source     VARCHAR(20)  NULL COMMENT '수납 기록 출처 직원이 직접 입력하면 수동 입력',
+    verification_status VARCHAR(30) NULL COMMENT '외부 결제 확인 상태 연동 전에는 외부 확인 안 됨',
+    approval_key       VARCHAR(120) NULL COMMENT '같은 기관 같은 수단 같은 날 승인 번호 중복 방지 키',
+    refund_required    TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '환불 필요 표시 환불 완료가 아님',
+    refund_required_at DATETIME(6)  NULL COMMENT '환불 필요로 표시한 시각',
+    refund_required_reason VARCHAR(200) NULL COMMENT '환불 필요 사유',
+    paid_by            BIGINT       NULL COMMENT '수납한 직원 번호',
+    paid_at            DATETIME(6)  NULL COMMENT '수납 시각',
+    closed_by          BIGINT       NULL COMMENT '취소 면제 환불을 처리한 직원 번호',
+    closed_at          DATETIME(6)  NULL COMMENT '취소 면제 환불 시각',
+    close_reason       VARCHAR(200) NULL COMMENT '취소 면제 환불 사유',
+    version            BIGINT       NOT NULL COMMENT '변경 확인용 버전',
+    created_by         BIGINT       NOT NULL COMMENT '청구한 직원 번호',
+    created_at         DATETIME(6)  NOT NULL COMMENT '청구 시각',
+    PRIMARY KEY (fee_id),
+    UNIQUE KEY uk_certificate_fee_active (active_key),
+    KEY idx_certificate_fee_certificate (intt_cd, doc_type, certificate_id),
+    UNIQUE KEY uk_certificate_fee_approval (approval_key),
+    KEY idx_certificate_fee_patient (intt_cd, patient_no),
+    KEY idx_certificate_fee_refund (intt_cd, status, refund_required)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '제증명 수수료';
+
+-- ---
+-- create_parking_exemption_pass_table: 주차 면제권 표 만들기
+-- 진단서를 발급받은 환자에게 주는 주차 면제권을 한 건씩 적는 표이다
+-- 실제 주차 요금은 계산하지 않고 외부 주차 시스템과도 연결하지 않는다
+-- 차량번호는 암호문으로만 저장하고 중복 확인용 값은 기관 코드가 섞인 해시이다
+-- 유일 키 세 개가 한 진단서에 한 번 그리고 같은 날 같은 환자와 같은 차량에 한 번을 지킨다
+-- 끝난 면제권은 날짜 키를 비워서 같은 날 다른 진단서로 다시 받을 수 있게 하지만
+-- 사용 완료 면제권은 날짜 키를 유지해서 같은 날 다시 받지 못하게 한다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS parking_exemption_pass (
+    pass_id                BIGINT       NOT NULL AUTO_INCREMENT COMMENT '면제권 번호',
+    intt_cd                VARCHAR(10)  NOT NULL COMMENT '기관 코드',
+    certificate_id         BIGINT       NOT NULL COMMENT '진단서 번호',
+    certificate_number     VARCHAR(40)  NOT NULL COMMENT '진단서 발급번호',
+    patient_no             BIGINT       NOT NULL COMMENT '환자 번호',
+    vehicle_no_enc         VARCHAR(500) NULL COMMENT '차량번호 암호문 파기하면 비어 있음',
+    vehicle_no_hmac        CHAR(64)     NULL COMMENT '차량번호 중복 확인용 해시 파기하면 비어 있음',
+    vehicle_no_masked      VARCHAR(30)  NOT NULL COMMENT '가린 차량번호',
+    exempt_minutes         INT          NOT NULL COMMENT '발급 때 정한 면제 시간 분',
+    pass_date              DATE         NOT NULL COMMENT '발급 날짜 기관 시간대 기준',
+    valid_until            DATETIME(6)  NOT NULL COMMENT '이 시각 전까지만 사용 가능',
+    zone_id                VARCHAR(40)  NOT NULL COMMENT '날짜 기준 시간대',
+    policy_version         VARCHAR(40)  NOT NULL COMMENT '발급 때 적용한 정책 버전',
+    status                 VARCHAR(20)  NOT NULL COMMENT '상태',
+    settlement_status      VARCHAR(20)  NOT NULL COMMENT '외부 정산 상태 연동 전에는 연동 없음',
+    version                BIGINT       NOT NULL COMMENT '변경 확인용 버전',
+    source_once_key        VARCHAR(80)  NOT NULL COMMENT '한 진단서에 한 번만 발급하기 위한 키',
+    active_patient_day_key VARCHAR(100) NULL COMMENT '같은 날 같은 환자 한 번만 발급하기 위한 키',
+    active_vehicle_day_key VARCHAR(120) NULL COMMENT '같은 날 같은 차량 한 번만 발급하기 위한 키',
+    issued_by              BIGINT       NOT NULL COMMENT '발급한 직원 번호',
+    issued_at              DATETIME(6)  NOT NULL COMMENT '발급 시각',
+    used_by                BIGINT       NULL COMMENT '사용 처리한 직원 번호',
+    used_at                DATETIME(6)  NULL COMMENT '사용 시각',
+    cancelled_by           BIGINT       NULL COMMENT '취소한 직원 번호 자동 취소는 비어 있음',
+    cancelled_at           DATETIME(6)  NULL COMMENT '취소 시각',
+    cancel_reason          VARCHAR(200) NULL COMMENT '취소 사유',
+    closed_at              DATETIME(6)  NULL COMMENT '사용 취소 만료로 끝난 시각',
+    vehicle_purged_at      DATETIME(6)  NULL COMMENT '차량번호 원문을 파기한 시각',
+    PRIMARY KEY (pass_id),
+    UNIQUE KEY uk_pass_source_once (source_once_key),
+    UNIQUE KEY uk_pass_patient_day (active_patient_day_key),
+    UNIQUE KEY uk_pass_vehicle_day (active_vehicle_day_key),
+    KEY idx_pass_institution_date (intt_cd, pass_date, pass_id),
+    KEY idx_pass_certificate (intt_cd, certificate_id),
+    KEY idx_pass_status_closed (status, closed_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '주차 면제권';
+
+-- ---
+-- create_parking_exemption_incident_table: 주차 면제권 이상 처리 기록 표 만들기
+-- 이미 사용한 면제권의 진단서나 수수료가 나중에 취소되거나 환불된 경우를 적는 표이다
+-- 사용 완료 면제권은 바꾸지 않고 이 표에만 한 줄을 덧붙인다
+-- 같은 면제권에 같은 종류는 한 번만 적는다
+-- 이미 있으면 아무것도 하지 않고 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS parking_exemption_incident (
+    incident_id   BIGINT       NOT NULL AUTO_INCREMENT COMMENT '이상 처리 번호',
+    intt_cd       VARCHAR(10)  NOT NULL COMMENT '기관 코드',
+    pass_id       BIGINT       NOT NULL COMMENT '면제권 번호',
+    incident_type VARCHAR(40)  NOT NULL COMMENT '이상 종류',
+    detail        VARCHAR(200) NULL COMMENT '내용',
+    created_at    DATETIME(6)  NOT NULL COMMENT '기록 시각',
+    PRIMARY KEY (incident_id),
+    UNIQUE KEY uk_parking_incident_pass_type (pass_id, incident_type),
+    KEY idx_parking_incident_institution (intt_cd, created_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '주차 면제권 이상 처리 기록';
+
+-- ---
+-- create_survey_table: 설문 표를 만든다
+-- 설문은 기관에 속하며 환자용과 직원용을 구분한다
+-- 상태는 작성 중에서 진행 중을 거쳐 종료로만 바뀐다
+-- ---
+CREATE TABLE IF NOT EXISTS survey (
+    survey_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NOT NULL,
+    survey_type VARCHAR(10) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    description VARCHAR(1000) NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    status VARCHAR(10) NOT NULL,
+    created_by BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (survey_id),
+    KEY idx_survey_search (intt_cd, survey_type, status)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_survey_question_table: 설문 문항 표를 만든다
+-- 한 설문 안에서 순서는 겹치지 않는다
+-- ---
+CREATE TABLE IF NOT EXISTS survey_question (
+    question_id BIGINT NOT NULL AUTO_INCREMENT,
+    survey_id BIGINT NOT NULL,
+    intt_cd VARCHAR(10) NOT NULL,
+    sort_no INT NOT NULL,
+    question_type VARCHAR(10) NOT NULL,
+    content VARCHAR(500) NOT NULL,
+    required BOOLEAN NOT NULL,
+    PRIMARY KEY (question_id),
+    CONSTRAINT uk_survey_question_order UNIQUE (survey_id, sort_no)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_survey_choice_table: 객관식 문항의 선택지 표를 만든다
+-- 한 문항 안에서 순서는 겹치지 않는다
+-- ---
+CREATE TABLE IF NOT EXISTS survey_choice (
+    choice_id BIGINT NOT NULL AUTO_INCREMENT,
+    question_id BIGINT NOT NULL,
+    intt_cd VARCHAR(10) NOT NULL,
+    sort_no INT NOT NULL,
+    content VARCHAR(200) NOT NULL,
+    PRIMARY KEY (choice_id),
+    CONSTRAINT uk_survey_choice_order UNIQUE (question_id, sort_no)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_survey_target_table: 설문 대상 표를 만든다
+-- 환자 번호나 직원 번호만 담고 이름과 연락처는 담지 않는다
+-- 한 설문에 같은 대상은 한 번만 넣는다
+-- ---
+CREATE TABLE IF NOT EXISTS survey_target (
+    target_id BIGINT NOT NULL AUTO_INCREMENT,
+    survey_id BIGINT NOT NULL,
+    intt_cd VARCHAR(10) NOT NULL,
+    target_ref BIGINT NOT NULL,
+    assignee_user_id BIGINT NULL,
+    status VARCHAR(10) NOT NULL,
+    answered_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (target_id),
+    CONSTRAINT uk_survey_target UNIQUE (survey_id, target_ref),
+    KEY idx_survey_target_assignee (intt_cd, assignee_user_id, status),
+    KEY idx_survey_target_ref (intt_cd, target_ref, status)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_survey_answer_table: 설문 응답 표를 만든다
+-- 글로 쓴 응답은 암호문으로 저장한다
+-- 한 대상의 같은 문항 같은 선택은 한 번만 저장한다
+-- ---
+CREATE TABLE IF NOT EXISTS survey_answer (
+    answer_id BIGINT NOT NULL AUTO_INCREMENT,
+    target_id BIGINT NOT NULL,
+    survey_id BIGINT NOT NULL,
+    question_id BIGINT NOT NULL,
+    intt_cd VARCHAR(10) NOT NULL,
+    choice_no INT NOT NULL,
+    scale_value INT NULL,
+    text_value TEXT NULL,
+    PRIMARY KEY (answer_id),
+    CONSTRAINT uk_survey_answer UNIQUE (target_id, question_id, choice_no),
+    KEY idx_survey_answer_survey (intt_cd, survey_id, question_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_survey_manager_grant_table: 설문 관리 권한 표를 만든다
+-- 직원 역할만으로는 설문을 관리할 수 없고 기관별로 따로 부여한 사람만 관리한다
+-- 회수하면 유효 표시를 비워 같은 사람에게 다시 부여할 수 있게 한다
+-- ---
+CREATE TABLE IF NOT EXISTS survey_manager_grant (
+    grant_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NOT NULL,
+    user_id BIGINT NOT NULL,
+    active_marker INT NULL,
+    granted_by BIGINT NOT NULL,
+    reason VARCHAR(200) NOT NULL,
+    granted_at DATETIME(6) NOT NULL,
+    revoked_by BIGINT NULL,
+    revoked_at DATETIME(6) NULL,
+    PRIMARY KEY (grant_id),
+    CONSTRAINT uk_survey_manager_active UNIQUE (intt_cd, user_id, active_marker)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_check_in_rejection_table: 의사가 배정을 거절한 기록 표를 만든다
+-- 거절한 의사에게 같은 환자를 다시 배정하지 않으려고 남긴다
+-- ---
+CREATE TABLE IF NOT EXISTS check_in_rejection (
+    rejection_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NOT NULL,
+    check_in_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    rejected_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (rejection_id),
+    CONSTRAINT uk_check_in_rejection UNIQUE (check_in_id, user_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_doctor_nurse_table: 의사별 담당 간호사 표를 만든다
+-- 의사가 자기 업무를 돕는 간호사를 고르면 환자 배정 알림이 그 간호사에게 간다
+-- ---
+CREATE TABLE IF NOT EXISTS doctor_nurse (
+    doctor_nurse_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NOT NULL,
+    doctor_id BIGINT NOT NULL,
+    nurse_id BIGINT NOT NULL,
+    PRIMARY KEY (doctor_nurse_id),
+    CONSTRAINT uk_doctor_nurse UNIQUE (intt_cd, doctor_id, nurse_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_check_in_assignment_history_table: 환자 배정과 거절과 다시 배정한 기록 표를 만든다
+-- 누가 언제 어느 의사에게 배정했는지 나중에 확인할 수 있게 남긴다
+-- ---
+CREATE TABLE IF NOT EXISTS check_in_assignment_history (
+    history_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NOT NULL,
+    check_in_id BIGINT NOT NULL,
+    doctor_id BIGINT NULL,
+    actor_id BIGINT NULL,
+    action VARCHAR(20) NOT NULL,
+    reason VARCHAR(200) NULL,
+    occurred_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (history_id),
+    KEY idx_assignment_history_check_in (check_in_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_check_in_reassign_grant_table: 환자 다시 배정 권한 표를 만든다
+-- 관리자 역할만으로는 다시 배정할 수 없고 기관별로 따로 부여한 사람만 할 수 있다
+-- 회수하면 유효 표시를 비워 같은 사람에게 다시 부여할 수 있게 한다
+-- ---
+CREATE TABLE IF NOT EXISTS check_in_reassign_grant (
+    grant_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NOT NULL,
+    user_id BIGINT NOT NULL,
+    active_marker INT NULL,
+    granted_by BIGINT NOT NULL,
+    reason VARCHAR(200) NOT NULL,
+    granted_at DATETIME(6) NOT NULL,
+    revoked_by BIGINT NULL,
+    revoked_at DATETIME(6) NULL,
+    PRIMARY KEY (grant_id),
+    CONSTRAINT uk_check_in_reassign_grant_active UNIQUE (intt_cd, user_id, active_marker)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- ---
+-- create_payment_transaction_table: 수납에서 실제로 받은 돈과 돌려준 돈을 한 건씩 남기는 표를 만든다
+-- 남긴 기록은 고치거나 지우지 않는다
+-- 같은 수납에서 같은 요청 번호는 한 번만 남는다
+-- ---
+CREATE TABLE IF NOT EXISTS payment_transaction (
+    transaction_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NULL,
+    payment_id BIGINT NOT NULL,
+    transaction_type VARCHAR(10) NOT NULL,
+    amount BIGINT NOT NULL,
+    payment_method VARCHAR(20) NULL,
+    approval_number VARCHAR(50) NULL,
+    request_key VARCHAR(100) NULL,
+    actor_id BIGINT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (transaction_id),
+    CONSTRAINT uk_payment_transaction_request UNIQUE (payment_id, request_key)
+);
+
+-- ---
+-- add_payment_received_checked_column: 받은 금액이 실제 처리로 확인된 수납인지 표시하는 칸을 더한다
+-- 이미 있던 수납은 확인되지 않은 상태로 둔다
+-- ---
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'payment' AND column_name = 'received_checked');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE payment ADD COLUMN received_checked BIT(1) NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- ---
+-- add_payment_completion_notified_column: 수납 완료 안내를 보낸 시각을 남기는 칸을 더한다
+-- ---
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'payment' AND column_name = 'completion_notified_at');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE payment ADD COLUMN completion_notified_at DATETIME(6) NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- ---
+-- add_payment_calculation_basis_columns: 수납을 등록할 때 쓴 본인부담 비율과 계약 할인 비율을 남기는 칸을 더한다
+-- 이미 있던 수납은 값을 채우지 않는다
+-- ---
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'payment' AND column_name = 'self_pay_rate');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE payment ADD COLUMN self_pay_rate DOUBLE NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'payment' AND column_name = 'contract_discount_rate');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE payment ADD COLUMN contract_discount_rate BIGINT NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- ---
+-- create_payment_recalculation_issue_table: 다시 계산하지 못한 수납을 남기는 표를 만든다
+-- 수납 한 건에 한 줄만 두고 다시 실패하면 같은 줄을 고친다
+-- ---
+CREATE TABLE IF NOT EXISTS payment_recalculation_issue (
+    issue_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NULL,
+    payment_id BIGINT NOT NULL,
+    treatment_id BIGINT NOT NULL,
+    reason VARCHAR(30) NOT NULL,
+    status VARCHAR(10) NOT NULL,
+    failure_count INT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    resolved_at DATETIME(6) NULL,
+    PRIMARY KEY (issue_id),
+    CONSTRAINT uk_payment_recalculation_issue_payment UNIQUE (payment_id)
+);
+
+-- ---
+-- add_examination_record_cancel_columns: 검사 기록은 지우지 않고 취소 표시만 남긴다
+-- 검사 결과와 검사 일지와 혈액형 기록에 취소 시각과 취소한 사람과 취소 사유를 더한다
+-- 이미 있는 칸은 건너뛰므로 여러 번 실행해도 된다
+-- ---
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'examination_result' AND column_name = 'cancelled_at');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE examination_result ADD COLUMN cancelled_at DATETIME(6) NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'examination_result' AND column_name = 'cancelled_by');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE examination_result ADD COLUMN cancelled_by BIGINT NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'examination_result' AND column_name = 'cancel_reason');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE examination_result ADD COLUMN cancel_reason VARCHAR(200) NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'examination_journal' AND column_name = 'cancelled_at');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE examination_journal ADD COLUMN cancelled_at DATETIME(6) NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'examination_journal' AND column_name = 'cancelled_by');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE examination_journal ADD COLUMN cancelled_by BIGINT NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'examination_journal' AND column_name = 'cancel_reason');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE examination_journal ADD COLUMN cancel_reason VARCHAR(200) NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'blood_bank' AND column_name = 'cancelled_at');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE blood_bank ADD COLUMN cancelled_at DATETIME(6) NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'blood_bank' AND column_name = 'cancelled_by');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE blood_bank ADD COLUMN cancelled_by BIGINT NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'blood_bank' AND column_name = 'cancel_reason');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE blood_bank ADD COLUMN cancel_reason VARCHAR(200) NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- ---
+-- add_attendance_type_treatment_value: 근태 종류에 진료를 더한다
+-- 이미 저장된 근태 기록은 바뀌지 않는다
+-- 여러 번 실행해도 결과가 같다
+-- ---
+ALTER TABLE attendance
+    MODIFY COLUMN attendance_type ENUM('AWAY', 'CHECK_IN', 'CHECK_OUT', 'EDUCATION', 'FIELD_WORK', 'MEAL', 'TREATMENT') NOT NULL;
+
+-- ---
+-- add_attendance_latest_index: 직원별 마지막 근태를 빨리 찾도록 색인을 더한다
+-- 저장된 근태 기록은 바뀌지 않는다
+-- 같은 이름의 색인이 이미 있으면 넘어간다
+-- ---
+SET @idx_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.statistics
+    WHERE table_schema = DATABASE()
+      AND table_name = 'attendance'
+      AND index_name = 'idx_attendance_latest'
+);
+
+SET @ddl = IF(
+    @idx_exists = 0,
+    'CREATE INDEX idx_attendance_latest ON attendance (intt_cd, user_id, attendance_type, attendance_time)',
+    'SELECT ''색인 idx_attendance_latest 가 이미 있어 넘어갑니다'' AS message'
+);
+
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- ---
+-- create_shared_favorite_table: 병원마다 직원이 함께 쓰는 즐겨찾기 표를 만든다
+-- 고른 권한을 가진 직원에게만 보이도록 권한마다 한 줄을 둔다
+-- ---
+CREATE TABLE IF NOT EXISTS shared_favorite (
+    favorite_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NULL,
+    role_type VARCHAR(20) NOT NULL,
+    menu_key VARCHAR(50) NOT NULL,
+    created_date DATETIME(6) NULL,
+    last_modified_date DATETIME(6) NULL,
+    PRIMARY KEY (favorite_id),
+    CONSTRAINT uk_shared_favorite_menu UNIQUE (intt_cd, role_type, menu_key)
+);
+
+-- ---
+-- create_unhandled_notification_table: 받을 직원이 없거나 보내지 못한 업무 알림을 남기는 표를 만든다
+-- 시스템 관리자가 운영 화면에서 보고 처리한다
+-- 환자 이름과 연락처와 주민등록번호는 넣지 않고 업무 번호만 넣는다
+-- 같은 병원의 같은 알림은 한 번만 남긴다
+-- ---
+CREATE TABLE IF NOT EXISTS unhandled_notification (
+    unhandled_id BIGINT NOT NULL AUTO_INCREMENT,
+    intt_cd VARCHAR(10) NOT NULL,
+    reason VARCHAR(20) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    ref_type VARCHAR(40) NOT NULL,
+    ref_id VARCHAR(40) NOT NULL,
+    dedupe_key VARCHAR(100) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    resolved_at DATETIME(6) NULL,
+    resolved_by BIGINT NULL,
+    PRIMARY KEY (unhandled_id),
+    CONSTRAINT uk_unhandled_notification_dedupe UNIQUE (intt_cd, dedupe_key),
+    INDEX idx_unhandled_notification_open (resolved_at, intt_cd, created_at)
+);
+
+-- ---
+-- add_check_in_reservation_column: 접수에 예약 번호 칸 더하기
+-- 접수가 어느 예약으로 온 것인지 적는 칸을 접수 표에 더한다
+-- 날짜와 진료과로 짐작하면 다른 예약이 완료될 수 있어서 번호를 직접 적는다
+-- 예약 없이 온 접수는 비워 둔다
+-- 이미 있는 접수는 짐작해서 채우지 않고 비워 둔다
+-- 취소하지 않은 접수는 예약 하나에 하나만 있을 수 있다
+-- 이미 칸이나 색인이 있으면 아무것도 하지 않고 넘어간다
+-- ---
+SET @column_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'check_in'
+      AND COLUMN_NAME = 'reservation_id'
+);
+
+SET @add_column = IF(
+    @column_exists = 0,
+    'ALTER TABLE check_in ADD COLUMN reservation_id BIGINT NULL COMMENT ''예약 번호 예약 없이 온 접수는 비워 둔다''',
+    'SELECT 1'
+);
+
+PREPARE add_column_statement FROM @add_column;
+EXECUTE add_column_statement;
+DEALLOCATE PREPARE add_column_statement;
+
+SET @index_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'check_in'
+      AND INDEX_NAME = 'uk_checkin_reservation'
+);
+
+SET @add_index = IF(
+    @index_exists = 0,
+    'ALTER TABLE check_in ADD UNIQUE KEY uk_checkin_reservation (reservation_id, dup_slot)',
+    'SELECT 1'
+);
+
+PREPARE add_index_statement FROM @add_index;
+EXECUTE add_index_statement;
+DEALLOCATE PREPARE add_index_statement;
+
+-- ---
+-- add_check_in_reservation_foreign_key: 접수의 예약 번호가 실제 예약만 가리키게 하기
+-- 없는 예약 번호가 접수에 적히지 않도록 접수 표와 예약 표를 묶는다
+-- 접수가 가리키는 예약은 지울 수 없다
+-- 이미 묶여 있으면 아무것도 하지 않고 넘어간다
+-- ---
+SET @key_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.TABLE_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'check_in'
+      AND CONSTRAINT_NAME = 'fk_check_in_reservation'
+);
+
+SET @add_key = IF(
+    @key_exists = 0,
+    'ALTER TABLE check_in ADD CONSTRAINT fk_check_in_reservation FOREIGN KEY (reservation_id) REFERENCES reservation (reservation_id)',
+    'SELECT 1'
+);
+
+PREPARE add_key_statement FROM @add_key;
+EXECUTE add_key_statement;
+DEALLOCATE PREPARE add_key_statement;
+
+-- ---
+-- create_token_revocation_table: 토큰 폐기 기록 표 만들기
+-- 로그아웃하거나 정지한 로그인을 다시 쓰지 못하게 적어 둔다
+-- 요청이 올 때마다 이 표를 보고 거절할지 정한다
+-- 토큰 내용은 적지 않고 로그인마다 새로 만든 번호만 적는다
+-- 기한이 지난 줄은 매일 새벽에 지운다
+-- 이미 표가 있으면 아무것도 하지 않는다
+-- ---
+CREATE TABLE IF NOT EXISTS token_revocation (
+    revocation_key  VARCHAR(40) NOT NULL COMMENT 'S 로 시작하면 로그인 번호 U 로 시작하면 직원 번호',
+    user_id         BIGINT      NOT NULL COMMENT '직원 번호',
+    revoked_at_ms   BIGINT      NOT NULL COMMENT '폐기한 시각 1970년부터 센 밀리초',
+    expires_at_ms   BIGINT      NOT NULL COMMENT '이 줄을 지워도 되는 시각 1970년부터 센 밀리초',
+    PRIMARY KEY (revocation_key),
+    KEY idx_token_revocation_expires (expires_at_ms)
+) COMMENT = '토큰 폐기 기록';
+
+-- ---
+-- create_work_site_table: 업무 사이트 표 만들기
+-- 업무에 도움이 되는 사이트의 이름과 주소를 병원마다 적어 둔다
+-- 등록한 사이트는 그 병원의 즐겨찾기에 나온다
+-- 예전 즐겨찾기 표와 그 안의 자료는 건드리지 않는다
+-- 이미 표가 있으면 아무것도 하지 않는다
+-- ---
+CREATE TABLE IF NOT EXISTS work_site (
+    site_id            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '사이트 번호',
+    intt_cd            VARCHAR(10)  NOT NULL COMMENT '병원 코드',
+    site_name          VARCHAR(50)  NOT NULL COMMENT '화면에 보이는 이름',
+    site_url           VARCHAR(500) NOT NULL COMMENT '사이트 주소',
+    created_date       DATETIME(6)  NULL COMMENT '등록한 때',
+    last_modified_date DATETIME(6)  NULL COMMENT '마지막으로 바꾼 때',
+    PRIMARY KEY (site_id),
+    KEY idx_work_site_institution (intt_cd, site_id)
+) COMMENT = '업무 사이트';
+
+-- ---
+-- create_work_site_role_table: 업무 사이트를 볼 권한 표 만들기
+-- 사이트마다 어느 권한의 직원에게 보일지 적어 둔다
+-- 한 사이트를 여러 권한에 보이려면 권한마다 한 줄을 둔다
+-- 이미 표가 있으면 아무것도 하지 않는다
+-- ---
+CREATE TABLE IF NOT EXISTS work_site_role (
+    site_id   BIGINT      NOT NULL COMMENT '사이트 번호',
+    role_type VARCHAR(20) NOT NULL COMMENT '볼 수 있는 권한',
+    PRIMARY KEY (site_id, role_type),
+    CONSTRAINT fk_work_site_role_site FOREIGN KEY (site_id) REFERENCES work_site (site_id)
+) COMMENT = '업무 사이트를 볼 권한';
+
+-- ---
+-- create_work_schedule_table: 내 일정 표 만들기
+-- 직원이 스스로 적는 개인 일정과 교육 일정과 출장 일정을 담는다
+-- 적은 사람만 볼 수 있고 병원마다 따로 담는다
+-- 휴진과 진료 예약은 이미 다른 표에 있으므로 여기에 담지 않는다
+-- 여기에 적어도 출근이나 퇴근 같은 근태는 바뀌지 않는다
+-- 취소한 일정은 지우지 않고 취소한 때를 적어 둔다
+-- 이미 표가 있으면 아무것도 하지 않는다
+-- ---
+CREATE TABLE IF NOT EXISTS work_schedule (
+    schedule_id        BIGINT       NOT NULL AUTO_INCREMENT COMMENT '일정 번호',
+    intt_cd            VARCHAR(10)  NOT NULL COMMENT '병원 코드',
+    user_id            BIGINT       NOT NULL COMMENT '일정을 적은 직원 번호',
+    schedule_type      VARCHAR(20)  NOT NULL COMMENT '개인과 교육과 출장 구분',
+    title              VARCHAR(100) NOT NULL COMMENT '제목',
+    place              VARCHAR(100) NULL COMMENT '장소',
+    memo               VARCHAR(500) NULL COMMENT '메모',
+    start_at           DATETIME(6)  NOT NULL COMMENT '시작하는 때',
+    end_at             DATETIME(6)  NOT NULL COMMENT '끝나는 때',
+    cancelled_at       DATETIME(6)  NULL COMMENT '취소한 때',
+    created_date       DATETIME(6)  NULL COMMENT '등록한 때',
+    last_modified_date DATETIME(6)  NULL COMMENT '마지막으로 바꾼 때',
+    PRIMARY KEY (schedule_id),
+    KEY idx_work_schedule_owner (intt_cd, user_id, start_at)
+) COMMENT = '내 일정';
+
+-- ---
+-- create_leave_history_table: 휴진 처리 이력 표 만들기
+-- 휴진을 승인하거나 거절하거나 승인을 취소할 때마다 한 줄씩 쌓는다
+-- 누가 언제 처리했는지와 취소한 까닭을 남긴다
+-- 한 번 적은 줄은 고치거나 지우지 않는다
+-- 이 표를 만들기 전에 처리한 휴진은 감사 기록에서만 볼 수 있다
+-- 이미 표가 있으면 아무것도 하지 않는다
+-- ---
+CREATE TABLE IF NOT EXISTS leave_history (
+    history_id  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '이력 번호',
+    intt_cd     VARCHAR(10)  NOT NULL COMMENT '병원 코드',
+    leave_id    BIGINT       NOT NULL COMMENT '휴진 번호',
+    action      VARCHAR(20)  NOT NULL COMMENT '승인과 거절과 취소 구분',
+    actor_id    BIGINT       NOT NULL COMMENT '처리한 직원 번호',
+    reason      VARCHAR(200) NULL COMMENT '취소한 까닭',
+    occurred_at DATETIME(6)  NOT NULL COMMENT '처리한 때',
+    PRIMARY KEY (history_id),
+    KEY idx_leave_history_leave (leave_id)
+) COMMENT = '휴진 처리 이력';

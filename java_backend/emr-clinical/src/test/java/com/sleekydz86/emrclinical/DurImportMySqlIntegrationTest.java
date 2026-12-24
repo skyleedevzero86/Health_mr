@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.emrclinical.prescription.dur.service.DurImportResult;
@@ -33,7 +34,6 @@ class DurImportMySqlIntegrationTest {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DurImportMySqlIntegrationTest.class);
 
-    private static final Path MIGRATION_DIR = Path.of("..", "db", "mysql", "migration");
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("health_mr_dur_test")
@@ -53,14 +53,14 @@ class DurImportMySqlIntegrationTest {
                 MYSQL.getUsername(), MYSQL.getPassword());
         jdbcTemplate = new JdbcTemplate(dataSource);
         try (Connection connection = dataSource.getConnection()) {
-            runMigration(connection, "V4__Create_dur_contraindication_table.sql");
-            runMigration(connection, "V5__Create_drug_code_mapping_table.sql");
+            runMigration(connection, "create_dur_contraindication_table");
+            runMigration(connection, "create_drug_code_mapping_table");
         }
     }
 
     private static void runMigration(Connection connection, String fileName) {
         ScriptUtils.executeSqlScript(connection,
-                new EncodedResource(new FileSystemResource(MIGRATION_DIR.resolve(fileName)), StandardCharsets.UTF_8));
+                new EncodedResource(new FileSystemResource(MigrationSql.upgrade(fileName)), StandardCharsets.UTF_8));
     }
 
     private DurImportService service() {
@@ -87,8 +87,8 @@ class DurImportMySqlIntegrationTest {
 
         // when
         try (Connection connection = dataSource.getConnection()) {
-            runMigration(connection, "V4__Create_dur_contraindication_table.sql");
-            runMigration(connection, "V5__Create_drug_code_mapping_table.sql");
+            runMigration(connection, "create_dur_contraindication_table");
+            runMigration(connection, "create_drug_code_mapping_table");
         }
         List<String> tables = jdbcTemplate.queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()", String.class);

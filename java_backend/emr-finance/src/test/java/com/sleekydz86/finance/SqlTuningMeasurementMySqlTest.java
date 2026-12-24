@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledWhenContainersAllowed;
 import com.sleekydz86.core.lock.service.DistributedLockService;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
@@ -52,13 +53,12 @@ class SqlTuningMeasurementMySqlTest {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SqlTuningMeasurementMySqlTest.class);
 
-    private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
     private static final List<String> INDEX_MIGRATIONS = List.of(
-            "V11__Add_payment_lookup_indexes.sql",
-            "V12__Add_prescription_date_index.sql",
-            "V13__Add_audit_log_entity_index.sql",
-            "V14__Add_check_in_status_date_index.sql",
-            "V15__Add_treatment_status_date_index.sql");
+            "add_payment_lookup_indexes",
+            "add_prescription_date_index",
+            "add_audit_log_entity_index",
+            "add_check_in_status_date_index",
+            "add_treatment_status_date_index");
     private static final int RUNS = 7;
     private static final String ANOMALY = java.util.Optional.ofNullable(System.getenv("SQLTUNE_ANOMALY")).orElse("rare");
     private static final String PAYMENT_DAY_BEFORE = "SELECT payment_id FROM payment "
@@ -138,11 +138,11 @@ class SqlTuningMeasurementMySqlTest {
         Set<Long> paymentBefore = idSet(jdbc, PAYMENT_DAY_BEFORE);
         Set<Long> prescriptionBefore = idSet(jdbc, PRESCRIPTION_DAY_BEFORE);
         for (String file : INDEX_MIGRATIONS) {
-            runScript(Files.readString(MIGRATIONS.resolve(file), StandardCharsets.UTF_8));
+            runScript(Files.readString(MigrationSql.upgrade(file), StandardCharsets.UTF_8));
         }
         Map<String, Integer> indexCountAfterFirst = indexCounts(jdbc);
         for (String file : INDEX_MIGRATIONS) {
-            runScript(Files.readString(MIGRATIONS.resolve(file), StandardCharsets.UTF_8));
+            runScript(Files.readString(MigrationSql.upgrade(file), StandardCharsets.UTF_8));
         }
         Map<String, Integer> indexCountAfterSecond = indexCounts(jdbc);
         for (String table : List.of("payment", "prescription", "audit_log", "check_in", "treatments")) {

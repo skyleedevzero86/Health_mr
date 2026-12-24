@@ -95,7 +95,7 @@ public class PatientPassportEncryptionMigrationRunner implements ApplicationRunn
             return PassportMigrationResult.stopped(PassportMigrationResult.Outcome.NOT_STARTED_KEYS_NOT_VERIFIED);
         }
         if (!schemaReady()) {
-            log.error("여권 열 길이 500 이상과 버전 열이 필요합니다 V25 와 V26 을 먼저 적용하세요");
+            log.error("여권 열 길이 500 이상과 버전 열이 필요합니다 db/upgrade/mysql/up2__base.sql 의 환자 여권번호 절을 먼저 적용하세요");
             return PassportMigrationResult.stopped(PassportMigrationResult.Outcome.NOT_STARTED_SCHEMA_NOT_READY);
         }
 

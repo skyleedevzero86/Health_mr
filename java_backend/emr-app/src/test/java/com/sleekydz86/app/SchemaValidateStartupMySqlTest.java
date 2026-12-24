@@ -1,5 +1,6 @@
 package com.sleekydz86.app;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.BeforeAll;
@@ -30,10 +31,9 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 class SchemaValidateStartupMySqlTest {
 
     private static final String DATABASE = "schema_validate";
-    private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
-    private static final String V25 = "V25__Modify_patient_passport_column_length.sql";
-    private static final String V26 = "V26__Add_patient_passport_enc_version_column.sql";
-    private static final String V27 = "V27__Create_encryption_key_check_table.sql";
+    private static final String PASSPORT_LENGTH = "modify_patient_passport_column_length";
+    private static final String PASSPORT_VERSION = "add_patient_passport_enc_version_column";
+    private static final String KEY_CHECK = "create_encryption_key_check_table";
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName(DATABASE)
@@ -61,10 +61,10 @@ class SchemaValidateStartupMySqlTest {
     }
 
     @Test
-    @DisplayName("V25 V26 V27을 실제 SQL로 적용한 스키마에서 validate 설정으로 전체 앱이 기동하고 스키마를 바꾸지 않는다")
+    @DisplayName("여권 열과 키 확인 표 SQL을 실제로 적용한 스키마에서 validate 설정으로 전체 앱이 기동하고 스키마를 바꾸지 않는다")
     void appStartsWithValidateAfterRealMigrations() throws Exception {
         // given
-        applyMigrations(V25, V26, V27);
+        applyMigrations(PASSPORT_LENGTH, PASSPORT_VERSION, KEY_CHECK);
         List<String> before = schemaSnapshot();
 
         // when
@@ -83,10 +83,10 @@ class SchemaValidateStartupMySqlTest {
     }
 
     @Test
-    @DisplayName("V26을 빼면 validate 기동이 버전 열이 없다는 이유로 실패하고 스키마를 고치지 않는다")
-    void missingV26FailsValidateStartup() throws Exception {
+    @DisplayName("여권 버전 열 SQL을 빼면 validate 기동이 버전 열이 없다는 이유로 실패하고 스키마를 고치지 않는다")
+    void missingPassportVersionFailsValidateStartup() throws Exception {
         // given
-        applyMigrations(V25, V27);
+        applyMigrations(PASSPORT_LENGTH, KEY_CHECK);
         List<String> before = schemaSnapshot();
 
         // when
@@ -100,10 +100,10 @@ class SchemaValidateStartupMySqlTest {
     }
 
     @Test
-    @DisplayName("V27을 빼면 validate 기동이 키 확인 표가 없다는 이유로 실패하고 표를 만들지 않는다")
-    void missingV27FailsValidateStartup() throws Exception {
+    @DisplayName("키 확인 표 SQL을 빼면 validate 기동이 키 확인 표가 없다는 이유로 실패하고 표를 만들지 않는다")
+    void missingKeyCheckFailsValidateStartup() throws Exception {
         // given
-        applyMigrations(V25, V26);
+        applyMigrations(PASSPORT_LENGTH, PASSPORT_VERSION);
         List<String> before = schemaSnapshot();
 
         // when
@@ -117,10 +117,10 @@ class SchemaValidateStartupMySqlTest {
     }
 
     @Test
-    @DisplayName("V25를 빼도 validate는 열 길이를 보지 않아 통과하므로 열 길이는 따로 확인해야 한다")
-    void validateDoesNotCatchMissingV25ColumnLength() throws Exception {
+    @DisplayName("여권 열 길이 SQL을 빼도 validate는 열 길이를 보지 않아 통과하므로 열 길이는 따로 확인해야 한다")
+    void validateDoesNotCatchMissingPassportColumnLength() throws Exception {
         // given
-        applyMigrations(V26, V27);
+        applyMigrations(PASSPORT_VERSION, KEY_CHECK);
 
         // when
         Throwable thrown = catchThrowable(() -> {
@@ -135,13 +135,17 @@ class SchemaValidateStartupMySqlTest {
     }
 
     private static ConfigurableApplicationContext start(String ddlAuto) {
+        return start(MYSQL, ddlAuto);
+    }
+
+    static ConfigurableApplicationContext start(MySqlTarget target, String ddlAuto) {
         List<String> args = new ArrayList<>(List.of(
                 "--spring.profiles.active=test",
-                "--spring.datasource.mysql.url=" + MYSQL.getJdbcUrl(),
-                "--spring.datasource.mysql.jdbc-url=" + MYSQL.getJdbcUrl(),
-                "--spring.datasource.mysql.username=" + MYSQL.getUsername(),
-                "--spring.datasource.mysql.password=" + MYSQL.getPassword(),
-                "--spring.datasource.mysql.driver-class-name=" + MYSQL.getDriverClassName(),
+                "--spring.datasource.mysql.url=" + target.getJdbcUrl(),
+                "--spring.datasource.mysql.jdbc-url=" + target.getJdbcUrl(),
+                "--spring.datasource.mysql.username=" + target.getUsername(),
+                "--spring.datasource.mysql.password=" + target.getPassword(),
+                "--spring.datasource.mysql.driver-class-name=" + target.getDriverClassName(),
                 "--spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQLDialect",
                 "--spring.jpa.hibernate.ddl-auto=" + ddlAuto,
                 "--spring.main.allow-bean-definition-overriding=true",
@@ -178,7 +182,7 @@ class SchemaValidateStartupMySqlTest {
     private void applyMigrations(String... files) throws Exception {
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             for (String file : files) {
-                Path path = MIGRATIONS.resolve(file).toAbsolutePath().normalize();
+                Path path = MigrationSql.upgrade(file);
                 assertThat(Files.exists(path)).as(path.toString()).isTrue();
                 StringBuilder body = new StringBuilder();
                 for (String line : Files.readAllLines(path)) {

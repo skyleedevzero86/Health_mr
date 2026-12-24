@@ -206,7 +206,7 @@ class PatientRrnConcurrencyMySqlTest {
     }
 
     @Test
-    @DisplayName("기동 점검은 카운터 줄이 없으면 V23 실행이 필요하다는 ERROR를 남기고 기동을 막지 않는다")
+    @DisplayName("기동 점검은 카운터 줄이 없으면 시작값 SQL 실행이 필요하다는 ERROR를 남기고 기동을 막지 않는다")
     void startupCheckReportsMissingCounter() {
         // given
         new JdbcTemplate(dataSource).update("DELETE FROM patient_number_counter");
@@ -216,7 +216,7 @@ class PatientRrnConcurrencyMySqlTest {
 
         // then
         assertThat(events).anyMatch(event -> event.getLevel() == ch.qos.logback.classic.Level.ERROR
-                && event.getFormattedMessage().contains("카운터 줄이 없") && event.getFormattedMessage().contains("V23"));
+                && event.getFormattedMessage().contains("카운터 줄이 없") && event.getFormattedMessage().contains("up2__base.sql"));
     }
 
     @Test

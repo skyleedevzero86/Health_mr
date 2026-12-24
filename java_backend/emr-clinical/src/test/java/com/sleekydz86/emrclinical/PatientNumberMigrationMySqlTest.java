@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,10 +24,9 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 @EnabledOnMySqlTarget
 class PatientNumberMigrationMySqlTest {
 
-    private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
-    private static final String V22 = "V22__Create_patient_number_counter_table.sql";
-    private static final String V23 = "V23__Insert_patient_number_counter_start_value.sql";
-    private static final String V24 = "V24__Add_patient_rrn_hmac_unique_index.sql";
+    private static final String NUMBER_COUNTER = "create_patient_number_counter_table";
+    private static final String START_VALUE = "insert_patient_number_counter_start_value";
+    private static final String RRN_UNIQUE = "add_patient_rrn_hmac_unique_index";
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("patient_number")
@@ -38,7 +38,7 @@ class PatientNumberMigrationMySqlTest {
     }
 
     private void run(Statement statement, String file) throws Exception {
-        Path path = MIGRATIONS.resolve(file).toAbsolutePath().normalize();
+        Path path = MigrationSql.upgrade(file);
         assertThat(Files.exists(path)).as(path.toString()).isTrue();
         StringBuilder body = new StringBuilder();
         for (String line : Files.readAllLines(path)) {
@@ -80,12 +80,12 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V22가 만든 카운터 표의 열 종류가 엔티티와 같다")
+    @DisplayName("카운터 표 SQL이 만든 카운터 표의 열 종류가 엔티티와 같다")
     void counterTableMatchesEntity() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            run(statement, V22);
-            run(statement, V22);
+            run(statement, NUMBER_COUNTER);
+            run(statement, NUMBER_COUNTER);
 
             // when
             StringBuilder columns = new StringBuilder();
@@ -105,16 +105,16 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V23은 환자 동의서 문서 감사 기록의 번호 가운데 가장 큰 값으로 시작하고 다시 실행해도 같다")
+    @DisplayName("시작값 SQL은 환자 동의서 문서 감사 기록의 번호 가운데 가장 큰 값으로 시작하고 다시 실행해도 같다")
     void startValueIsLargestNumberAcrossSources() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            run(statement, V22);
+            run(statement, NUMBER_COUNTER);
 
             // when
-            run(statement, V23);
+            run(statement, START_VALUE);
             long first = queryLong(statement, "SELECT current_value FROM patient_number_counter WHERE counter_name = 'patient'");
-            run(statement, V23);
+            run(statement, START_VALUE);
             long second = queryLong(statement, "SELECT current_value FROM patient_number_counter WHERE counter_name = 'patient'");
 
             // then
@@ -125,7 +125,7 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("네 출처 가운데 어느 하나만 가장 커도 V23은 그 값으로 시작하고 모두 비면 0이며 한도를 넘으면 한도로 맞춘다")
+    @DisplayName("네 출처 가운데 어느 하나만 가장 커도 시작값 SQL은 그 값으로 시작하고 모두 비면 0이며 한도를 넘으면 한도로 맞춘다")
     void eachSourceCanSetStartValue() throws Exception {
         // given
         String[][] cases = {
@@ -137,7 +137,7 @@ class PatientNumberMigrationMySqlTest {
                 {"INSERT INTO patient (patient_no, rrn_hmac) VALUES (100000005, 'y')", "99999999"}
         };
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            run(statement, V22);
+            run(statement, NUMBER_COUNTER);
             for (String[] testCase : cases) {
                 for (String table : new String[]{"patient_number_counter", "patient", "consent_instances",
                         "medical_documents", "audit_log"}) {
@@ -146,7 +146,7 @@ class PatientNumberMigrationMySqlTest {
                 statement.execute(testCase[0]);
 
                 // when
-                run(statement, V23);
+                run(statement, START_VALUE);
 
                 // then
                 assertThat(queryLong(statement, "SELECT current_value FROM patient_number_counter"))
@@ -156,17 +156,17 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V23을 다시 실행해도 이미 올라간 카운터를 내리지 않고 바꾼 시각도 그대로 둔다")
+    @DisplayName("시작값 SQL을 다시 실행해도 이미 올라간 카운터를 내리지 않고 바꾼 시각도 그대로 둔다")
     void rerunNeverLowersCounter() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            run(statement, V22);
-            run(statement, V23);
+            run(statement, NUMBER_COUNTER);
+            run(statement, START_VALUE);
             statement.execute("UPDATE patient_number_counter SET current_value = 50, "
                     + "updated_at = '2026-01-01 00:00:00' WHERE counter_name = 'patient'");
 
             // when
-            run(statement, V23);
+            run(statement, START_VALUE);
 
             // then
             assertThat(queryLong(statement, "SELECT current_value FROM patient_number_counter")).isEqualTo(50L);
@@ -182,8 +182,8 @@ class PatientNumberMigrationMySqlTest {
     void counterRangeIsChecked() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            run(statement, V22);
-            run(statement, V23);
+            run(statement, NUMBER_COUNTER);
+            run(statement, START_VALUE);
 
             // when
             Throwable over = catchThrowable(() -> statement.execute(
@@ -199,12 +199,12 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("V24를 두 번 실행해도 안전하고 같은 주민번호 해시는 거부하며 빈 해시는 여러 줄 허용한다")
+    @DisplayName("중복 금지 SQL을 두 번 실행해도 안전하고 같은 주민번호 해시는 거부하며 빈 해시는 여러 줄 허용한다")
     void uniqueIndexRejectsSameHash() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            run(statement, V24);
-            run(statement, V24);
+            run(statement, RRN_UNIQUE);
+            run(statement, RRN_UNIQUE);
 
             // when
             Throwable duplicate = catchThrowable(() -> statement.execute(
@@ -221,14 +221,14 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("이미 같은 주민번호 해시가 두 줄 있으면 V24는 실패하고 인덱스를 만들지 않는다")
+    @DisplayName("이미 같은 주민번호 해시가 두 줄 있으면 중복 금지 SQL은 실패하고 인덱스를 만들지 않는다")
     void uniqueIndexFailsWhenDuplicatesExist() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             statement.execute("INSERT INTO patient (patient_no, rrn_hmac) VALUES (20, 'a')");
 
             // when
-            Throwable thrown = catchThrowable(() -> run(statement, V24));
+            Throwable thrown = catchThrowable(() -> run(statement, RRN_UNIQUE));
 
             // then
             assertThat(thrown).isInstanceOf(SQLException.class);
@@ -245,14 +245,14 @@ class PatientNumberMigrationMySqlTest {
             "CREATE UNIQUE INDEX uk_patient_rrn_hmac ON patient (rrn_hmac, patient_no)",
             "CREATE UNIQUE INDEX uk_patient_rrn_hmac ON patient (rrn_hmac(10))"
     })
-    @DisplayName("같은 이름이지만 유니크가 아니거나 열이나 순서나 길이가 다른 인덱스가 있으면 V24는 넘어가지 않고 실패한다")
+    @DisplayName("같은 이름이지만 유니크가 아니거나 열이나 순서나 길이가 다른 인덱스가 있으면 중복 금지 SQL은 넘어가지 않고 실패한다")
     void uniqueIndexFailsWhenSameNameHasWrongShape(String wrongIndex) throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             statement.execute(wrongIndex);
 
             // when
-            Throwable thrown = catchThrowable(() -> run(statement, V24));
+            Throwable thrown = catchThrowable(() -> run(statement, RRN_UNIQUE));
 
             // then
             assertThat(thrown).isInstanceOf(SQLException.class).hasMessageContaining("uk_patient_rrn_hmac");
@@ -260,14 +260,14 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("올바른 모양의 인덱스가 이미 있으면 V24는 그대로 넘어간다")
+    @DisplayName("올바른 모양의 인덱스가 이미 있으면 중복 금지 SQL은 그대로 넘어간다")
     void uniqueIndexWithRightShapeIsKept() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             statement.execute("CREATE UNIQUE INDEX uk_patient_rrn_hmac ON patient (rrn_hmac)");
 
             // when
-            run(statement, V24);
+            run(statement, RRN_UNIQUE);
 
             // then
             assertThat(queryLong(statement, "SELECT COUNT(*) FROM information_schema.statistics "
@@ -278,18 +278,18 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("주민번호는 있는데 해시가 빈 행이 있으면 V24는 백필이 먼저라는 이름의 오류로 실패하고 인덱스를 만들지 않는다")
+    @DisplayName("주민번호는 있는데 해시가 빈 행이 있으면 중복 금지 SQL은 백필이 먼저라는 이름의 오류로 실패하고 인덱스를 만들지 않는다")
     void uniqueIndexFailsWhenRowsLackHash() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             statement.execute("INSERT INTO patient (patient_no, patient_rrn, rrn_hmac) VALUES (30, 'cipher-text', NULL)");
 
             // when
-            Throwable thrown = catchThrowable(() -> run(statement, V24));
+            Throwable thrown = catchThrowable(() -> run(statement, RRN_UNIQUE));
 
             // then
             assertThat(thrown).isInstanceOf(SQLException.class)
-                    .hasMessageContaining("rrn_hmac_backfill_required_before_v24");
+                    .hasMessageContaining("rrn_hmac_backfill_required_before_unique_index");
             assertThat(queryLong(statement, "SELECT COUNT(*) FROM information_schema.statistics "
                     + "WHERE table_schema = DATABASE() AND table_name = 'patient' "
                     + "AND index_name = 'uk_patient_rrn_hmac'")).isZero();
@@ -297,14 +297,14 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("주민번호와 해시가 모두 빈 행은 백필 대상이 아니므로 V24를 막지 않는다")
-    void rowsWithoutRrnDoNotBlockV24() throws Exception {
+    @DisplayName("주민번호와 해시가 모두 빈 행은 백필 대상이 아니므로 중복 금지 SQL을 막지 않는다")
+    void rowsWithoutRrnDoNotBlockUniqueIndex() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             statement.execute("INSERT INTO patient (patient_no, patient_rrn, rrn_hmac) VALUES (31, NULL, NULL), (32, '', NULL)");
 
             // when
-            run(statement, V24);
+            run(statement, RRN_UNIQUE);
 
             // then
             assertThat(queryLong(statement, "SELECT COUNT(*) FROM information_schema.statistics "
@@ -314,15 +314,15 @@ class PatientNumberMigrationMySqlTest {
     }
 
     @Test
-    @DisplayName("맞는 모양의 인덱스가 이미 있으면 해시가 빈 줄이 있어도 V24 재실행은 멈추지 않는다")
+    @DisplayName("맞는 모양의 인덱스가 이미 있으면 해시가 빈 줄이 있어도 중복 금지 SQL 재실행은 멈추지 않는다")
     void rerunWithExistingIndexIsNotBlockedByRowsLackingHash() throws Exception {
         // given
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            run(statement, V24);
+            run(statement, RRN_UNIQUE);
             statement.execute("INSERT INTO patient (patient_no, patient_rrn, rrn_hmac) VALUES (33, 'cipher-text', NULL)");
 
             // when
-            run(statement, V24);
+            run(statement, RRN_UNIQUE);
 
             // then
             assertThat(queryLong(statement, "SELECT COUNT(*) FROM information_schema.statistics "

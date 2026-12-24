@@ -1,5 +1,6 @@
 package com.sleekydz86.care.consent;
 
+import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.care.consent.repository.ConsentInstanceRepository;
@@ -26,7 +27,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledOnMySqlTarget
 class ConsentMigrationMySqlTest {
 
-    private static final Path MIGRATIONS = Path.of("..", "db", "mysql", "migration");
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4")
             .withDatabaseName("consent_migration")
@@ -36,7 +36,7 @@ class ConsentMigrationMySqlTest {
     private static final String STATUS_COLUMN_QUERY = "SELECT column_type, is_nullable, column_default, "
             + "character_set_name, collation_name, extra, column_comment FROM information_schema.columns "
             + "WHERE table_schema = DATABASE() AND table_name = 'consent_instances' AND column_name = 'status'";
-    private static Map<String, String> statusColumnBeforeV21;
+    private static Map<String, String> statusColumnBeforeComment;
 
     private static Map<String, String> readStatusColumn(java.sql.Statement statement) throws java.sql.SQLException {
         try (java.sql.ResultSet rows = statement.executeQuery(STATUS_COLUMN_QUERY)) {
@@ -58,16 +58,16 @@ class ConsentMigrationMySqlTest {
         try (java.sql.Connection connection = java.sql.DriverManager.getConnection(
                 MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
              java.sql.Statement statement = connection.createStatement()) {
-            for (String file : new String[]{"V16__Create_consent_template_table.sql",
-                    "V17__Create_consent_instance_table.sql", "V18__Create_consent_signature_table.sql",
-                    "V19__Add_consent_document_version_column.sql",
+            for (String file : new String[]{"create_consent_template_table",
+                    "create_consent_instance_table", "create_consent_signature_table",
+                    "add_consent_document_version_column",
                     "SNAPSHOT",
-                    "V21__Update_consent_status_column_comment.sql", "V21__Update_consent_status_column_comment.sql"}) {
+                    "update_consent_status_column_comment", "update_consent_status_column_comment"}) {
                 if (file.equals("SNAPSHOT")) {
-                    statusColumnBeforeV21 = readStatusColumn(statement);
+                    statusColumnBeforeComment = readStatusColumn(statement);
                     continue;
                 }
-                Path path = MIGRATIONS.resolve(file).toAbsolutePath().normalize();
+                Path path = MigrationSql.upgrade(file);
                 assertThat(Files.exists(path)).as(path.toString()).isTrue();
                 StringBuilder body = new StringBuilder();
                 for (String line : Files.readAllLines(path)) {
@@ -111,7 +111,7 @@ class ConsentMigrationMySqlTest {
     private javax.sql.DataSource dataSource;
 
     @Test
-    @DisplayName("V21을 두 번 실행한 뒤에도 상태 열은 설명만 바뀌고 종류 기본값 문자셋 정렬은 실행 전과 같다")
+    @DisplayName("상태 열 설명 SQL을 두 번 실행한 뒤에도 상태 열은 설명만 바뀌고 종류 기본값 문자셋 정렬은 실행 전과 같다")
     void statusColumnOnlyCommentChanged() throws Exception {
         // given
         Map<String, String> after;
@@ -123,19 +123,19 @@ class ConsentMigrationMySqlTest {
         }
 
         // then
-        Map<String, String> beforeWithoutComment = new java.util.LinkedHashMap<>(statusColumnBeforeV21);
+        Map<String, String> beforeWithoutComment = new java.util.LinkedHashMap<>(statusColumnBeforeComment);
         Map<String, String> afterWithoutComment = new java.util.LinkedHashMap<>(after);
         beforeWithoutComment.remove("column_comment");
         afterWithoutComment.remove("column_comment");
         assertThat(afterWithoutComment).isEqualTo(beforeWithoutComment);
-        assertThat(statusColumnBeforeV21.get("column_comment")).doesNotContain("취소");
+        assertThat(statusColumnBeforeComment.get("column_comment")).doesNotContain("취소");
         assertThat(after.get("column_comment")).isEqualTo("발행 서명 확정 대체 취소");
         assertThat(after.get("column_type")).isEqualTo("varchar(20)");
         assertThat(after.get("is_nullable")).isEqualTo("NO");
     }
 
     @Test
-    @DisplayName("V16부터 V19와 V21까지 적용한 표가 엔티티 매핑 검증을 통과한다")
+    @DisplayName("동의서 SQL을 모두 적용한 표가 엔티티 매핑 검증을 통과한다")
     void migrationsMatchEntityMapping() {
         // given when then
         assertThat(templateRepository.count()).isZero();

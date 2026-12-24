@@ -23,7 +23,7 @@ public class PatientNumberCounterStartupCheck implements ApplicationRunner {
         try {
             Optional<PatientNumberCounterEntity> counter = counterRepository.findById(PatientNumberCounterEntity.PATIENT);
             if (counter.isEmpty()) {
-                log.error("환자 번호 카운터 줄이 없어 환자 등록이 모두 실패합니다. V23 마이그레이션 실행이 필요합니다.");
+                log.error("환자 번호 카운터 줄이 없어 환자 등록이 모두 실패합니다. 새 데이터베이스는 ms5__insert.sql 을 실행하고 기존 데이터베이스는 db/upgrade/mysql/up2__base.sql 의 환자 번호 카운터 시작값 넣기 절을 실행해야 합니다.");
                 return;
             }
             long current = counter.get().getCurrentValue();
@@ -31,7 +31,7 @@ public class PatientNumberCounterStartupCheck implements ApplicationRunner {
                     .createNativeQuery("SELECT COALESCE(MAX(patient_no), 0) FROM patient")
                     .getSingleResult()).longValue();
             if (current < maxPatientNo) {
-                log.error("환자 번호 카운터 {} 가 최대 환자 번호 {} 보다 낮아 등록이 실패합니다. V23 재실행이 필요합니다.",
+                log.error("환자 번호 카운터 {} 가 최대 환자 번호 {} 보다 낮아 등록이 실패합니다. db/upgrade/mysql/up2__base.sql 의 환자 번호 카운터 시작값 넣기 절을 다시 실행해야 합니다.",
                         current, maxPatientNo);
                 return;
             }
