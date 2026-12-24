@@ -147,7 +147,7 @@ class ConsentConfirmDocumentIsolationTest {
         };
         service = new ConsentService(instanceRepository, signatureRepository, mock(ConsentTemplateRepository.class),
                 templateService, pdfRenderer, documentService, patientRepository, mock(TreatmentRepository.class),
-                userRepository, mock(AuditService.class), new TransactionTemplate(transactionManager));
+                userRepository, mock(com.sleekydz86.domain.institution.service.InstitutionService.class), mock(AuditService.class), new TransactionTemplate(transactionManager));
     }
 
     @AfterEach

@@ -665,8 +665,8 @@ class MySqlConcurrencyIntegrationTest {
     }
 
     @Test
-    @DisplayName("concurrent complete and cancel of one pending check-in never both succeed")
-    void concurrentCheckInCompleteAndCancelNeverBothSucceed() throws Exception {
+    @DisplayName("접수 완료와 취소가 겹쳐도 취소는 항상 이기고 취소된 접수가 완료로 되살아나지 않는다")
+    void concurrentCheckInCompleteAndCancelAlwaysEndsCancelled() throws Exception {
         // given
         int rounds = 10;
         List<String> violations = new ArrayList<>();
@@ -698,10 +698,11 @@ class MySqlConcurrencyIntegrationTest {
                 completed = succeeded(complete);
                 cancelled = succeeded(cancel);
             }
-            CheckInStatus finalStatus = checkInService.getCheckInById(checkInId).getCheckInStatus();
-            if (completed == cancelled
-                    || (completed && finalStatus != CheckInStatus.COMPLETED)
-                    || (cancelled && finalStatus != CheckInStatus.CANCELLED)) {
+            CheckInEntity last = checkInService.getCheckInById(checkInId);
+            CheckInStatus finalStatus = last.getCheckInStatus();
+            Throwable completeAgain = catchThrowable(() -> checkInService.completeCheckIn(checkInId));
+            if (!cancelled || finalStatus != CheckInStatus.CANCELLED || last.getDupSlot() != null
+                    || !(completeAgain instanceof BusinessException)) {
                 violations.add("round=" + round + " completed=" + completed
                         + " cancelled=" + cancelled + " finalStatus=" + finalStatus);
             }

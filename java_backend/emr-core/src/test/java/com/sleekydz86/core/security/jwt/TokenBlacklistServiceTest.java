@@ -1,80 +1,216 @@
 package com.sleekydz86.core.security.jwt;
 
+import com.sleekydz86.core.security.jwt.TokenRevocationStore.Status;
+import com.sleekydz86.core.security.jwt.valueobject.AccessToken;
+import com.sleekydz86.core.security.jwt.valueobject.LoginSession;
 import com.sleekydz86.core.security.jwt.valueobject.RefreshToken;
-
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Date;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
 class TokenBlacklistServiceTest {
 
-    @Mock
-    private RedisTemplate<String, String> redisTemplate;
+    private static final Long USER = 100L;
+    private static final String SESSION = "login-1";
+    private static final Instant ISSUED = Instant.ofEpochMilli(1_700_000_000_000L);
 
-    @Mock
-    private ValueOperations<String, String> valueOperations;
+    private final TokenRevocationStore store = mock(TokenRevocationStore.class);
+    private final TokenBlacklistService service = new TokenBlacklistService(store, Duration.ofMillis(300));
 
-    @Mock
-    private JwtUtil jwtUtil;
-
-    @InjectMocks
-    private TokenBlacklistService tokenBlacklistService;
-
-    @Test
-    @DisplayName("사용자 단위 토큰 폐기 시각은 갱신 토큰 수명만큼 저장소에 유지된다")
-    void revokeUserTokensRecordsTimestampInRedis() {
-        // given
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-
-        // when
-        tokenBlacklistService.revokeUserTokens(100L);
-
-        // then
-        verify(valueOperations).set(eq("blacklist:user:revoked_at:100"), anyString(), eq(RefreshToken.EXPIRE_TIME_MS), eq(TimeUnit.MILLISECONDS));
+    @AfterEach
+    void tearDown() {
+        TransactionSynchronizationManager.clear();
     }
 
     @Test
-    @DisplayName("폐기 시각 이전에 발급된 토큰은 폐기된 것으로 판정된다")
-    void tokenIssuedBeforeRevocationIsRevoked() {
+    @DisplayName("폐기 기록이 없고 사용 중인 직원의 토큰은 통과한다")
+    void activeTokenPasses() {
         // given
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        long revocationEpoch = 1700000000000L;
-        when(valueOperations.get("blacklist:user:revoked_at:100")).thenReturn(String.valueOf(revocationEpoch));
-        Instant issuedBefore = Instant.ofEpochMilli(revocationEpoch - 10000L);
+        when(store.find(USER, SESSION)).thenReturn(new Status(true, false, null));
 
         // when
-        boolean isRevoked = tokenBlacklistService.isUserTokenRevoked(100L, issuedBefore);
-
         // then
-        assertThat(isRevoked).isTrue();
+        assertThatCode(() -> service.requireActive(access(SESSION))).doesNotThrowAnyException();
+        assertThat(service.isRefreshRevoked(refresh(SESSION))).isFalse();
     }
 
     @Test
-    @DisplayName("폐기 시각 이후에 새로 발급된 토큰은 유효한 것으로 판정된다")
-    void tokenIssuedAfterRevocationIsValid() {
+    @DisplayName("로그아웃한 로그인의 액세스 토큰과 갱신 토큰은 모두 폐기로 거절된다")
+    void revokedSessionIsRefused() {
         // given
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        long revocationEpoch = 1700000000000L;
-        when(valueOperations.get("blacklist:user:revoked_at:100")).thenReturn(String.valueOf(revocationEpoch));
-        Instant issuedAfter = Instant.ofEpochMilli(revocationEpoch + 10000L);
+        when(store.find(USER, SESSION)).thenReturn(new Status(true, true, null));
 
         // when
-        boolean isRevoked = tokenBlacklistService.isUserTokenRevoked(100L, issuedAfter);
+        // then
+        assertRefused(SESSION, ErrorCode.TOKEN_REVOKED);
+        assertThat(service.isRefreshRevoked(refresh(SESSION))).isTrue();
+    }
+
+    @Test
+    @DisplayName("폐기 시각과 같거나 앞서 시작한 로그인은 나중에 갱신한 토큰도 거절되고 뒤에 시작한 로그인은 통과한다")
+    void userRevocationComparesIssuedTime() {
+        // given
+        when(store.find(USER, SESSION)).thenReturn(
+                new Status(true, false, ISSUED.plusMillis(1)),
+                new Status(true, false, ISSUED),
+                new Status(true, false, ISSUED.minusMillis(1)));
+
+        // when
+        // then
+        assertRefused(SESSION, ErrorCode.TOKEN_REVOKED);
+        assertRefused(SESSION, ErrorCode.TOKEN_REVOKED);
+        assertThatCode(() -> service.requireActive(access(SESSION))).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("폐기 기록이 없어도 정지되었거나 없는 직원의 토큰은 거절된다")
+    void inactiveAccountIsRefused() {
+        // given
+        when(store.find(USER, SESSION)).thenReturn(new Status(false, false, null));
+
+        // when
+        // then
+        assertRefused(SESSION, ErrorCode.TOKEN_REVOKED);
+    }
+
+    @Test
+    @DisplayName("로그인 번호가 없는 이전 토큰은 기록이 없다는 이유로 통과시키지 않고 다시 로그인하게 한다")
+    void tokenWithoutSessionIsRefused() {
+        // given
+        when(store.find(any(), any())).thenReturn(new Status(true, false, null));
+
+        // when
+        // then
+        assertRefused(null, ErrorCode.TOKEN_RELOGIN_REQUIRED);
+        assertThat(service.isRefreshRevoked(refresh(null))).isTrue();
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    @DisplayName("저장소 오류는 통과나 폐기가 아니라 확인 장애로 거절된다")
+    void storeFailureIsReportedAsUnavailable() {
+        // given
+        when(store.find(USER, SESSION)).thenThrow(new DataAccessResourceFailureException("연결 실패"));
+
+        // when
+        // then
+        assertRefused(SESSION, ErrorCode.TOKEN_CHECK_UNAVAILABLE);
+        assertThatThrownBy(() -> service.isRefreshRevoked(refresh(SESSION)))
+                .isInstanceOfSatisfying(CustomAuthenticationException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.TOKEN_CHECK_UNAVAILABLE));
+    }
+
+    @Test
+    @DisplayName("저장소가 답하지 않으면 정한 시간 안에 확인 장애로 거절된다")
+    void slowStoreIsCutOff() {
+        // given
+        when(store.find(USER, SESSION)).thenAnswer(call -> {
+            Thread.sleep(10_000);
+            return new Status(true, false, null);
+        });
+        long started = System.nanoTime();
+
+        // when
+        assertRefused(SESSION, ErrorCode.TOKEN_CHECK_UNAVAILABLE);
 
         // then
-        assertThat(isRevoked).isFalse();
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+    }
+
+    @Test
+    @DisplayName("직원 폐기는 바로 적고 저장이 끝난 뒤 그 시각으로 한 번 더 적으며 저장을 끝내는 쪽을 기다리게 하지 않는다")
+    void userRevocationIsRecordedAgainAfterCommit() {
+        // given
+        TransactionSynchronizationManager.initSynchronization();
+        service.revokeUserTokens(USER);
+        verify(store).revokeUsers(eq(List.of(USER)), any());
+        clearInvocations(store);
+        Instant beforeCommit = Instant.now();
+        CountDownLatch blocked = new CountDownLatch(1);
+        doAnswer(call -> blocked.await(5, TimeUnit.SECONDS)).when(store).revokeUsers(any(), any());
+        long started = System.nanoTime();
+
+        // when
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        Duration waited = Duration.ofNanos(System.nanoTime() - started);
+        blocked.countDown();
+
+        // then
+        assertThat(waited).isLessThan(Duration.ofSeconds(3));
+        verify(store, timeout(5_000)).revokeUsers(eq(List.of(USER)), argThat(at -> !at.isBefore(beforeCommit)));
+    }
+
+    @Test
+    @DisplayName("저장 뒤 폐기 기록이 잠깐 실패하면 같은 시각으로 다시 적는다")
+    void secondRecordIsRetried() {
+        // given
+        TransactionSynchronizationManager.initSynchronization();
+        service.revokeUserTokens(USER);
+        clearInvocations(store);
+        doThrow(new DataAccessResourceFailureException("연결 실패")).doNothing().when(store).revokeUsers(any(), any());
+
+        // when
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+
+        // then
+        org.mockito.ArgumentCaptor<Instant> times = org.mockito.ArgumentCaptor.forClass(Instant.class);
+        verify(store, timeout(5_000).times(2)).revokeUsers(eq(List.of(USER)), times.capture());
+        assertThat(times.getAllValues().get(0)).isEqualTo(times.getAllValues().get(1));
+    }
+
+    @Test
+    @DisplayName("폐기 기록에 실패하면 숨기지 않고 부른 쪽 작업도 실패하게 한다")
+    void failedRevocationIsNotHidden() {
+        // given
+        doThrow(new DataAccessResourceFailureException("연결 실패")).when(store).revokeSession(USER, SESSION);
+        doThrow(new DataAccessResourceFailureException("연결 실패")).when(store).revokeUsers(eq(List.of(USER)), any());
+
+        // when
+        // then
+        assertThatThrownBy(() -> service.revokeSession(USER, SESSION)).isInstanceOf(DataAccessResourceFailureException.class);
+        assertThatThrownBy(() -> service.revokeUserTokens(USER)).isInstanceOf(DataAccessResourceFailureException.class);
+    }
+
+    private void assertRefused(String sessionId, ErrorCode expected) {
+        assertThatThrownBy(() -> service.requireActive(access(sessionId)))
+                .isInstanceOfSatisfying(CustomAuthenticationException.class,
+                        error -> assertThat(error.getErrorCode()).isEqualTo(expected));
+    }
+
+    private AccessToken access(String sessionId) {
+        return AccessToken.of("access", USER, "STAFF", "T001", Date.from(ISSUED.plusSeconds(600)), session(sessionId));
+    }
+
+    private LoginSession session(String id) {
+        return id == null ? null : new LoginSession(id, ISSUED);
+    }
+
+    private RefreshToken refresh(String sessionId) {
+        return RefreshToken.of("refresh", USER, Date.from(ISSUED), "T001", session(sessionId));
     }
 }

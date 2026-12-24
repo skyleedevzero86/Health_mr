@@ -83,7 +83,7 @@ public interface CertificateFeeRepository extends JpaRepository<CertificateFeeEn
 
     @Query("SELECT DISTINCT f.inttCd FROM CertificateFee f WHERE f.status = com.sleekydz86.finance.certfee.CertificateFeeStatus.PAID "
             + "AND f.refundRequired = false AND f.certificateId IN (SELECT d.certificateId FROM DiagnosisCertificateEntity d "
-            + "WHERE d.inttCd = f.inttCd AND d.status = :revoked)")
+            + "WHERE d.status = :revoked)")
     java.util.List<String> findInstitutionsWithUnflaggedPaid(
             @Param("revoked") com.sleekydz86.emrclinical.diagnosis.entity.DiagnosisCertificateEntity.CertificateStatus revoked);
 

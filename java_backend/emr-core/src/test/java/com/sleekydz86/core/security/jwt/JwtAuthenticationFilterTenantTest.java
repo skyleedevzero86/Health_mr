@@ -1,5 +1,8 @@
 package com.sleekydz86.core.security.jwt;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.any;
 import com.sleekydz86.core.tenant.TenantContext;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
@@ -19,10 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 class JwtAuthenticationFilterTenantTest {
 
@@ -32,6 +32,8 @@ class JwtAuthenticationFilterTenantTest {
 
     private JwtUtil jwtUtil;
     private JwtAuthenticationFilter filter;
+    private JwtAuthenticationEntryPoint entryPoint;
+    private boolean databaseDown;
     private final Map<Long, List<String>> memberships = new HashMap<>();
     private final List<String> activeInstitutions = new ArrayList<>();
     private final List<String> observedTenantIds = new ArrayList<>();
@@ -49,8 +51,6 @@ class JwtAuthenticationFilterTenantTest {
         ReflectionTestUtils.setField(jwtUtil, "secret", Base64.getEncoder().encodeToString(secret));
         jwtUtil.init();
         TokenBlacklistService blacklist = mock(TokenBlacklistService.class);
-        when(blacklist.isTokenBlacklisted(any())).thenReturn(false);
-        when(blacklist.isUserTokenRevoked(anyLong(), any())).thenReturn(false);
         activeInstitutions.addAll(List.of("T001", "T002", "T003"));
         memberships.put(HOME_MEMBER, List.of("T001", "T003"));
         memberships.put(MEMBERLESS, List.of());
@@ -63,10 +63,14 @@ class JwtAuthenticationFilterTenantTest {
 
             @Override
             public boolean isActiveInstitution(String institutionCode) {
+                if (databaseDown) {
+                    throw new org.springframework.dao.DataAccessResourceFailureException("연결 실패");
+                }
                 return activeInstitutions.contains(institutionCode);
             }
         };
-        filter = new JwtAuthenticationFilter(jwtUtil, mock(JwtAuthenticationEntryPoint.class), blacklist, resolver);
+        entryPoint = mock(JwtAuthenticationEntryPoint.class);
+        filter = new JwtAuthenticationFilter(jwtUtil, entryPoint, blacklist, resolver);
         TenantContext.clear();
     }
 
@@ -74,6 +78,21 @@ class JwtAuthenticationFilterTenantTest {
     void tearDown() {
         TenantContext.clear();
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("병원 소속을 DB 에서 확인하지 못하면 요청을 넘기지 않고 확인 장애로 알린다")
+    void databaseFailureIsReportedAsUnavailable() throws Exception {
+        // given
+        databaseDown = true;
+
+        // when
+        run(token(HOME_MEMBER, "STAFF", "T001"));
+
+        // then
+        assertThat(observedTenantIds).isEmpty();
+        verify(entryPoint).commence(any(), any(), argThat(error ->
+                error instanceof CustomAuthenticationException custom && custom.getErrorCode() == ErrorCode.TOKEN_CHECK_UNAVAILABLE));
     }
 
     @Test

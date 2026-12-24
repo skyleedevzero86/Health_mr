@@ -165,15 +165,15 @@ class SqlTuningMeasurementMySqlTest {
         assertThat(indexCountAfterSecond).isEqualTo(indexCountAfterFirst);
         assertThat(find(rows, "수납 하루치 조회", "전").access()).isEqualTo("ALL");
         assertThat(find(rows, "수납 하루치 조회", "후 쿼리 그대로").access()).isEqualTo("index");
-        assertThat(find(rows, "수납 하루치 조회", "후").access()).isEqualTo("range");
+        assertThat(find(rows, "수납 하루치 조회", "후").access()).as("성능 기준. 읽는 범위").isEqualTo("range");
         assertThat(find(rows, "처방 하루치 조회", "후 쿼리 그대로").access()).isEqualTo("index");
-        assertThat(find(rows, "처방 하루치 조회", "후").access()).isEqualTo("range");
-        assertThat(find(rows, "조회 기록 대상별 최근 20건", "후").key()).isEqualTo("idx_audit_log_entity_created");
-        assertThat(find(rows, "수납 하루치 조회", "후").key()).isEqualTo("idx_payment_payment_date");
-        assertThat(find(rows, "처방 하루치 조회", "후").key()).isEqualTo("idx_prescription_prescription_date");
-        assertThat(find(rows, "수납 하루치 조회", "후").medianMillis())
+        assertThat(find(rows, "처방 하루치 조회", "후").access()).as("성능 기준. 읽는 범위").isEqualTo("range");
+        assertThat(find(rows, "조회 기록 대상별 최근 20건", "후").key()).as("성능 기준. 사용한 색인").isEqualTo("idx_audit_log_entity_created");
+        assertThat(find(rows, "수납 하루치 조회", "후").key()).as("성능 기준. 사용한 색인").isEqualTo("idx_payment_payment_date");
+        assertThat(find(rows, "처방 하루치 조회", "후").key()).as("성능 기준. 사용한 색인").isEqualTo("idx_prescription_prescription_date");
+        assertThat(find(rows, "수납 하루치 조회", "후").medianMillis()).as("성능 기준. 중앙값")
                 .isLessThan(find(rows, "수납 하루치 조회", "전").medianMillis());
-        assertThat(find(rows, "처방 하루치 조회", "후").medianMillis())
+        assertThat(find(rows, "처방 하루치 조회", "후").medianMillis()).as("성능 기준. 중앙값")
                 .isLessThan(find(rows, "처방 하루치 조회", "전").medianMillis());
     }
 

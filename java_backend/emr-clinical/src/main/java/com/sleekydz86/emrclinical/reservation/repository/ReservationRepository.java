@@ -5,12 +5,14 @@ import com.sleekydz86.emrclinical.reservation.entity.ReservationEntity;
 import com.sleekydz86.emrclinical.types.ReservationStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface ReservationRepository extends BaseRepository<ReservationEntity, Long>, ReservationRepositoryCustom {
@@ -36,6 +38,13 @@ public interface ReservationRepository extends BaseRepository<ReservationEntity,
     @Query("SELECT r FROM Reservation r WHERE r.patientEntity.patientNo.value = :patientNo AND r.inttCd = :inttCd")
     Page<ReservationEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd, Pageable pageable);
 
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM Reservation r WHERE r.reservationId = :reservationId AND r.inttCd = :inttCd")
+    Optional<ReservationEntity> findByIdAndInttCdForUpdate(@Param("reservationId") Long reservationId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT r FROM Reservation r WHERE r.reservationId = :reservationId AND r.inttCd = :inttCd")
+    Optional<ReservationEntity> findByIdAndInttCd(@Param("reservationId") Long reservationId, @Param("inttCd") String inttCd);
+
     @Query("SELECT r FROM Reservation r WHERE r.reservationDate BETWEEN :start AND :end AND r.inttCd = :inttCd ORDER BY r.reservationDate ASC")
     List<ReservationEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end, @Param("inttCd") String inttCd);
 
@@ -43,6 +52,17 @@ public interface ReservationRepository extends BaseRepository<ReservationEntity,
             + "AND r.reservationStatus <> :excluded")
     long countByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
                                 @Param("inttCd") String inttCd, @Param("excluded") ReservationStatus excluded);
+
+    @Query("SELECT d.name AS departmentName, COUNT(r) AS reservations FROM Reservation r LEFT JOIN r.userEntity u LEFT JOIN u.department d "
+            + "WHERE r.reservationDate BETWEEN :start AND :end AND r.inttCd = :inttCd AND r.reservationStatus <> :excluded GROUP BY d.name")
+    List<DepartmentReservations> countByDepartment(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
+                                                   @Param("inttCd") String inttCd, @Param("excluded") ReservationStatus excluded);
+
+    interface DepartmentReservations {
+        String getDepartmentName();
+
+        long getReservations();
+    }
 
     @Query("SELECT r FROM Reservation r WHERE r.reservationStatus = :status AND r.inttCd = :inttCd")
     Page<ReservationEntity> findByStatusAndInttCd(@Param("status") ReservationStatus status, @Param("inttCd") String inttCd, Pageable pageable);

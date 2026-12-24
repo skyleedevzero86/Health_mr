@@ -1,6 +1,12 @@
 package com.sleekydz86.domain.auth.service;
 
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
+import com.sleekydz86.core.security.jwt.ErrorCode;
+import com.sleekydz86.core.security.jwt.CustomAuthenticationException;
+import com.sleekydz86.core.security.jwt.valueobject.LoginSession;
 import com.sleekydz86.core.security.jwt.TokenBlacklistService;
+import com.sleekydz86.core.security.jwt.valueobject.RefreshToken;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -17,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class InstitutionSwitchService {
@@ -41,39 +48,43 @@ public class InstitutionSwitchService {
         if (!institutionService.existsActiveByCode(target)) {
             throw new NotFoundException("존재하지 않거나 비활성화된 기관입니다.");
         }
-        requireOwnRefreshToken(actorId, refreshToken);
+        LoginSession session = requireOwnRefreshToken(actorId, refreshToken);
 
         String previous = TenantContext.getTenantId();
         auditService.logAuditRequired(actorId, "SWITCH", "AdminInstitution", target,
                 previous == null ? Map.of() : Map.of("institution", previous),
                 Map.of("institution", target), ipAddress, userAgent);
 
-        if (!actorId.equals(refreshTokenService.consumeRefreshToken(refreshToken))) {
+        if (!actorId.equals(consume(refreshToken))) {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
-        tokenBlacklistService.blacklistToken(accessToken);
-        var tokens = jwtUtil.generateTokens(admin, target);
+        tokenBlacklistService.revokeSession(actorId, jwtUtil.parseAccessToken(accessToken).getSessionId());
+        var tokens = jwtUtil.generateTokens(admin, target, session.withNewId());
         TokenResponse response = TokenResponse.of(
                 tokens.getAccessToken().getValue(), tokens.getRefreshToken().getValue());
         refreshTokenService.saveRefreshToken(actorId, response.refreshToken());
         return response;
     }
 
-    private void requireOwnRefreshToken(Long actorId, String refreshToken) {
-        Long owner;
+    private Long consume(String refreshToken) {
         try {
-            var parsed = jwtUtil.parseRefreshToken(refreshToken);
-            owner = parsed.getUserId();
-            if (tokenBlacklistService.isUserTokenRevoked(owner, parsed.getIssuedAt())) {
-                throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
-            }
-        } catch (UnauthorizedException error) {
-            throw error;
+            return refreshTokenService.consumeRefreshToken(refreshToken);
+        } catch (DataAccessException error) {
+            log.error("갱신 토큰을 Redis 에서 확인하지 못해 병원을 바꾸지 않습니다. 원인 종류: {}", error.getClass().getSimpleName());
+            throw new CustomAuthenticationException(ErrorCode.TOKEN_CHECK_UNAVAILABLE);
+        }
+    }
+
+    private LoginSession requireOwnRefreshToken(Long actorId, String refreshToken) {
+        RefreshToken parsed;
+        try {
+            parsed = jwtUtil.parseRefreshToken(refreshToken);
         } catch (RuntimeException error) {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
-        if (!actorId.equals(owner)) {
+        if (!actorId.equals(parsed.getUserId()) || tokenBlacklistService.isRefreshRevoked(parsed)) {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
+        return parsed.getSession();
     }
 }

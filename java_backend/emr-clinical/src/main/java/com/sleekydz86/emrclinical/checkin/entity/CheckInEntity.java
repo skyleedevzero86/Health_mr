@@ -18,10 +18,16 @@ import java.time.LocalDateTime;
 @Entity(name = "CheckIn")
 @Table(
         name = "check_in",
-        uniqueConstraints = @UniqueConstraint(
-                name = "uk_checkin_patient_day_dept",
-                columnNames = {"patient_no", "checkin_day", "department_id", "dup_slot"}
-        )
+        uniqueConstraints = {
+                @UniqueConstraint(
+                        name = "uk_checkin_patient_day_dept",
+                        columnNames = {"patient_no", "checkin_day", "department_id", "dup_slot"}
+                ),
+                @UniqueConstraint(
+                        name = "uk_checkin_reservation",
+                        columnNames = {"reservation_id", "dup_slot"}
+                )
+        }
 )
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -49,6 +55,9 @@ public class CheckInEntity extends BaseEntity {
     @NotNull(message = "접수 날짜/시간은 필수입니다.")
     private LocalDateTime checkInDate;
 
+    @Column(name = "reservation_id")
+    private Long reservationId;
+
     @Column(name = "checkin_day")
     private LocalDate checkinDay;
 
@@ -69,6 +78,7 @@ public class CheckInEntity extends BaseEntity {
             PatientEntity patientEntity,
             UserEntity userEntity,
             DepartmentEntity departmentEntity,
+            Long reservationId,
             LocalDateTime checkInDate,
             CheckInStatus checkInStatus,
             String checkInComment
@@ -77,6 +87,7 @@ public class CheckInEntity extends BaseEntity {
         this.patientEntity = patientEntity;
         this.userEntity = userEntity;
         this.departmentEntity = departmentEntity;
+        this.reservationId = reservationId;
         this.checkInDate = checkInDate != null ? checkInDate : LocalDateTime.now();
         this.checkInStatus = checkInStatus != null ? checkInStatus : CheckInStatus.PENDING;
         this.checkInComment = checkInComment;

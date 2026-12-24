@@ -87,6 +87,9 @@ class ConsentReadAuditMySqlTest {
     @MockitoBean
     private UserRepository userRepository;
 
+    @MockitoBean
+    private com.sleekydz86.domain.institution.service.InstitutionService institutionService;
+
     @Autowired
     private ConsentService consentService;
     @Autowired

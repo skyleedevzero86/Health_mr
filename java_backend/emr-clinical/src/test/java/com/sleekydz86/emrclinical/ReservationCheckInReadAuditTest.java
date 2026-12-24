@@ -59,8 +59,8 @@ class ReservationCheckInReadAuditTest {
     @BeforeEach
     void setUp() {
         auditService = mock(AuditService.class);
-        reservationService = spy(new ReservationService(null, null, null, null, null, null, auditService, null));
-        checkInService = spy(new CheckInService(null, null, null, null, auditService, null, null, null));
+        reservationService = spy(new ReservationService(null, null, null, null, null, null, auditService, null, null));
+        checkInService = spy(new CheckInService(null, null, null, null, auditService, null, null, null, null, null));
         reservation = mock(ReservationEntity.class);
         checkIn = mock(CheckInEntity.class);
         page = new PageImpl<>(List.of(reservation));
@@ -180,7 +180,7 @@ class ReservationCheckInReadAuditTest {
                 return 9L;
             }
         };
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new ReservationController(mockedService, null))
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new ReservationController(mockedService, null, mock(com.sleekydz86.emrclinical.checkin.service.DoctorLeaves.class)))
                 .setCustomArgumentResolvers(authUser, new PageableHandlerMethodArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
@@ -237,7 +237,7 @@ class ReservationCheckInReadAuditTest {
     void checkInListWithoutPatientReturnsEmpty() {
         // given
         CheckInService mockedService = mock(CheckInService.class);
-        CheckInController controller = new CheckInController(mockedService, null, null, null, null);
+        CheckInController controller = new CheckInController(mockedService, null, null, null, null, null);
 
         // when
         ResponseEntity<?> response = controller.getCheckIns(9L, null, null);

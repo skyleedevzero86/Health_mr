@@ -85,7 +85,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
             throw new BusinessException("접수는 필수입니다.");
         }
 
-        CheckInEntity checkIn = checkInService.getCheckInById(request.getCheckInId());
+        CheckInEntity checkIn = checkInService.lockCheckInForTreatment(request.getCheckInId());
         if (checkIn.getCheckInStatus() != CheckInStatus.COMPLETED) {
             throw new BusinessException("완료된 접수만 진료를 생성할 수 있습니다.");
         }
@@ -494,8 +494,9 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
 
 
     @Transactional
-    public TreatmentEntity createTreatmentFromCheckIn(CheckInEntity checkIn) {
+    public TreatmentEntity createTreatmentFromCheckIn(CheckInEntity requested) {
 
+        CheckInEntity checkIn = checkInService.lockCheckInForTreatment(requested.getCheckInId());
         if (checkIn.getCheckInStatus() != CheckInStatus.COMPLETED) {
             throw new BusinessException("완료된 접수만 진료를 생성할 수 있습니다.");
         }

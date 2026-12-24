@@ -2,73 +2,73 @@ package com.sleekydz86.core.security.ratelimit;
 
 import com.sleekydz86.core.security.jwt.ErrorCode;
 import com.sleekydz86.core.security.jwt.JwtSendErrorService;
+import com.sleekydz86.core.security.ratelimit.RateLimitCounter.Limit;
+import com.sleekydz86.core.tenant.TenantContext;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
+import org.springframework.web.servlet.HandlerMapping;
+
+import java.util.List;
+import java.util.Set;
 
 @Component
 @RequiredArgsConstructor
 public class RateLimitInterceptor implements HandlerInterceptor {
 
+    private static final Set<String> LOGIN_PATHS = Set.of("/api/auth/login", "/api/auth/register",
+            "/api/auth/password/reset-request", "/api/auth/password/reset");
+    private static final String REFRESH_PATH = "/api/auth/refresh";
+
     private final JwtSendErrorService jwtSendErrorService;
-    private final Map<String, RateLimitInfo> requestCounts = new ConcurrentHashMap<>();
-    private static final int MAX_REQUESTS = 100;
-    private static final long TIME_WINDOW = 60000;
+    private final RateLimitCounter counter;
+    private final ClientAddressResolver addressResolver;
+    private final RateLimitProperties properties;
+
+    private record Rule(Limit limit, ErrorCode refusal) {
+    }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-        String clientIp = getClientIp(request);
-        RateLimitInfo rateLimitInfo = requestCounts.computeIfAbsent(clientIp, k -> new RateLimitInfo());
-
-        long currentTime = System.currentTimeMillis();
-
-        if (currentTime - rateLimitInfo.getWindowStart() > TIME_WINDOW) {
-            rateLimitInfo.reset(currentTime);
+        if (request.getDispatcherType() != DispatcherType.REQUEST) {
+            return true;
         }
-
-        int currentCount = rateLimitInfo.incrementAndGet();
-
-        if (currentCount > MAX_REQUESTS) {
-            jwtSendErrorService.sendErrorResponseProcess(response, ErrorCode.RATE_LIMIT_EXCEEDED, 429);
-            return false;
+        List<Rule> rules = rulesFor(request);
+        RateLimitCounter.Result result = counter.count(rules.stream().map(Rule::limit).toList());
+        if (result.allowed()) {
+            return true;
         }
-
-        return true;
+        long seconds = Math.max(1, (result.retryAfterMillis() + 999) / 1000);
+        response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(seconds));
+        jwtSendErrorService.sendErrorResponseProcess(response, rules.get(result.exceeded()).refusal(), 429);
+        return false;
     }
 
-    private String getClientIp(HttpServletRequest request) {
-        String xForwardedFor = request.getHeader("X-Forwarded-For");
-        if (xForwardedFor != null && !xForwardedFor.isEmpty()) {
-            return xForwardedFor.split(",")[0].trim();
+    private List<Rule> rulesFor(HttpServletRequest request) {
+        String path = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
+        if (LOGIN_PATHS.contains(path)) {
+            return List.of(new Rule(new Limit("login:" + addressResolver.resolve(request), properties.loginPerAddress()),
+                    ErrorCode.LOGIN_RATE_LIMIT_EXCEEDED));
         }
-        return request.getRemoteAddr();
-    }
-
-    private static class RateLimitInfo {
-        private final AtomicInteger count = new AtomicInteger(0);
-        private long windowStart;
-
-        public RateLimitInfo() {
-            this.windowStart = System.currentTimeMillis();
+        if (REFRESH_PATH.equals(path)) {
+            return List.of(new Rule(new Limit("refresh:" + addressResolver.resolve(request), properties.refreshPerAddress()),
+                    ErrorCode.LOGIN_RATE_LIMIT_EXCEEDED));
         }
-
-        public void reset(long newWindowStart) {
-            count.set(0);
-            this.windowStart = newWindowStart;
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated() || authentication instanceof AnonymousAuthenticationToken) {
+            return List.of(new Rule(new Limit("address:" + addressResolver.resolve(request), properties.perAddress()),
+                    ErrorCode.RATE_LIMIT_EXCEEDED));
         }
-
-        public int incrementAndGet() {
-            return count.incrementAndGet();
-        }
-
-        public long getWindowStart() {
-            return windowStart;
-        }
+        Rule user = new Rule(new Limit("user:" + authentication.getName(), properties.perUser()), ErrorCode.RATE_LIMIT_EXCEEDED);
+        String institution = TenantContext.getTenantId();
+        return institution == null ? List.of(user) : List.of(user,
+                new Rule(new Limit("institution:" + institution, properties.perInstitution()), ErrorCode.INSTITUTION_RATE_LIMIT_EXCEEDED));
     }
 }
-

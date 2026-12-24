@@ -30,8 +30,7 @@ public class MedicalFeeNotificationService {
                 String message = messageBuilder.buildMessage(patient, medicalFee);
 
                 notificationService.send(patientEmail, subject, message);
-                log.info("진료비 등록 알림 발송 성공: MedicalFeeId={}, PatientEmail={}",
-                        medicalFee.getMedicalFeeId(), patientEmail);
+                log.info("진료비 등록 알림 발송 성공: MedicalFeeId={}", medicalFee.getMedicalFeeId());
             } else {
                 log.debug("환자 이메일이 없어 알림을 발송하지 않습니다. MedicalFeeId={}", medicalFee.getMedicalFeeId());
             }

@@ -4,5 +4,5 @@ import com.sleekydz86.domain.user.type.RoleType;
 
 import java.util.List;
 
-public record SharedFavoriteResponse(String menuKey, List<RoleType> roles) {
+public record WorkSiteResponse(Long id, String name, String url, List<RoleType> roles) {
 }

@@ -39,6 +39,10 @@ public class UserMembershipQuery {
         return userInstitutionRepository.findByUserIdAndInstitutionCode(userId, institutionCode);
     }
 
+    public void lockMembership(Long userId, String institutionCode) {
+        userInstitutionRepository.lockMembership(userId, institutionCode);
+    }
+
     public UserEntity requireMember(Long userId) {
         String institution = TenantContext.requireTenantId();
         return userInstitutionRepository.findByUserIdAndInstitutionCode(userId, institution)

@@ -31,7 +31,7 @@ public class WebConfig implements WebMvcConfigurer {
 
         registry.addInterceptor(rateLimitInterceptor)
                 .addPathPatterns("/**")
-                .excludePathPatterns("/api/auth/**", "/swagger-ui/**", "/api-docs/**", "/actuator/**");
+                .excludePathPatterns("/swagger-ui/**", "/api-docs/**", "/actuator/**");
 
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/**")

@@ -50,7 +50,7 @@ class AssignmentRejectTest {
     private final ResponsibleNurses responsible = mock(ResponsibleNurses.class);
     private final AssignmentNotifier notifier = mock(AssignmentNotifier.class);
     private final AssignmentService service = new AssignmentService(checkIns, rejections, histories, treatments,
-            null, null, assigner, responsible, notifier, mock(AuditService.class));
+            null, null, assigner, responsible, notifier, mock(AuditService.class), mock(com.sleekydz86.emrclinical.checkin.service.DoctorLeaves.class));
 
     @BeforeEach
     void setUp() {
@@ -97,7 +97,7 @@ class AssignmentRejectTest {
         when(checkIns.findByPatientNoAndInttCd(7L, "T001")).thenReturn(List.of(checkIn));
         when(responsible.find("T001", 3L, 5L)).thenReturn(List.of(21L));
         AssignmentService target = new AssignmentService(checkIns, rejections, histories, treatments,
-                users, null, assigner, responsible, notifier, mock(AuditService.class));
+                users, null, assigner, responsible, notifier, mock(AuditService.class), mock(com.sleekydz86.emrclinical.checkin.service.DoctorLeaves.class));
 
         // when
         var found = target.findForPatient(22L, 7L);
@@ -200,7 +200,7 @@ class AssignmentRejectTest {
         when(users.getUserById(6L)).thenReturn(mock(UserEntity.class));
         when(assigner.candidates("T001", 3L, Set.of())).thenReturn(List.of(6L));
         AssignmentService target = new AssignmentService(checkIns, rejections, histories, treatments,
-                users, null, assigner, responsible, notifier, mock(AuditService.class));
+                users, null, assigner, responsible, notifier, mock(AuditService.class), mock(com.sleekydz86.emrclinical.checkin.service.DoctorLeaves.class));
 
         // when
         target.reassign(31L, 1L, 6L, "업무 조정");
@@ -244,7 +244,7 @@ class AssignmentRejectTest {
         when(checkIns.findCarriedOver(LocalDate.now(), "T001")).thenReturn(List.of(checkIn));
         AssignmentService target = new AssignmentService(checkIns, rejections, histories, treatments,
                 users, mock(com.sleekydz86.domain.user.repository.UserRepository.class), assigner, responsible,
-                notifier, mock(AuditService.class));
+                notifier, mock(AuditService.class), mock(com.sleekydz86.emrclinical.checkin.service.DoctorLeaves.class));
 
         // when
         var found = target.findToday(21L);

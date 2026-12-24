@@ -26,6 +26,7 @@ public class LeaveResponse {
 
     private String reason;
     private String status;
+    private String institutionCode;
 
     public static LeaveResponse from(LeaveEntity entity) {
         return new LeaveResponse(
@@ -36,7 +37,8 @@ public class LeaveResponse {
                 entity.getStartDate(),
                 entity.getEndDate(),
                 entity.getReason(),
-                entity.getStatus()
+                entity.getStatus(),
+                entity.getInttCd()
         );
     }
 }

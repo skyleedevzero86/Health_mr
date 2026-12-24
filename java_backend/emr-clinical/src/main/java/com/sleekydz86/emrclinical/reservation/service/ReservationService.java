@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.reservation.service;
 
+import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.notification.service.NotificationDraft;
 import com.sleekydz86.domain.notification.service.NotificationPublisher;
@@ -8,6 +9,7 @@ import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
+import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.domain.ReservationCreatedEvent;
 import com.sleekydz86.core.event.domain.ReservationUpdatedEvent;
 import com.sleekydz86.core.event.domain.ReservationCancelledEvent;
@@ -37,7 +39,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -52,6 +53,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     private final ReservationNotificationService reservationNotificationService;
     private final AuditService auditService;
     private final NotificationPublisher notificationPublisher;
+    private final DoctorLeaves doctorLeaves;
 
     @Value("${clinical.integration.auto-create-checkin-on-reservation-complete:true}")
     private boolean autoCreateCheckInOnReservationComplete;
@@ -90,6 +92,8 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
                 request.getPatientNo(), request.getReservationDate())) {
             throw new DuplicateException("이미 예약된 시간입니다.");
         }
+
+        requireDoctorPresent(user, request.getReservationDate());
 
         ReservationEntity reservation = ReservationEntity.builder()
                 .patientEntity(patient)
@@ -253,7 +257,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
             leaseTime = 10L
     )
     public ReservationEntity updateReservation(Long reservationId, ReservationUpdateRequest request) {
-        ReservationEntity reservation = getReservationById(reservationId);
+        ReservationEntity reservation = getReservationForUpdate(reservationId);
 
         if (reservation.getReservationStatus() == ReservationStatus.CANCELLED) {
             throw new BusinessException("취소된 예약은 수정할 수 없습니다.");
@@ -274,10 +278,19 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
             }
         }
 
+        if (movesToOtherDay(reservation, request)) {
+            checkInService.requireReservationMovable(reservationId);
+        }
+
         if (request.getReservationYn() != null && "N".equals(request.getReservationYn())) {
+            checkInService.requireReservationCancellable(reservationId);
             reservation.cancel(
                     request.getReservationChangeCause() != null ? request.getReservationChangeCause() : "예약 취소");
         } else {
+            if (request.getNewReservationDate() != null
+                    && !request.getNewReservationDate().equals(reservation.getReservationDate())) {
+                requireDoctorPresent(reservation.getUserEntity(), request.getNewReservationDate());
+            }
 
             reservation.update(request.getNewReservationDate(), request.getReservationChangeCause());
         }
@@ -306,7 +319,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
             leaseTime = 10L
     )
     public void cancelReservation(Long reservationId, String cancelReason) {
-        ReservationEntity reservation = getReservationById(reservationId);
+        ReservationEntity reservation = getReservationForUpdate(reservationId);
 
         if (reservation.getReservationStatus() == ReservationStatus.CANCELLED) {
             throw new BusinessException("이미 취소된 예약입니다.");
@@ -316,6 +329,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
             throw new BusinessException("완료된 예약은 취소할 수 없습니다.");
         }
 
+        checkInService.requireReservationCancellable(reservationId);
         reservation.cancel(cancelReason != null ? cancelReason : "예약 취소");
         reservationRepository.save(reservation);
 
@@ -332,7 +346,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
 
     @Transactional
     public void confirmReservation(Long reservationId) {
-        ReservationEntity reservation = getReservationById(reservationId);
+        ReservationEntity reservation = getReservationForUpdate(reservationId);
 
         if (reservation.getReservationStatus() == ReservationStatus.CONFIRMED) {
             throw new BusinessException("이미 확인된 예약입니다.");
@@ -342,49 +356,68 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
             throw new BusinessException("취소된 예약은 확인할 수 없습니다.");
         }
 
+        if (reservation.getReservationStatus() == ReservationStatus.COMPLETED) {
+            throw new BusinessException("완료된 예약은 확인할 수 없습니다.");
+        }
+
         reservation.confirm();
         reservationRepository.save(reservation);
     }
 
     @Transactional
     public void completeReservation(Long reservationId) {
-        ReservationEntity reservation = getReservationById(reservationId);
+        ReservationEntity reservation = getReservationForUpdate(reservationId);
 
         if (reservation.getReservationStatus() == ReservationStatus.COMPLETED) {
             throw new BusinessException("이미 완료된 예약입니다.");
         }
 
+        if (!reservation.isConfirmed()) {
+            throw new BusinessException("확인된 예약만 완료할 수 있습니다.");
+        }
+
         reservation.complete();
         reservationRepository.save(reservation);
 
-        if (autoCreateCheckInOnReservationComplete) {
+        if (autoCreateCheckInOnReservationComplete && !checkInService.hasActiveCheckInFor(reservationId)) {
             checkInService.createCheckInFromReservation(reservation);
         }
     }
 
-    public Optional<ReservationEntity> findReservationByCheckInId(Long checkInId) {
-
-        CheckInEntity checkIn = checkInService.getCheckInById(checkInId);
-
-        List<ReservationEntity> reservations = reservationRepository.findByPatientNoAndInttCd(
-                checkIn.getPatientEntity().getPatientNoValue(), TenantContext.requireTenantId(), Pageable.unpaged()).getContent();
-
-        return reservations.stream()
-                .filter(r -> r.getReservationDate().toLocalDate().equals(checkIn.getCheckInDate().toLocalDate()))
-                .filter(r -> r.getReservationStatus() != ReservationStatus.COMPLETED)
-                .filter(r -> r.getReservationStatus() != ReservationStatus.CANCELLED)
-                .findFirst();
-    }
-
     @Transactional
     public void completeReservationByCheckInId(Long checkInId) {
-        Optional<ReservationEntity> reservationOpt = findReservationByCheckInId(checkInId);
-        if (reservationOpt.isPresent()) {
-            ReservationEntity reservation = reservationOpt.get();
-            if (reservation.getReservationStatus() != ReservationStatus.COMPLETED) {
-                reservation.complete();
-                reservationRepository.save(reservation);
-            }
+        CheckInEntity checkIn = checkInService.getCheckInById(checkInId);
+        if (checkIn.getReservationId() == null) {
+            return;
         }
+        reservationRepository.findByIdAndInttCdForUpdate(checkIn.getReservationId(), TenantContext.requireTenantId())
+                .filter(ReservationEntity::isConfirmed)
+                .filter(reservation -> isReservationOfVisit(reservation, checkIn))
+                .ifPresent(reservation -> {
+                    reservation.complete();
+                    reservationRepository.save(reservation);
+                });
+    }
+
+    private void requireDoctorPresent(UserEntity doctor, LocalDateTime at) {
+        if (doctor != null && doctor.getRole() == RoleType.DOCTOR
+                && doctorLeaves.lockAndCheck(doctor.getId(), List.of(at))) {
+            throw new BusinessException("담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.");
+        }
+    }
+
+    private static boolean movesToOtherDay(ReservationEntity reservation, ReservationUpdateRequest request) {
+        return !"N".equals(request.getReservationYn()) && request.getNewReservationDate() != null
+                && !request.getNewReservationDate().toLocalDate().equals(reservation.getReservationDate().toLocalDate());
+    }
+
+    private static boolean isReservationOfVisit(ReservationEntity reservation, CheckInEntity checkIn) {
+        return reservation.getPatientEntity().getPatientNoValue().equals(checkIn.getPatientEntity().getPatientNoValue())
+                && reservation.getReservationDate().toLocalDate().equals(checkIn.getCheckInDate().toLocalDate());
+    }
+
+    private ReservationEntity getReservationForUpdate(Long reservationId) {
+        return reservationRepository.findByIdAndInttCdForUpdate(reservationId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("예약을 찾을 수 없습니다. ID: " + reservationId));
     }
 }

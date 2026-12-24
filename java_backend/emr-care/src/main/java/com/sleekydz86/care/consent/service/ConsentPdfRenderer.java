@@ -40,8 +40,15 @@ public class ConsentPdfRenderer {
                         GregorianCalendar.from(model.confirmedAt().atZone(ZoneId.of("Asia/Seoul"))));
             }
             PDType0Font font = loadFont(document);
-            try (Layout layout = new Layout(document, font)) {
-                write(layout, model);
+            boolean bodyOnForm = false;
+            if (model.form() != null) {
+                bodyOnForm = ConsentFormPage.bodyFits(font, model.bodyText(), text -> clean(font, text));
+                try (ConsentFormPage form = new ConsentFormPage(document, font, text -> clean(font, text))) {
+                    form.write(model);
+                }
+            }
+            try (Layout layout = new Layout(document, font, model.form() == null ? "" : "동의서 번호 " + model.consentId() + "   ")) {
+                write(layout, model, bodyOnForm);
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             document.save(out);
@@ -88,8 +95,8 @@ public class ConsentPdfRenderer {
         throw new IOException("한글 글꼴을 찾지 못했습니다. CONSENT_PDF_FONT_PATH에 글꼴 파일 경로를 지정하세요.");
     }
 
-    private void write(Layout l, ConsentPdfModel m) throws IOException {
-        l.line(m.title(), 18f);
+    private void write(Layout l, ConsentPdfModel m, boolean bodyOnForm) throws IOException {
+        l.line(m.form() == null ? m.title() : m.title() + " 설명 기록", 18f);
         l.gap(4);
         l.line("양식 " + m.templateCode() + " 버전 " + m.templateVersion() + "    동의서 번호 " + m.consentId(), 9f);
         if (m.correctsConsentId() != null) {
@@ -100,14 +107,24 @@ public class ConsentPdfRenderer {
         l.line("환자 이름 " + m.patientName() + "    환자 번호 " + m.patientNo()
                 + (m.treatmentId() == null ? "" : "    진료 번호 " + m.treatmentId()), BODY_SIZE);
         l.gap(8);
-        l.heading("안내문");
-        l.paragraph(m.bodyText());
-        l.gap(8);
+        if (!bodyOnForm) {
+            l.heading("안내문");
+            l.paragraph(m.bodyText());
+            l.gap(8);
+        }
         l.heading("의사 설명 내용");
         for (ConsentPdfModel.Line line : m.explanation()) {
             l.line(line.label(), BODY_SIZE);
             l.indented(line.value());
             l.gap(3);
+        }
+        if (m.form() != null) {
+            l.gap(8);
+            l.heading("환자가 알린 병력");
+            for (ConsentPdfModel.Line line : m.form().history()) {
+                l.line(line.label() + "  " + line.value(), BODY_SIZE);
+            }
+            l.gap(8);
         }
         l.heading("참여 의료진");
         if (m.staff().isEmpty()) {
@@ -136,6 +153,32 @@ public class ConsentPdfRenderer {
         l.line(DISCLAIMER, 8f);
     }
 
+    private static String clean(PDType0Font font, String text) {
+        if (text == null) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder();
+        text.codePoints().forEach(cp -> {
+            if (cp == '\n' || cp == '\t') {
+                out.append(' ');
+            } else if (cp < 32 || !supported(font, cp)) {
+                out.append('?');
+            } else {
+                out.appendCodePoint(cp);
+            }
+        });
+        return out.toString();
+    }
+
+    private static boolean supported(PDType0Font font, int codePoint) {
+        try {
+            font.getStringWidth(new String(Character.toChars(codePoint)));
+            return true;
+        } catch (IOException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     private static String format(LocalDateTime time) {
         return time == null ? "-" : TIME.format(time);
     }
@@ -149,10 +192,13 @@ public class ConsentPdfRenderer {
         private PDPageContentStream stream;
         private float y;
         private int pageNo;
+        private final String footer;
 
-        Layout(PDDocument document, PDType0Font font) throws IOException {
+        Layout(PDDocument document, PDType0Font font, String footer) throws IOException {
             this.document = document;
             this.font = font;
+            this.footer = footer;
+            this.pageNo = document.getNumberOfPages();
             newPage();
         }
 
@@ -171,8 +217,9 @@ public class ConsentPdfRenderer {
             }
             stream.beginText();
             stream.setFont(font, 8f);
-            stream.newLineAtOffset(width / 2 - 15, 28);
-            stream.showText("- " + pageNo + " -");
+            String text = footer + "- " + pageNo + " -";
+            stream.newLineAtOffset((width - font.getStringWidth(text) / 1000f * 8f) / 2, 28);
+            stream.showText(text);
             stream.endText();
             stream.close();
             stream = null;
@@ -245,29 +292,7 @@ public class ConsentPdfRenderer {
         }
 
         private String clean(String text) {
-            if (text == null) {
-                return "";
-            }
-            StringBuilder out = new StringBuilder();
-            text.codePoints().forEach(cp -> {
-                if (cp == '\n' || cp == '\t') {
-                    out.append(' ');
-                } else if (cp < 32 || !supported(cp)) {
-                    out.append('?');
-                } else {
-                    out.appendCodePoint(cp);
-                }
-            });
-            return out.toString();
-        }
-
-        private boolean supported(int codePoint) {
-            try {
-                font.getStringWidth(new String(Character.toChars(codePoint)));
-                return true;
-            } catch (IOException | IllegalArgumentException e) {
-                return false;
-            }
+            return ConsentPdfRenderer.clean(font, text);
         }
 
         private List<String> wrap(String text, float size, float maxWidth) throws IOException {

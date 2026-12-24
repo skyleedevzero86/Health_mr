@@ -5,7 +5,6 @@ import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.emrclinical.checkin.service.AvailableDoctorSource;
 import com.sleekydz86.support.attendance.domain.WorkShift;
 import com.sleekydz86.support.attendance.dto.StaffStatusResponse;
-import com.sleekydz86.support.recess.repository.RecessRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +21,7 @@ public class AvailableDoctorFinder implements AvailableDoctorSource {
 
     private final StaffStatusService staffStatusService;
     private final UserRepository userRepository;
-    private final RecessRepository recessRepository;
+    private final DoctorLeaveFinder doctorLeaveFinder;
     private final ShiftFinder shiftFinder;
 
     @Override
@@ -31,7 +30,7 @@ public class AvailableDoctorFinder implements AvailableDoctorSource {
                 .filter(StaffStatusResponse::available)
                 .map(StaffStatusResponse::userId)
                 .collect(Collectors.toSet());
-        recessRepository.findUserIdsInRecess(institution, LocalDateTime.now()).forEach(available::remove);
+        available.removeAll(doctorLeaveFinder.onLeave(institution, LocalDateTime.now()));
         return userRepository.findActiveByInstitution(institution).stream()
                 .filter(user -> user.getRole() == RoleType.DOCTOR && available.contains(user.getId()))
                 .filter(user -> user.getDepartment() != null && departmentId.equals(user.getDepartment().getId()))
@@ -45,7 +44,7 @@ public class AvailableDoctorFinder implements AvailableDoctorSource {
         LocalDateTime now = LocalDateTime.now();
         WorkShift shift = shiftFinder.find(userId, institution);
         return shift.confirmedAt(now) && !shift.outOfOfficeAt(now)
-                && !recessRepository.findUserIdsInRecess(institution, now).contains(userId)
+                && !doctorLeaveFinder.onLeave(institution, now).contains(userId)
                 && !shiftFinder.workingElsewhere(userId, institution, now);
     }
 }

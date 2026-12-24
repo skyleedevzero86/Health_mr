@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.auth.service;
 
+import com.sleekydz86.core.security.jwt.valueobject.LoginSession;
 import com.sleekydz86.core.common.exception.custom.UnauthorizedException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.security.jwt.CustomAuthenticationException;
@@ -55,10 +56,11 @@ class AuthServiceRefreshTokenTest {
 
     private static final String OLD = "old-refresh";
     private static final Long USER_ID = 7L;
+    private static final LoginSession SESSION = new LoginSession("session-of-this-login", Instant.parse("2026-12-18T06:00:00Z"));
     private static final Date ISSUED = Date.from(Instant.parse("2026-12-18T07:00:00Z"));
 
     private void givenParsed(Long subject) {
-        when(jwtUtil.parseRefreshToken(OLD)).thenReturn(RefreshToken.of(OLD, subject, ISSUED, "T001"));
+        when(jwtUtil.parseRefreshToken(OLD)).thenReturn(RefreshToken.of(OLD, subject, ISSUED, "T001", SESSION));
     }
 
     private UserEntity givenUser(boolean canLogin) {
@@ -76,12 +78,11 @@ class AuthServiceRefreshTokenTest {
         givenParsed(USER_ID);
         when(refreshTokenService.consumeRefreshToken(OLD)).thenReturn(USER_ID);
         UserEntity user = givenUser(true);
-        when(tokenBlacklistService.isUserTokenRevoked(USER_ID, ISSUED.toInstant())).thenReturn(false);
         TokenPair pair = mock(TokenPair.class);
         when(pair.getAccessToken()).thenReturn(AccessToken.of("new-access", USER_ID, "STAFF", null, new Date()));
         when(pair.getRefreshToken()).thenReturn(RefreshToken.of("new-refresh", USER_ID, new Date()));
         when(userInstitutionRepository.findInstitutionCodesByUserId(USER_ID)).thenReturn(java.util.List.of("T001"));
-        when(jwtUtil.generateTokens(user, "T001")).thenReturn(pair);
+        when(jwtUtil.generateTokens(user, "T001", SESSION)).thenReturn(pair);
 
         // when
         TokenResponse response = authService.refreshToken(OLD);
@@ -105,7 +106,7 @@ class AuthServiceRefreshTokenTest {
                 .isInstanceOf(UnauthorizedException.class);
         verify(refreshTokenService, never()).consumeRefreshToken(anyString());
         verify(jwtUtil, never()).generateTokens(any());
-        verify(jwtUtil, never()).generateTokens(any(), any());
+        verify(jwtUtil, never()).generateTokens(any(), any(), any());
     }
 
     @Test
@@ -136,7 +137,7 @@ class AuthServiceRefreshTokenTest {
         assertThatThrownBy(() -> authService.refreshToken(OLD))
                 .isInstanceOf(UnauthorizedException.class);
         verify(jwtUtil, never()).generateTokens(any());
-        verify(jwtUtil, never()).generateTokens(any(), any());
+        verify(jwtUtil, never()).generateTokens(any(), any(), any());
     }
 
     @Test
@@ -174,45 +175,108 @@ class AuthServiceRefreshTokenTest {
     void refreshIssuedBeforeUserRevocationIsRejected() {
         // given
         givenParsed(USER_ID);
-        when(refreshTokenService.consumeRefreshToken(OLD)).thenReturn(USER_ID);
-        givenUser(true);
-        when(tokenBlacklistService.isUserTokenRevoked(USER_ID, ISSUED.toInstant())).thenReturn(true);
+        when(tokenBlacklistService.isRefreshRevoked(any())).thenReturn(true);
 
         // when
         // then
         assertThatThrownBy(() -> authService.refreshToken(OLD))
                 .isInstanceOf(UnauthorizedException.class);
+        verify(refreshTokenService, never()).consumeRefreshToken(anyString());
         verify(jwtUtil, never()).generateTokens(any());
-        verify(jwtUtil, never()).generateTokens(any(), any());
+        verify(jwtUtil, never()).generateTokens(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("폐기 여부를 확인하지 못하면 갱신 토큰을 소비하지 않고 확인 장애를 그대로 알린다")
+    void refreshIsNotConsumedWhenRevocationIsUnknown() {
+        // given
+        givenParsed(USER_ID);
+        when(tokenBlacklistService.isRefreshRevoked(any()))
+                .thenThrow(new CustomAuthenticationException(com.sleekydz86.core.security.jwt.ErrorCode.TOKEN_CHECK_UNAVAILABLE));
+
+        // when
+        // then
+        assertThatThrownBy(() -> authService.refreshToken(OLD))
+                .isInstanceOfSatisfying(CustomAuthenticationException.class, error ->
+                        assertThat(error.getErrorCode()).isEqualTo(com.sleekydz86.core.security.jwt.ErrorCode.TOKEN_CHECK_UNAVAILABLE));
+        verify(refreshTokenService, never()).consumeRefreshToken(anyString());
+    }
+
+    @Test
+    @DisplayName("다른 직원의 갱신 토큰을 함께 보내도 그 직원의 로그인은 폐기되지 않는다")
+    void logoutDoesNotRevokeSomeoneElsesSession() {
+        // given
+        when(jwtUtil.parseAccessToken("access")).thenReturn(AccessToken.of("access", USER_ID, "STAFF", "T001", new Date(), SESSION));
+        when(jwtUtil.parseRefreshToken(OLD)).thenReturn(RefreshToken.of(OLD, 99L, ISSUED, "T001", new LoginSession("someone-else", ISSUED.toInstant())));
+
+        // when
+        authService.logout("access", OLD);
+
+        // then
+        verify(tokenBlacklistService).revokeSession(USER_ID, SESSION.id());
+        verify(tokenBlacklistService, never()).revokeSession(any(), org.mockito.ArgumentMatchers.eq("someone-else"));
+    }
+
+    @Test
+    @DisplayName("DB 에 로그아웃을 적지 못하면 로그아웃이 성공했다고 답하지 않는다")
+    void logoutFailsWhenRevocationIsNotRecorded() {
+        // given
+        when(jwtUtil.parseAccessToken("access")).thenReturn(AccessToken.of("access", USER_ID, "STAFF", "T001", new Date(), SESSION));
+        org.mockito.Mockito.doThrow(new org.springframework.dao.DataAccessResourceFailureException("연결 실패"))
+                .when(tokenBlacklistService).revokeSession(USER_ID, SESSION.id());
+
+        // when
+        // then
+        assertThatThrownBy(() -> authService.logout("access", OLD))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        verify(refreshTokenService, never()).revokeAfterCommit(anyLong(), anyString());
+    }
+
+    @Test
+    @DisplayName("Redis 가 끊겨 갱신 토큰을 확인하지 못하면 잘못된 토큰이 아니라 확인 장애로 알린다")
+    void refreshReportsUnavailableWhenRedisIsDown() {
+        // given
+        givenParsed(USER_ID);
+        when(refreshTokenService.consumeRefreshToken(OLD))
+                .thenThrow(new org.springframework.dao.QueryTimeoutException("응답 없음"));
+
+        // when
+        // then
+        assertThatThrownBy(() -> authService.refreshToken(OLD))
+                .isInstanceOfSatisfying(CustomAuthenticationException.class, error ->
+                        assertThat(error.getErrorCode()).isEqualTo(com.sleekydz86.core.security.jwt.ErrorCode.TOKEN_CHECK_UNAVAILABLE));
+        verify(jwtUtil, never()).generateTokens(any(), any(), any());
     }
 
     @Test
     @DisplayName("로그아웃 때 갱신 토큰을 함께 보내면 그 세션의 갱신 토큰만 폐기한다")
     void logoutWithRefreshTokenRevokesThatSession() {
         // given
-        when(jwtUtil.getUserIdFromToken("access")).thenReturn(USER_ID);
+        when(jwtUtil.parseAccessToken("access")).thenReturn(AccessToken.of("access", USER_ID, "STAFF", "T001", new Date(), SESSION));
+        when(jwtUtil.parseRefreshToken(OLD)).thenReturn(RefreshToken.of(OLD, USER_ID, ISSUED, "T001", new LoginSession("older-session", ISSUED.toInstant())));
 
         // when
         authService.logout("access", OLD);
 
         // then
-        verify(refreshTokenService).revokeRefreshToken(USER_ID, OLD);
-        verify(refreshTokenService, never()).deleteRefreshToken(anyLong());
-        verify(tokenBlacklistService).blacklistToken("access");
+        verify(tokenBlacklistService).revokeSession(USER_ID, "older-session");
+        verify(refreshTokenService).revokeAfterCommit(USER_ID, OLD);
+        verify(refreshTokenService, never()).deleteAfterCommit(anyLong());
+        verify(tokenBlacklistService).revokeSession(USER_ID, SESSION.id());
     }
 
     @Test
     @DisplayName("로그아웃 때 갱신 토큰이 없으면 기존처럼 사용자 기준으로 폐기한다")
     void logoutWithoutRefreshTokenKeepsExistingBehavior() {
         // given
-        when(jwtUtil.getUserIdFromToken("access")).thenReturn(USER_ID);
+        when(jwtUtil.parseAccessToken("access")).thenReturn(AccessToken.of("access", USER_ID, "STAFF", "T001", new Date(), SESSION));
 
         // when
         authService.logout("access", null);
 
         // then
-        verify(refreshTokenService).deleteRefreshToken(USER_ID);
-        verify(refreshTokenService, never()).revokeRefreshToken(anyLong(), anyString());
-        verify(tokenBlacklistService).blacklistToken("access");
+        verify(refreshTokenService).deleteAfterCommit(USER_ID);
+        verify(refreshTokenService, never()).revokeAfterCommit(anyLong(), anyString());
+        verify(tokenBlacklistService).revokeSession(USER_ID, SESSION.id());
     }
 }

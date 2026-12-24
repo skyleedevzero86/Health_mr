@@ -15,4 +15,6 @@ public class CheckInCreateRequest {
     private Long departmentId;
 
     private Long userId;
+
+    private Long reservationId;
 }

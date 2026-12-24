@@ -59,6 +59,6 @@ class AuthServiceAccountStatusTest {
         assertThatThrownBy(() -> authService.login(request))
                 .isInstanceOf(UnauthorizedException.class)
                 .hasMessageContaining("승인 대기");
-        verify(jwtUtil, never()).generateTokens(any(), any());
+        verify(jwtUtil, never()).generateTokens(any(), any(), any());
     }
 }

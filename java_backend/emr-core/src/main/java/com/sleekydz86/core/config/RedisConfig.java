@@ -1,5 +1,7 @@
 package com.sleekydz86.core.config;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.data.redis.autoconfigure.LettuceClientConfigurationBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
@@ -7,6 +9,8 @@ import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+
+import java.time.Duration;
 
 @Configuration
 public class RedisConfig {
@@ -20,6 +24,12 @@ public class RedisConfig {
         template.setHashKeySerializer(new PrefixedStringRedisSerializer());
         template.setHashValueSerializer(new GenericJackson2JsonRedisSerializer());
         return template;
+    }
+
+    @Bean
+    public LettuceClientConfigurationBuilderCustomizer redisCommandTimeout(
+            @Value("${spring.data.redis.timeout:2s}") Duration timeout) {
+        return builder -> builder.commandTimeout(timeout);
     }
 
     @Bean

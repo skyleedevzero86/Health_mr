@@ -541,6 +541,37 @@ class CertificateFeeParkingMySqlConcurrencyTest {
     }
 
     @Test
+    @DisplayName("진단서 표와 수수료 표의 문자 정렬 규칙이 달라도 환불 표시가 필요한 병원을 찾는다")
+    void unflaggedPaidInstitutionsAreFoundAcrossCollations() {
+        // given
+        org.springframework.jdbc.core.JdbcTemplate jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        String column = "ALTER TABLE diagnosis_certificate MODIFY intt_cd VARCHAR(%s) CHARACTER SET utf8mb4 COLLATE %s %s";
+        java.util.Map<String, Object> before = jdbc.queryForMap("SELECT CHARACTER_MAXIMUM_LENGTH AS len, COLLATION_NAME AS name, "
+                + "IS_NULLABLE AS nullable FROM information_schema.columns WHERE table_schema = DATABASE() "
+                + "AND table_name = 'diagnosis_certificate' AND column_name = 'intt_cd'");
+        String nullable = "YES".equals(before.get("nullable")) ? "NULL" : "NOT NULL";
+        String feeCollation = jdbc.queryForObject("SELECT COLLATION_NAME FROM information_schema.columns "
+                + "WHERE table_schema = DATABASE() AND table_name = 'certificate_fee' AND column_name = 'intt_cd'", String.class);
+        String other = "utf8mb4_unicode_ci".equals(feeCollation) ? "utf8mb4_0900_ai_ci" : "utf8mb4_unicode_ci";
+        DiagnosisCertificateEntity certificate = saveCertificate();
+        paidFee(certificate);
+        transactionTemplate.executeWithoutResult(status -> certificateRepository
+                .findById(certificate.getCertificateId()).orElseThrow().revoke());
+        jdbc.execute(column.formatted(before.get("len"), other, nullable));
+
+        try {
+            // when
+            List<String> institutions = feeRepository.findInstitutionsWithUnflaggedPaid(
+                    DiagnosisCertificateEntity.CertificateStatus.REVOKED);
+
+            // then
+            assertThat(institutions).contains(INSTITUTION);
+        } finally {
+            jdbc.execute(column.formatted(before.get("len"), before.get("name"), nullable));
+        }
+    }
+
+    @Test
     @DisplayName("진단서 취소 대조는 수납 완료 건에 환불 필요를 한 번만 표시하고 환불 완료로 바꾸지 않으며 감사가 한 건이다")
     void reconcileMarksRefundRequiredOnceWithoutRefunding() {
         // given

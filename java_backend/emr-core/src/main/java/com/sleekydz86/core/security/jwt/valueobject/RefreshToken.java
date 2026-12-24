@@ -20,20 +20,26 @@ public class RefreshToken {
     private Instant issuedAt;
     private Instant expiresAt;
     private String inttCd;
+    private LoginSession session;
 
-    private RefreshToken(String value, Long userId, Instant issuedAt, Instant expiresAt, String inttCd) {
+    private RefreshToken(String value, Long userId, Instant issuedAt, Instant expiresAt, String inttCd, LoginSession session) {
         validate(value, userId, issuedAt, expiresAt);
         this.value = value;
         this.userId = userId;
         this.issuedAt = issuedAt;
         this.expiresAt = expiresAt;
         this.inttCd = inttCd;
+        this.session = session;
     }
 
     public static RefreshToken of(String tokenValue, Long userId, Date issuedAt, String inttCd) {
+        return of(tokenValue, userId, issuedAt, inttCd, null);
+    }
+
+    public static RefreshToken of(String tokenValue, Long userId, Date issuedAt, String inttCd, LoginSession session) {
         Instant issuedAtInstant = issuedAt.toInstant();
         Instant expiresAtInstant = issuedAtInstant.plusMillis(EXPIRE_TIME_MS);
-        return new RefreshToken(tokenValue, userId, issuedAtInstant, expiresAtInstant, inttCd);
+        return new RefreshToken(tokenValue, userId, issuedAtInstant, expiresAtInstant, inttCd, session);
     }
 
     public static RefreshToken of(String tokenValue, Long userId, Date issuedAt) {
@@ -78,5 +84,9 @@ public class RefreshToken {
     @Override
     public String toString() {
         return "RefreshToken{userId=" + userId + ", expiresAt=" + expiresAt + "}";
+    }
+
+    public String getSessionId() {
+        return session == null ? null : session.id();
     }
 }

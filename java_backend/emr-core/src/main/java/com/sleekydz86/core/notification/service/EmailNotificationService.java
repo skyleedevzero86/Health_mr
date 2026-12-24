@@ -24,10 +24,11 @@ public class EmailNotificationService implements NotificationService {
             mailMessage.setSubject(subject);
             mailMessage.setText(message);
             mailSender.send(mailMessage);
-            log.info("이메일 발송 성공: {}", recipient);
+            log.info("이메일 발송 성공");
         } catch (Exception e) {
-            log.error("이메일 발송 실패: {}", recipient, e);
-            throw new RuntimeException("이메일 발송 실패", e);
+            EmailDeliveryException failure = new EmailDeliveryException("이메일 발송 실패", e);
+            log.error("이메일을 보내지 못했습니다", failure);
+            throw failure;
         }
     }
 
@@ -41,10 +42,11 @@ public class EmailNotificationService implements NotificationService {
             String renderedBody = template.render(variables);
 
             send(recipient, renderedSubject, renderedBody);
-            log.info("템플릿 기반 이메일 발송 성공: {} (템플릿: {})", recipient, templateId);
+            log.info("템플릿 기반 이메일 발송 성공: 템플릿={}", templateId);
         } catch (Exception e) {
-            log.error("템플릿 기반 이메일 발송 실패: {} (템플릿: {})", recipient, templateId, e);
-            throw new RuntimeException("템플릿 기반 이메일 발송 실패", e);
+            EmailDeliveryException failure = new EmailDeliveryException("템플릿 기반 이메일 발송 실패", e);
+            log.error("템플릿 기반 이메일을 보내지 못했습니다: 템플릿={}", templateId, failure);
+            throw failure;
         }
     }
 }

@@ -30,6 +30,7 @@ class ReadAuditAnalyticsWiringTest {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().setActiveProfiles("clickhouse");
             TestPropertyValues.of(
+                    "audit.analytics.read.institution-scoped=true",
                     "treatment.clickhouse-statistics.datasource.driver-class-name=com.clickhouse.jdbc.ClickHouseDriver",
                     "treatment.clickhouse-statistics.datasource.jdbc-url=" + CLICKHOUSE.getJdbcUrl(),
                     "treatment.clickhouse-statistics.datasource.username=" + CLICKHOUSE.getUsername(),
@@ -50,6 +51,22 @@ class ReadAuditAnalyticsWiringTest {
                     "treatmentClickhouseNamedParameterJdbcTemplate", NamedParameterJdbcTemplate.class);
             Integer one = template.getJdbcTemplate().queryForObject("SELECT 1", Integer.class);
             assertThat(one).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("기관별 분리 설정이 없으면 clickhouse 프로필이어도 조회 기록 통계 주소가 열리지 않는다")
+    void controllerAbsentWithoutInstitutionScope() {
+        // given
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.getEnvironment().setActiveProfiles("clickhouse");
+            context.register(ReadAuditAnalyticsController.class);
+
+            // when
+            context.refresh();
+
+            // then
+            assertThat(context.getBeansOfType(ReadAuditAnalyticsController.class)).isEmpty();
         }
     }
 

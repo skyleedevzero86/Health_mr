@@ -1,5 +1,8 @@
 package com.sleekydz86.emrclinical.reservation.controller;
 
+import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
+import java.util.Set;
+import java.util.function.Function;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
@@ -33,6 +36,7 @@ public class ReservationController {
 
     private final ReservationService reservationService;
     private final ExcelExportService excelExportService;
+    private final DoctorLeaves doctorLeaves;
 
     @PostMapping("/register")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
@@ -42,7 +46,7 @@ public class ReservationController {
             @AuthUser Long userId) {
         ReservationEntity reservation = reservationService.createReservation(request, userId);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ReservationResponse.from(reservation));
+                .body(withLeave(List.of(reservation)).apply(reservation));
     }
 
     @GetMapping
@@ -68,7 +72,7 @@ public class ReservationController {
             reservations = reservationService.readAllReservations(actorId, pageable, reason);
         }
 
-        Page<ReservationResponse> response = reservations.map(ReservationResponse::from);
+        Page<ReservationResponse> response = reservations.map(withLeave(reservations.getContent()));
         return ResponseEntity.ok(response);
     }
 
@@ -91,7 +95,7 @@ public class ReservationController {
             @PageableDefault(size = 20, sort = "reservationDate", direction = Sort.Direction.ASC) Pageable pageable,
             @RequestParam(value = "reason", required = false) String reason) {
         Page<ReservationEntity> reservations = reservationService.readReservationsByPatientNo(actorId, patientNo, pageable, reason);
-        Page<ReservationResponse> response = reservations.map(ReservationResponse::from);
+        Page<ReservationResponse> response = reservations.map(withLeave(reservations.getContent()));
         return ResponseEntity.ok(response);
     }
 
@@ -103,7 +107,7 @@ public class ReservationController {
             @RequestParam(value = "reason", required = false) String reason) {
         List<ReservationEntity> reservations = reservationService.readReservationsByDate(actorId, date, reason);
         List<ReservationResponse> response = reservations.stream()
-                .map(ReservationResponse::from)
+                .map(withLeave(reservations))
                 .collect(Collectors.toList());
         return ResponseEntity.ok(response);
     }
@@ -118,7 +122,7 @@ public class ReservationController {
             @RequestParam(value = "reason", required = false) String reason) {
         List<ReservationEntity> reservations = reservationService.readReservationsByDateRange(actorId, start, end, reason);
         List<ReservationResponse> response = reservations.stream()
-                .map(ReservationResponse::from)
+                .map(withLeave(reservations))
                 .collect(Collectors.toList());
         return ResponseEntity.ok(response);
     }
@@ -130,7 +134,7 @@ public class ReservationController {
             @RequestParam(value = "reason", required = false) String reason) {
         List<ReservationEntity> reservations = reservationService.readTodayReservations(actorId, reason);
         List<ReservationResponse> response = reservations.stream()
-                .map(ReservationResponse::from)
+                .map(withLeave(reservations))
                 .collect(Collectors.toList());
         return ResponseEntity.ok(response);
     }
@@ -144,7 +148,7 @@ public class ReservationController {
             @PageableDefault(size = 20, sort = "reservationDate", direction = Sort.Direction.ASC) Pageable pageable,
             @RequestParam(value = "reason", required = false) String reason) {
         Page<ReservationEntity> reservations = reservationService.readReservationsByStatus(actorId, status, pageable, reason);
-        Page<ReservationResponse> response = reservations.map(ReservationResponse::from);
+        Page<ReservationResponse> response = reservations.map(withLeave(reservations.getContent()));
         return ResponseEntity.ok(response);
     }
 
@@ -158,7 +162,7 @@ public class ReservationController {
             @RequestParam(value = "reason", required = false) String reason) {
         List<ReservationEntity> reservations = reservationService.readReservationsByDoctor(actorId, doctorId, date, reason);
         List<ReservationResponse> response = reservations.stream()
-                .map(ReservationResponse::from)
+                .map(withLeave(reservations))
                 .collect(Collectors.toList());
         return ResponseEntity.ok(response);
     }
@@ -170,7 +174,7 @@ public class ReservationController {
             @PathVariable Long reservationId,
             @Valid @RequestBody ReservationUpdateRequest request) {
         ReservationEntity reservation = reservationService.updateReservation(reservationId, request);
-        return ResponseEntity.ok(ReservationResponse.from(reservation));
+        return ResponseEntity.ok(withLeave(List.of(reservation)).apply(reservation));
     }
 
     @PostMapping("/{reservationId}/cancel")
@@ -222,5 +226,9 @@ public class ReservationController {
 
         excelExportService.exportToExcel(headers, data, "reservations.xlsx", response);
     }
-}
 
+    private Function<ReservationEntity, ReservationResponse> withLeave(List<ReservationEntity> reservations) {
+        Set<Long> conflicting = doctorLeaves.conflicting(reservations);
+        return reservation -> ReservationResponse.from(reservation, conflicting.contains(reservation.getReservationId()));
+    }
+}

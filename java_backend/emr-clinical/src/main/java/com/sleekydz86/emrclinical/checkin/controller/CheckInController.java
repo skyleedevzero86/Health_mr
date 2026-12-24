@@ -1,5 +1,9 @@
 package com.sleekydz86.emrclinical.checkin.controller;
 
+import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
+import org.springframework.format.annotation.DateTimeFormat;
+import java.time.LocalDateTime;
+import java.util.Set;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
@@ -39,6 +43,7 @@ public class CheckInController {
     private final AssignmentService assignmentService;
     private final AssignmentRequestService assignmentRequestService;
     private final VisitSummaryService visitSummaryService;
+    private final DoctorLeaves doctorLeaves;
 
     @PostMapping("/register")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
@@ -48,8 +53,17 @@ public class CheckInController {
             @AuthUser Long userId) {
         Long resolvedUserId = doctorAssigner.resolve(request.getUserId(), request.getDepartmentId());
         CheckInEntity checkIn = checkInService.createCheckIn(
-                request.getPatientNo(), resolvedUserId, request.getDepartmentId());
+                request.getPatientNo(), resolvedUserId, request.getDepartmentId(), request.getReservationId(),
+                request.getUserId() == null);
         return ResponseEntity.status(HttpStatus.CREATED).body(CheckInResponse.from(checkIn));
+    }
+
+    @GetMapping("/doctors-on-leave")
+    @AuthRole({ "STAFF", "DOCTOR", "NURSE" })
+    public ResponseEntity<Set<Long>> getDoctorsOnLeave(
+            @RequestParam(required = false) Long reservationId,
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm") LocalDateTime at) {
+        return ResponseEntity.ok(doctorLeaves.onLeave(at != null ? List.of(at) : doctorLeaves.visitTimes(reservationId)));
     }
 
     @GetMapping("/assignment")

@@ -26,6 +26,7 @@ import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
 import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.institution.service.InstitutionService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.repository.UserRepository;
@@ -51,6 +52,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -61,6 +63,9 @@ public class ConsentService {
     private static final String CONSENT_NOT_FOUND = "동의서를 찾을 수 없습니다.";
     private static final long STALE_CONFIRM_MINUTES = 5;
     private static final int MAX_FIELD_LENGTH = 2000;
+    private static final String FORM_KEY = "pastHistory";
+    private static final Set<String> HISTORY_KEYS = Set.of(FORM_KEY, "asthma", "constitution", "allergy",
+            "bloodPressure", "diabetes", "heartDisease", "bleeding", "drugAccident", "narcoticAccident");
     private static final int MAX_STAFF = 20;
     private static final int MAX_SIGNATURE_BYTES = 300 * 1024;
     private static final int MAX_SIGNATURE_BASE64_CHARS = 410_000;
@@ -79,6 +84,7 @@ public class ConsentService {
     private final PatientRepository patientRepository;
     private final TreatmentRepository treatmentRepository;
     private final UserRepository userRepository;
+    private final InstitutionService institutionService;
     private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
 
@@ -352,9 +358,13 @@ public class ConsentService {
         Map<String, Boolean> answers = ConsentJson.read(consent.getChecksJson(), CHECK_MAP);
         ConsentSignatureEntity signature = signatureRepository.findByConsentId(consent.getConsentId())
                 .orElseThrow(() -> new BusinessException("서명 이미지가 없습니다."));
+        boolean hospitalForm = explanation.fields().containsKey(FORM_KEY);
         List<ConsentPdfModel.Line> lines = new ArrayList<>();
+        List<ConsentPdfModel.Line> history = new ArrayList<>();
         for (SectionDef section : ConsentTemplateService.sections(template)) {
-            lines.add(new ConsentPdfModel.Line(section.label(), explanation.fields().get(section.key())));
+            ConsentPdfModel.Line line =
+                    new ConsentPdfModel.Line(section.label(), explanation.fields().get(section.key()));
+            (hospitalForm && HISTORY_KEYS.contains(section.key()) ? history : lines).add(line);
         }
         List<ConsentPdfModel.CheckLine> checks = new ArrayList<>();
         for (CheckDef check : ConsentTemplateService.checks(template)) {
@@ -368,7 +378,36 @@ public class ConsentService {
                 lines, explanation.staff(), checks, doctorName, consent.getExplainedAt(), consent.getSignerType(),
                 consent.getSignerName(), consent.getSignerRelation(), consent.getSignedAt(),
                 signature.getImagePng(), consent.getConfirmedAt(), consent.getConsentId(),
-                consent.getCorrectsConsentId(), consent.getCorrectionReason());
+                consent.getCorrectsConsentId(), consent.getCorrectionReason(),
+                hospitalForm ? form(patient, explanation, history) : null);
+    }
+
+    private ConsentPdfModel.Form form(PatientEntity patient, Explanation explanation,
+                                      List<ConsentPdfModel.Line> history) {
+        String institutionName = institutionService.getInstitutionEntityByCode(TenantContext.requireTenantId())
+                .getInstitutionName();
+        return new ConsentPdfModel.Form(institutionName, patient.getPatientGender(),
+                maskedRrn(patient), region(patient.getPatientAddress()), explanation.fields(), history);
+    }
+
+    private static String maskedRrn(PatientEntity patient) {
+        String value = patient.getPatientRrn() == null ? null : patient.getPatientRrn().getValue();
+        String digits = value == null ? "" : value.replaceAll("[^0-9]", "");
+        return digits.length() == 13 ? digits.substring(0, 6) + "-" + digits.charAt(6) + "******" : "";
+    }
+
+    private static String region(String address) {
+        if (address == null || address.isBlank()) {
+            return "";
+        }
+        String[] parts = address.strip().split("\\s+");
+        int shown = 0;
+        for (int i = 0; i < Math.min(3, parts.length); i++) {
+            if (parts[i].matches(i == 0 ? ".*[시도군구]" : ".*[시군구]")) {
+                shown = i + 1;
+            }
+        }
+        return (String.join(" ", List.of(parts).subList(0, shown)) + " ***").strip();
     }
 
     private ConsentResponse toResponse(ConsentInstanceEntity consent) {

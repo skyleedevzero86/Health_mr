@@ -6,6 +6,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @RequiredArgsConstructor
@@ -51,8 +53,7 @@ public class ReservationNotificationService {
                     reservation.getReservationDate(),
                     reservation.getReservationStatus());
 
-            notificationService.send(patientEmail, subject, message);
-            log.info("예약 등록 알림 발송 완료: ReservationId={}, PatientEmail={}", reservation.getReservationId(), patientEmail);
+            sendAfterCommit("등록", reservation.getReservationId(), patientEmail, subject, message);
         } catch (Exception e) {
             log.error("예약 등록 알림 발송 실패: ReservationId={}", reservation.getReservationId(), e);
         }
@@ -86,8 +87,7 @@ public class ReservationNotificationService {
                     reservation.getReservationChangeCause() != null ? reservation.getReservationChangeCause()
                             : "변경 사유 없음");
 
-            notificationService.send(patientEmail, subject, message);
-            log.info("예약 변경 알림 발송 완료: ReservationId={}, PatientEmail={}", reservation.getReservationId(), patientEmail);
+            sendAfterCommit("변경", reservation.getReservationId(), patientEmail, subject, message);
         } catch (Exception e) {
             log.error("예약 변경 알림 발송 실패: ReservationId={}", reservation.getReservationId(), e);
         }
@@ -118,10 +118,30 @@ public class ReservationNotificationService {
                     reservation.getReservationDate(),
                     cancelReason != null ? cancelReason : "취소 사유 없음");
 
-            notificationService.send(patientEmail, subject, message);
-            log.info("예약 취소 알림 발송 완료: ReservationId={}, PatientEmail={}", reservation.getReservationId(), patientEmail);
+            sendAfterCommit("취소", reservation.getReservationId(), patientEmail, subject, message);
         } catch (Exception e) {
             log.error("예약 취소 알림 발송 실패: ReservationId={}", reservation.getReservationId(), e);
         }
+    }
+
+    private void sendAfterCommit(String kind, Long reservationId, String email, String subject, String message) {
+        Runnable delivery = () -> {
+            try {
+                notificationService.send(email, subject, message);
+                log.info("예약 {} 알림 발송 완료: ReservationId={}", kind, reservationId);
+            } catch (Exception e) {
+                log.error("예약 {} 알림 발송 실패: ReservationId={}", kind, reservationId, e);
+            }
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            delivery.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                delivery.run();
+            }
+        });
     }
 }

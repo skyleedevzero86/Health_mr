@@ -19,7 +19,9 @@ import com.sleekydz86.emrclinical.checkin.repository.CheckInAssignmentHistoryRep
 import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
 import com.sleekydz86.emrclinical.checkin.repository.CheckInRepository;
 import com.sleekydz86.emrclinical.reservation.entity.ReservationEntity;
+import com.sleekydz86.emrclinical.reservation.repository.ReservationRepository;
 import com.sleekydz86.emrclinical.types.CheckInStatus;
+import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import com.sleekydz86.core.audit.service.AuditService;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
@@ -30,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.Set;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -44,6 +49,8 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
     private final AssignmentNotifier assignmentNotifier;
     private final CheckInAssignmentHistoryRepository historyRepository;
     private final DoctorAssigner doctorAssigner;
+    private final ReservationRepository reservationRepository;
+    private final DoctorLeaves doctorLeaves;
 
     @Transactional
     public CheckInEntity readCheckInById(Long userId, Long checkInId, String reason) {
@@ -88,11 +95,13 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
         }
 
         boolean onDuty = user.getRole() == RoleType.DOCTOR
-                && doctorAssigner.isOnDuty(TenantContext.requireTenantId(), user.getId());
+                && doctorAssigner.isOnDuty(TenantContext.requireTenantId(), user.getId())
+                && !doctorLeaves.lockAndCheck(user.getId(), DoctorLeaves.visitTimes(reservation, LocalDateTime.now()));
         CheckInEntity checkIn = CheckInEntity.builder()
                 .patientEntity(patient)
                 .userEntity(onDuty ? user : null)
                 .departmentEntity(department)
+                .reservationId(isToday(reservation) ? reservation.getReservationId() : null)
                 .checkInDate(LocalDateTime.now())
                 .checkInStatus(CheckInStatus.PENDING)
                 .checkInComment("예약으로부터 생성된 접수")
@@ -103,9 +112,22 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
 
     @Transactional
     public CheckInEntity createCheckIn(Long patientNo, Long userId, Long departmentId) {
+        return createCheckIn(patientNo, userId, departmentId, null, false);
+    }
+
+    @Transactional
+    public CheckInEntity createCheckIn(Long patientNo, Long userId, Long departmentId, Long reservationId) {
+        return createCheckIn(patientNo, userId, departmentId, reservationId, false);
+    }
+
+    @Transactional
+    public CheckInEntity createCheckIn(Long patientNo, Long userId, Long departmentId, Long reservationId,
+                                       boolean assignedAutomatically) {
         if (departmentId == null) {
             throw new BusinessException("진료과는 필수입니다.");
         }
+        ReservationEntity reservation = reservationId != null
+                ? requireConnectableReservation(reservationId, patientNo, departmentId) : null;
         PatientEntity patient = patientService.getPatientInInstitution(patientNo);
         UserEntity user = userId != null ? userService.getMemberOfCurrentInstitution(userId) : null;
         if (user != null && user.getRole() != RoleType.DOCTOR) {
@@ -119,13 +141,88 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
 
         CheckInEntity checkIn = CheckInEntity.builder()
                 .patientEntity(patient)
-                .userEntity(user)
+                .userEntity(user != null && isPresent(user, reservation, assignedAutomatically) ? user : null)
                 .departmentEntity(department)
+                .reservationId(reservationId)
                 .checkInDate(LocalDateTime.now())
                 .checkInStatus(CheckInStatus.PENDING)
                 .build();
 
         return saveCheckIn(checkIn);
+    }
+
+    private boolean isPresent(UserEntity doctor, ReservationEntity reservation, boolean assignedAutomatically) {
+        LocalDateTime now = LocalDateTime.now();
+        List<LocalDateTime> times = reservation != null ? DoctorLeaves.visitTimes(reservation, now) : List.of(now);
+        if (assignedAutomatically) {
+            UserEntity reserved = reservation != null ? reservation.getUserEntity() : null;
+            Set<Long> doctorIds = Stream.of(doctor, reserved)
+                    .filter(user -> user != null && user.getRole() == RoleType.DOCTOR)
+                    .map(UserEntity::getId)
+                    .collect(Collectors.toSet());
+            return !doctorLeaves.lockAndCheck(doctorIds, times);
+        }
+        if (!doctorLeaves.lockAndCheck(doctor.getId(), times)) {
+            return true;
+        }
+        throw new BusinessException("휴진 중인 의사는 담당의로 고를 수 없습니다. 다른 의사를 고르거나 담당의를 비워 두세요.");
+    }
+
+    public boolean hasActiveCheckInFor(Long reservationId) {
+        return checkInRepository.existsActiveByReservation(reservationId, TenantContext.requireTenantId());
+    }
+
+    public void requireReservationCancellable(Long reservationId) {
+        requireNoTreatment(checkInRepository.findTreatmentStatusesByReservation(reservationId, TenantContext.requireTenantId()),
+                "예약을 취소할 수 없습니다.");
+        if (hasActiveCheckInFor(reservationId)) {
+            throw new BusinessException("연결된 접수를 먼저 취소해 주세요");
+        }
+    }
+
+    public void requireReservationMovable(Long reservationId) {
+        requireNoTreatment(checkInRepository.findTreatmentStatusesByReservation(reservationId, TenantContext.requireTenantId()),
+                "예약을 다른 날로 바꿀 수 없습니다.");
+        if (hasActiveCheckInFor(reservationId)) {
+            throw new BusinessException("이미 접수된 예약은 다른 날로 바꿀 수 없습니다. 접수를 먼저 취소해 주세요.");
+        }
+    }
+
+    private static void requireNoTreatment(List<TreatmentStatus> treatments, String refusal) {
+        if (treatments.isEmpty()) {
+            return;
+        }
+        String reason = treatments.contains(TreatmentStatus.COMPLETED) ? "진료가 끝나 "
+                : treatments.contains(TreatmentStatus.IN_PROGRESS) ? "진료가 시작돼 " : "진료 기록이 있어 ";
+        throw new BusinessException(reason + refusal);
+    }
+
+    private static boolean isToday(ReservationEntity reservation) {
+        return reservation.getReservationDate().toLocalDate().equals(LocalDate.now());
+    }
+
+    private ReservationEntity requireConnectableReservation(Long reservationId, Long patientNo, Long departmentId) {
+        ReservationEntity reservation = reservationRepository
+                .findByIdAndInttCdForUpdate(reservationId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("예약을 찾을 수 없습니다. ID: " + reservationId));
+        if (!reservation.getPatientEntity().getPatientNoValue().equals(patientNo)) {
+            throw new BusinessException("다른 환자의 예약은 접수에 연결할 수 없습니다.");
+        }
+        if (!reservation.isConfirmed()) {
+            throw new BusinessException("확인된 예약만 접수에 연결할 수 있습니다.");
+        }
+        if (!isToday(reservation)) {
+            throw new BusinessException("오늘 예약만 접수에 연결할 수 있습니다.");
+        }
+        UserEntity reserved = reservation.getUserEntity();
+        if (reserved != null && reserved.getRole() == RoleType.DOCTOR && reserved.getDepartment() != null
+                && !reserved.getDepartment().getId().equals(departmentId)) {
+            throw new BusinessException("예약한 진료과와 접수하는 진료과가 다릅니다.");
+        }
+        if (hasActiveCheckInFor(reservationId)) {
+            throw new BusinessException("이미 접수된 예약입니다.");
+        }
+        return reservation;
     }
 
     public List<CheckInEntity> getCheckInsByPatientNo(Long patientNo) {
@@ -155,11 +252,14 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
         if (checkIn.getCheckInStatus() == CheckInStatus.CANCELLED) {
             throw new BusinessException("이미 취소된 접수입니다.");
         }
-        if (checkIn.getCheckInStatus() == CheckInStatus.COMPLETED) {
-            throw new BusinessException("완료된 접수는 취소할 수 없습니다.");
-        }
+        requireNoTreatment(checkInRepository.findTreatmentStatusesByCheckIn(checkInId), "접수를 취소할 수 없습니다.");
         checkIn.cancel();
         return checkInRepository.save(checkIn);
+    }
+
+    @Transactional
+    public CheckInEntity lockCheckInForTreatment(Long checkInId) {
+        return getCheckInForStatusChange(checkInId);
     }
 
     private CheckInEntity getCheckInForStatusChange(Long checkInId) {

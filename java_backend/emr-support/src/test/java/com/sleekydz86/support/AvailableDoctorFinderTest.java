@@ -12,7 +12,7 @@ import com.sleekydz86.support.attendance.service.ShiftFinder;
 import com.sleekydz86.support.attendance.type.AttendanceType;
 import com.sleekydz86.support.attendance.valueobject.AttendanceTime;
 import com.sleekydz86.support.attendance.service.StaffStatusService;
-import com.sleekydz86.support.recess.repository.RecessRepository;
+import com.sleekydz86.support.attendance.service.DoctorLeaveFinder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -29,9 +29,9 @@ class AvailableDoctorFinderTest {
 
     private final StaffStatusService statuses = mock(StaffStatusService.class);
     private final UserRepository users = mock(UserRepository.class);
-    private final RecessRepository recesses = mock(RecessRepository.class);
+    private final DoctorLeaveFinder leaves = mock(DoctorLeaveFinder.class);
     private final ShiftFinder shifts = mock(ShiftFinder.class);
-    private final AvailableDoctorFinder finder = new AvailableDoctorFinder(statuses, users, recesses, shifts);
+    private final AvailableDoctorFinder finder = new AvailableDoctorFinder(statuses, users, leaves, shifts);
 
 
     private UserEntity user(Long id, RoleType role, Long departmentId) {
@@ -93,7 +93,7 @@ class AvailableDoctorFinderTest {
         when(shifts.workingElsewhere(eq(1L), eq("T001"), any())).thenReturn(true);
         boolean elsewhere = finder.isOnDuty("T001", 1L);
         when(shifts.workingElsewhere(eq(1L), eq("T001"), any())).thenReturn(false);
-        when(recesses.findUserIdsInRecess(eq("T001"), any())).thenReturn(List.of(1L));
+        when(leaves.onLeave(eq("T001"), any())).thenReturn(java.util.Set.of(1L));
         boolean inRecess = finder.isOnDuty("T001", 1L);
 
         // then
@@ -127,7 +127,7 @@ class AvailableDoctorFinderTest {
         List<UserEntity> active = List.of(user(1L, RoleType.DOCTOR, 5L), user(2L, RoleType.DOCTOR, 5L));
         when(statuses.getTodayStatusesOf("T001", null)).thenReturn(today);
         when(users.findActiveByInstitution("T001")).thenReturn(active);
-        when(recesses.findUserIdsInRecess(eq("T001"), any())).thenReturn(List.of(1L));
+        when(leaves.onLeave(eq("T001"), any())).thenReturn(java.util.Set.of(1L));
 
         // when
         List<Long> found = finder.availableDoctorIds("T001", 5L);

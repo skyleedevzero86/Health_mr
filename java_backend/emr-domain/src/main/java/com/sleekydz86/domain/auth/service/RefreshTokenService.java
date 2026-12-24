@@ -1,14 +1,18 @@
 package com.sleekydz86.domain.auth.service;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RefreshTokenService {
@@ -105,7 +109,33 @@ public class RefreshTokenService {
         saveRefreshToken(userId, newRefreshToken);
     }
 
-    public boolean isTokenBlacklisted(String token) {
-        return false;
+    public void deleteAfterCommit(Long userId) {
+        cleanUpAfterCommit(() -> deleteRefreshToken(userId));
+    }
+
+    public void revokeAfterCommit(Long userId, String refreshToken) {
+        cleanUpAfterCommit(() -> revokeRefreshToken(userId, refreshToken));
+    }
+
+    private void cleanUpAfterCommit(Runnable cleanup) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            cleanUp(cleanup);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                cleanUp(cleanup);
+            }
+        });
+    }
+
+    private void cleanUp(Runnable cleanup) {
+        try {
+            cleanup.run();
+        } catch (RuntimeException exception) {
+            log.warn("Redis 의 갱신 토큰을 지우지 못했습니다. DB 의 폐기 기록으로 거절합니다. 원인 종류: {}",
+                    exception.getClass().getSimpleName());
+        }
     }
 }

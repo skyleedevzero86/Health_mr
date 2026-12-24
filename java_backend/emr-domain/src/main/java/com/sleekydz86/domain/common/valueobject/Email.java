@@ -41,7 +41,7 @@ public class Email {
             throw new IllegalArgumentException("이메일은 필수입니다.");
         }
         if (!EMAIL_PATTERN.matcher(value).matches()) {
-            throw new IllegalArgumentException("올바른 이메일 형식이 아닙니다: " + value);
+            throw new IllegalArgumentException("올바른 이메일 형식이 아닙니다.");
         }
         if (value.length() > 100) {
             throw new IllegalArgumentException("이메일은 100자를 초과할 수 없습니다.");

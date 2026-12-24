@@ -1,7 +1,5 @@
 package com.sleekydz86.domain.user.service;
 
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionSynchronization;
 import java.util.HashMap;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.domain.permission.OperationPermissionGate;
@@ -297,7 +295,7 @@ public class UserService implements BaseService<UserEntity, Long> {
         Map<String, Object> before = accountSnapshot(user);
         user.suspend();
         userRepository.save(user);
-        refreshTokenService.deleteRefreshToken(userId);
+        refreshTokenService.deleteAfterCommit(userId);
         revokeTokens(userId);
         employmentHistoryRepository.findTopByUser_IdOrderByTenureSequenceDesc(userId)
                 .ifPresent(history -> {
@@ -324,7 +322,7 @@ public class UserService implements BaseService<UserEntity, Long> {
                     }
                 });
 
-        refreshTokenService.deleteRefreshToken(userId);
+        refreshTokenService.deleteAfterCommit(userId);
         revokeTokens(userId);
         recordChange(actorId, "RETIRE", user, before);
         permissions.revokeAll(actorId, userId, "퇴직 처리");
@@ -359,7 +357,7 @@ public class UserService implements BaseService<UserEntity, Long> {
         validateNotDuplicate(usedByAnotherUser, "해당 기관에 이미 등록된 사원번호입니다.");
 
         userInstitutionRepository.deleteByUserId(userId);
-        refreshTokenService.deleteRefreshToken(userId);
+        refreshTokenService.deleteAfterCommit(userId);
         revokeTokens(userId);
 
         user.requestRehire(employeeNo, institutionCode, department, request.getHireDate().atStartOfDay());
@@ -496,14 +494,6 @@ public class UserService implements BaseService<UserEntity, Long> {
 
     private void revokeTokens(Long userId) {
         tokenBlacklistService.revokeUserTokens(userId);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    tokenBlacklistService.revokeUserTokens(userId);
-                }
-            });
-        }
     }
 
     private UserEntity requireMemberWithoutHome(UserEntity user) {

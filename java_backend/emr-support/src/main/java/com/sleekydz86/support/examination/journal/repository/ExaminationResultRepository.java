@@ -28,6 +28,11 @@ public interface ExaminationResultRepository extends BaseRepository<ExaminationR
 
     List<ExaminationResultEntity> findByExaminationNormal(Boolean normal);
 
+    @Query("SELECT DISTINCT r.treatmentEntity.treatmentId FROM Examination_Result r "
+            + "WHERE r.inttCd = :inttCd AND r.treatmentEntity.treatmentId IN :treatmentIds")
+    List<Long> findTreatmentIdsWithResult(@Param("inttCd") String inttCd,
+                                          @Param("treatmentIds") java.util.Collection<Long> treatmentIds);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM Examination_Result r WHERE r.examinationResultId = :id")
     Optional<ExaminationResultEntity> lockById(@Param("id") Long id);

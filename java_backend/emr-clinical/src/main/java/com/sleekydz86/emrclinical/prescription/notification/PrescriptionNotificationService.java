@@ -66,8 +66,7 @@ public class PrescriptionNotificationService {
             messageBuilder.append("감사합니다.");
 
             notificationService.send(patientEmail, subject, messageBuilder.toString());
-            log.info("처방 생성 알림 발송 완료: PrescriptionId={}, PatientEmail={}", prescription.getPrescriptionId(),
-                    patientEmail);
+            log.info("처방 생성 알림 발송 완료: PrescriptionId={}", prescription.getPrescriptionId());
         } catch (Exception e) {
             log.error("처방 생성 알림 발송 실패: PrescriptionId={}", prescription.getPrescriptionId(), e);
         }

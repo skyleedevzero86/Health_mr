@@ -41,6 +41,10 @@ public interface UserInstitutionRepository extends BaseRepository<UserInstitutio
             + "AND ui.user.role <> com.sleekydz86.domain.user.type.RoleType.ADMIN")
     List<Long> findStaffIdsByInstitutionCode(@Param("institutionCode") String institutionCode);
 
+    @Query(value = "SELECT ui.user_institution_id FROM user_institution ui WHERE ui.user_id = :userId AND ui.institution_id = "
+            + "(SELECT i.institution_id FROM institution i WHERE i.institution_code = :institutionCode) FOR UPDATE", nativeQuery = true)
+    List<Long> lockMembership(@Param("userId") Long userId, @Param("institutionCode") String institutionCode);
+
     @Query("SELECT COUNT(ui) FROM UserInstitution ui WHERE ui.user.id = :userId")
     long countByUserId(@Param("userId") Long userId);
 

@@ -13,13 +13,17 @@ public class SensitiveValueMaskingConverter extends MessageConverter {
     private static final Pattern RRN = Pattern.compile(
             "(?<!\\d)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])-?[1-8]\\d{6}(?!\\d)");
 
+    private static final Pattern EMAIL = Pattern.compile(
+            "[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){0,8}\\.[A-Za-z]{2,24}");
+
     public static String mask(String message) {
         if (message == null || message.isEmpty()) {
             return message;
         }
         String masked = JWT.matcher(message).replaceAll("[MASKED_JWT]");
         masked = HASH.matcher(masked).replaceAll("[MASKED_HASH]");
-        return RRN.matcher(masked).replaceAll("[MASKED_RRN]");
+        masked = RRN.matcher(masked).replaceAll("[MASKED_RRN]");
+        return EMAIL.matcher(masked).replaceAll("[MASKED_EMAIL]");
     }
 
     @Override

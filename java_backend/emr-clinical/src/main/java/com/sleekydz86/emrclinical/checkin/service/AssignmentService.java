@@ -50,6 +50,7 @@ public class AssignmentService {
     private final ResponsibleNurses responsibleNurses;
     private final AssignmentNotifier assignmentNotifier;
     private final AuditService auditService;
+    private final DoctorLeaves doctorLeaves;
 
     @Transactional
     public List<AssignmentResponse> findToday(Long actorId) {
@@ -148,8 +149,9 @@ public class AssignmentService {
         List<CheckInRejectionEntity> rejections = rejectionRepository.findByCheckInId(checkInId);
         requireReassignRight(checkIn, actorId, institution, rejections);
         Set<Long> available = Set.copyOf(doctorAssigner.candidates(institution, departmentOf(checkIn), rejectorIds(rejections)));
+        Set<Long> away = doctorLeaves.onLeave(doctorLeaves.visitTimes(checkIn.getReservationId()));
         return userRepository.findActiveByInstitution(institution).stream()
-                .filter(user -> available.contains(user.getId()))
+                .filter(user -> available.contains(user.getId()) && !away.contains(user.getId()))
                 .map(user -> new AssignmentCandidateResponse(user.getId(), user.getName()))
                 .toList();
     }
@@ -170,6 +172,9 @@ public class AssignmentService {
         }
         if (!doctorAssigner.candidates(institution, departmentOf(checkIn), rejectorIds(rejections)).contains(doctorId)) {
             throw new BusinessException("업무 대기 중이고 이 환자를 거절하지 않은 같은 진료과 의사만 배정할 수 있습니다.");
+        }
+        if (doctorLeaves.lockAndCheck(doctorId, doctorLeaves.visitTimes(checkIn.getReservationId()))) {
+            throw new BusinessException("휴진 중인 의사에게는 배정할 수 없습니다. 다른 의사를 골라 주세요.");
         }
         checkIn.reassign(userService.getUserById(doctorId));
         checkInRepository.saveAndFlush(checkIn);

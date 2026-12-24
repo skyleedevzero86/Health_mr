@@ -36,10 +36,18 @@ public class StaffStatusService {
 
     public List<StaffStatusResponse> getTodayStatusesOf(String institution, Long requesterId) {
         LocalDateTime now = LocalDateTime.now();
+        return statusesOf(institution, requesterId, now, treatmentsOf(institution, now));
+    }
+
+    public List<StaffStatusResponse> getAttendanceStatuses(Long requesterId) {
+        return statusesOf(TenantContext.requireTenantId(), requesterId, LocalDateTime.now(), Map.of());
+    }
+
+    private List<StaffStatusResponse> statusesOf(String institution, Long requesterId, LocalDateTime now,
+            Map<Long, LocalDateTime> treatmentByDoctor) {
         Map<Long, AttendanceEntity> lastByUser = byUser(attendanceRepository.findLatestByInstitution(institution, null));
         Map<Long, AttendanceEntity> checkInByUser = byUser(
                 attendanceRepository.findLatestByInstitution(institution, AttendanceType.CHECK_IN));
-        Map<Long, LocalDateTime> treatmentByDoctor = treatmentsOf(institution, now);
 
         return userRepository.findActiveByInstitution(institution).stream()
                 .map(user -> toResponse(user, new WorkShift(lastByUser.get(user.getId()), checkInByUser.get(user.getId())),
@@ -54,10 +62,10 @@ public class StaffStatusService {
     }
 
     private static boolean inTreatment(WorkShift shift, LocalDateTime now, LocalDateTime treatmentDate) {
-        if (treatmentDate == null) {
+        if (treatmentDate == null || !shift.confirmedAt(now)) {
             return false;
         }
-        LocalDate since = shift.confirmedAt(now) ? shift.checkIn().getAttendanceTime().getValue().toLocalDate() : now.toLocalDate();
+        LocalDate since = shift.checkIn().getAttendanceTime().getValue().toLocalDate();
         return !treatmentDate.isBefore(since.atStartOfDay());
     }
 
@@ -90,8 +98,7 @@ public class StaffStatusService {
             LocalDateTime treatmentDate) {
         AttendanceEntity last = shift.last();
         StaffAvailability availability = StaffAvailability.from(shift, now);
-        if (availability != StaffAvailability.OFF_DUTY && availability != StaffAvailability.NEEDS_CHECK
-                && inTreatment(shift, now, treatmentDate)) {
+        if (inTreatment(shift, now, treatmentDate)) {
             availability = StaffAvailability.IN_TREATMENT;
         }
         boolean self = requesterId != null && requesterId.equals(user.getId());

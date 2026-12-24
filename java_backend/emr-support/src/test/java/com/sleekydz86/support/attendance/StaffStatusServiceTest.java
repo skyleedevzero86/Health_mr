@@ -292,6 +292,42 @@ class StaffStatusServiceTest {
     }
 
     @Test
+    @DisplayName("출근 전인 의사는 진행 중 진료가 있어도 출근 전으로 보인다")
+    void notStartedDoctorIsNotShownAsInTreatment() {
+        // given
+        UserEntity doctor = user(1, "의사");
+        when(userRepository.findActiveByInstitution("H001")).thenReturn(List.of(doctor));
+        stubShifts(List.of(), List.of());
+        inProgress(1L, LocalDateTime.now());
+
+        // when
+        StaffStatusResponse status = service.getTodayStatuses(2L).get(0);
+
+        // then
+        assertEquals("출근 전", status.statusLabel());
+        assertFalse(status.available());
+    }
+
+    @Test
+    @DisplayName("종료 예정이 지난 근무는 진행 중 진료가 있어도 확인 필요로 보인다")
+    void overdueShiftIsNotShownAsInTreatment() {
+        // given
+        UserEntity doctor = user(1, "의사");
+        when(userRepository.findActiveByInstitution("H001")).thenReturn(List.of(doctor));
+        LocalDateTime current = LocalDateTime.now();
+        AttendanceEntity overdue = record(doctor, AttendanceType.CHECK_IN, current.minusHours(10), current.minusHours(1), null, null);
+        stubShifts(List.of(overdue), List.of(overdue));
+        inProgress(1L, current);
+
+        // when
+        StaffStatusResponse status = service.getTodayStatuses(2L).get(0);
+
+        // then
+        assertEquals("확인 필요", status.statusLabel());
+        assertFalse(status.available());
+    }
+
+    @Test
     @DisplayName("퇴근한 직원은 진행 중 진료가 있어도 퇴근으로 보인다")
     void checkedOutStaffShowsAsOffDutyDespiteOngoingTreatment() {
         // given

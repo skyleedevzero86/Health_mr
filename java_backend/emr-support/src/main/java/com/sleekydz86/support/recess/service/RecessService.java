@@ -1,5 +1,6 @@
 package com.sleekydz86.support.recess.service;
 
+import com.sleekydz86.support.attendance.service.DoctorLeaveFinder;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.domain.user.service.UserMembershipQuery;
@@ -22,6 +23,7 @@ public class RecessService {
 
     private final RecessRepository recessRepository;
     private final UserMembershipQuery members;
+    private final DoctorLeaveFinder doctorLeaveFinder;
 
     @Transactional
     public RecessResponse registerRecess(RecessRequest req) {
@@ -44,6 +46,7 @@ public class RecessService {
                 .recessReason(req.getRecessReason())
                 .build();
 
+        doctorLeaveFinder.lock(TenantContext.requireTenantId(), user.getId());
         RecessEntity saved = recessRepository.save(entity);
         return toDto(saved, user);
     }
@@ -74,6 +77,7 @@ public class RecessService {
         updated.setInttCd(existing.getInttCd());
         updated.setCreatedDate(existing.getCreatedDate());
 
+        doctorLeaveFinder.lock(existing.getInttCd(), user.getId());
         RecessEntity saved = recessRepository.save(updated);
         return toDto(saved, user);
     }
@@ -81,6 +85,7 @@ public class RecessService {
     @Transactional
     public void deleteRecess(Long id) {
         RecessEntity entity = TenantGuard.requireOwned(recessRepository.findById(id).orElse(null), "휴진 정보를 찾을 수 없습니다.");
+        doctorLeaveFinder.lock(entity.getInttCd(), entity.getUserEntity().getId());
         recessRepository.delete(entity);
     }
 

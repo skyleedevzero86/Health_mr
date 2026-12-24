@@ -123,6 +123,9 @@ class ConsentMySqlIntegrationTest {
     private UserRepository userRepository;
 
     @MockitoBean
+    private com.sleekydz86.domain.institution.service.InstitutionService institutionService;
+
+    @MockitoBean
     private AuditService auditService;
 
     @Autowired
@@ -311,6 +314,53 @@ class ConsentMySqlIntegrationTest {
             String text = new PDFTextStripper().getText(pdf);
             assertThat(text).contains("홍길동").contains("김의사").contains("시험 양식");
             assertThat(text).doesNotContain("주민");
+        }
+    }
+
+    @Test
+    @DisplayName("기본 수술 양식으로 확정하면 병원 양식 문서가 만들어지고 병원 정보가 없으면 서명 상태로 되돌아간다")
+    void surgeryFormMasksResidentNumber() throws Exception {
+        // given
+        PatientEntity patient = mock(PatientEntity.class);
+        when(patient.getPatientName()).thenReturn("홍길동");
+        when(patient.getPatientGender()).thenReturn("M");
+        when(patient.getPatientAddress()).thenReturn("서울특별시 영등포구 여의도 1");
+        com.sleekydz86.domain.common.valueobject.ResidentRegistrationNumber withoutHyphen =
+                mock(com.sleekydz86.domain.common.valueobject.ResidentRegistrationNumber.class);
+        when(withoutHyphen.getValue()).thenReturn("9001011234567");
+        when(patient.getPatientRrn()).thenReturn(withoutHyphen);
+        when(patientRepository.findByPatientNoAndInttCd(PATIENT_NO, "T001")).thenReturn(Optional.of(patient));
+        com.sleekydz86.domain.institution.entity.InstitutionEntity institution =
+                mock(com.sleekydz86.domain.institution.entity.InstitutionEntity.class);
+        when(institution.getInstitutionName()).thenReturn("한빛병원");
+        when(institutionService.getInstitutionEntityByCode("T001"))
+                .thenThrow(new com.sleekydz86.core.common.exception.custom.NotFoundException("기관을 찾을 수 없습니다."))
+                .thenReturn(institution);
+        templateService.importDefaults(ADMIN);
+        TemplateResponse surgery = templateService.publish(ADMIN, templateService.list("SURGERY").get(0).templateId());
+        Map<String, String> fields = new LinkedHashMap<>();
+        surgery.sections().forEach(section -> fields.put(section.key(), "없음"));
+        Map<String, Boolean> checks = new LinkedHashMap<>();
+        surgery.checks().forEach(check -> checks.put(check.key(), true));
+        ConsentResponse issued = consentService.issue(DOCTOR, new IssueRequest(PATIENT_NO, null, "SURGERY"));
+        consentService.recordExplanation(DOCTOR, issued.consentId(), new ExplanationRequest(fields, List.of(staff())));
+        consentService.sign(NURSE, issued.consentId(), new SignRequest("SELF", "홍길동", null, checks,
+                Base64.getEncoder().encodeToString(pngBytes())));
+
+        // when
+        assertThatThrownBy(() -> consentService.confirm(DOCTOR, issued.consentId()))
+                .hasMessageContaining("기관을 찾을 수 없습니다");
+        ConsentStatus afterFailure = statusOf(issued.consentId());
+        ConsentResponse confirmed = consentService.confirm(DOCTOR, issued.consentId());
+
+        // then
+        assertThat(afterFailure).isEqualTo(ConsentStatus.SIGNED);
+        assertThat(confirmed.status()).isEqualTo("CONFIRMED");
+        try (PDDocument pdf = Loader.loadPDF(storedPdfs.get(0))) {
+            String text = new PDFTextStripper().getText(pdf);
+            assertThat(text).contains("수술동의서", "한빛병원", "900101-1******", "기왕력", "설명 기록",
+                    "서울특별시 영등포구 ***");
+            assertThat(text).doesNotContain("1234567").doesNotContain("여의도");
         }
     }
 

@@ -1,3 +1,6 @@
+import java.security.SecureRandom
+import java.util.Base64
+
 plugins {
     `java-library`
     id("org.springframework.boot") version "4.0.1" apply false
@@ -12,6 +15,12 @@ allprojects {
         mavenCentral()
     }
 }
+
+val testSecrets = mapOf("ENCRYPTION_SECRET_KEY" to 32, "ENCRYPTION_HMAC_KEY" to 32, "JWT_SECRET" to 64)
+    .mapValues { (name, size) ->
+        System.getenv("HM_TEST_$name")?.takeIf { it.isNotBlank() }
+            ?: Base64.getEncoder().encodeToString(ByteArray(size).also { SecureRandom().nextBytes(it) })
+    }
 
 subprojects {
     apply(plugin = "java-library")
@@ -34,6 +43,7 @@ subprojects {
     val moduleBoundaryReaders = setOf("emr-app")
 
     tasks.withType<Test>().configureEach {
+        testSecrets.forEach { (name, value) -> environment(name, value) }
         listOf("DUR_REAL_DIR", "COMPAT_GENERATE", "SQLTUNE_ANOMALY").forEach { name ->
             inputs.property("env.$name", providers.environmentVariable(name).orElse(""))
         }

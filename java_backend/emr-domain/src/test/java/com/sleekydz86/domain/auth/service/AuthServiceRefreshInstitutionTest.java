@@ -72,12 +72,12 @@ class AuthServiceRefreshInstitutionTest {
         lenient().when(institutionService.existsActiveByCode(anyString())).thenReturn(true);
         lenient().when(refreshTokenService.consumeRefreshToken(OLD)).thenReturn(USER_ID);
         lenient().when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        lenient().when(tokenBlacklistService.isUserTokenRevoked(anyLong(), any())).thenReturn(false);
+        lenient().when(tokenBlacklistService.isRefreshRevoked(any())).thenReturn(false);
         TokenPair pair = mock(TokenPair.class);
         lenient().when(pair.getAccessToken()).thenReturn(AccessToken.of("synthetic-access", USER_ID, "STAFF", "T001", new Date()));
         lenient().when(pair.getRefreshToken()).thenReturn(RefreshToken.of("synthetic-new-refresh", USER_ID, new Date()));
         lenient().when(jwtUtil.generateTokens(any())).thenReturn(pair);
-        lenient().when(jwtUtil.generateTokens(any(), any())).thenReturn(pair);
+        lenient().when(jwtUtil.generateTokens(any(), any(), any())).thenReturn(pair);
     }
 
     private void givenRefreshTokenInstitution(String inttCd) {
@@ -114,7 +114,7 @@ class AuthServiceRefreshInstitutionTest {
 
     private void assertRejectedWithoutNewToken(Throwable thrown) {
         assertThat(thrown).isNotNull();
-        verify(jwtUtil, never()).generateTokens(any(), any());
+        verify(jwtUtil, never()).generateTokens(any(), any(), any());
         verify(jwtUtil, never()).generateTokens(any());
         verify(refreshTokenService, never()).saveRefreshToken(anyLong(), anyString());
     }
@@ -145,7 +145,7 @@ class AuthServiceRefreshInstitutionTest {
         authService.refreshToken(OLD);
 
         // then
-        verify(jwtUtil).generateTokens(eq(user), eq("T001"));
+        verify(jwtUtil).generateTokens(eq(user), eq("T001"), any());
         verify(jwtUtil, never()).generateTokens(user);
     }
 
@@ -160,7 +160,7 @@ class AuthServiceRefreshInstitutionTest {
         authService.refreshToken(OLD);
 
         // then
-        verify(jwtUtil).generateTokens(eq(user), eq("T003"));
+        verify(jwtUtil).generateTokens(eq(user), eq("T003"), any());
     }
 
     @Test
@@ -174,8 +174,8 @@ class AuthServiceRefreshInstitutionTest {
         authService.refreshToken(OLD);
 
         // then
-        verify(jwtUtil).generateTokens(eq(user), eq("T001"));
-        verify(jwtUtil, never()).generateTokens(eq(user), eq("T003"));
+        verify(jwtUtil).generateTokens(eq(user), eq("T001"), any());
+        verify(jwtUtil, never()).generateTokens(eq(user), eq("T003"), any());
     }
 
     @Test
@@ -245,7 +245,7 @@ class AuthServiceRefreshInstitutionTest {
         authService.refreshToken(OLD);
 
         // then
-        verify(jwtUtil).generateTokens(eq(user), isNull());
+        verify(jwtUtil).generateTokens(eq(user), isNull(), any());
         verify(userInstitutionRepository, never()).findInstitutionCodesByUserId(anyLong());
     }
 }

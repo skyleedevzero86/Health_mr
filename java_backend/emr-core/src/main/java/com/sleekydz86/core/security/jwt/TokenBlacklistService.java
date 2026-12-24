@@ -1,129 +1,119 @@
 package com.sleekydz86.core.security.jwt;
 
+import java.time.Instant;
+import com.sleekydz86.core.security.jwt.TokenRevocationStore.Status;
+import com.sleekydz86.core.security.jwt.valueobject.AccessToken;
 import com.sleekydz86.core.security.jwt.valueobject.RefreshToken;
-
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import java.util.Set;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
-@Service
-@RequiredArgsConstructor
 @Slf4j
+@Service
 public class TokenBlacklistService {
 
-    private final RedisTemplate<String, String> redisTemplate;
-    private final JwtUtil jwtUtil;
+    private static final int RECORD_ATTEMPTS = 5;
+    private static final long RECORD_RETRY_MILLIS = 500;
 
-    private static final String BLACKLIST_PREFIX = "blacklist:token:";
-    private static final String USER_REVOCATION_PREFIX = "blacklist:user:revoked_at:";
-    private static final long MAX_TOKEN_TTL_MS = Math.max(24 * 60 * 60 * 1000L, RefreshToken.EXPIRE_TIME_MS);
+    private final TokenRevocationStore store;
+    private final long timeoutMillis;
 
-    public void blacklistToken(String token) {
-        try {
-            long expirationTime = getTokenExpirationTime(token);
-            long currentTime = System.currentTimeMillis();
-            long ttl = expirationTime - currentTime;
+    public TokenBlacklistService(TokenRevocationStore store,
+                                 @Value("${token-revocation.check-timeout:3s}") Duration timeout) {
+        this.store = store;
+        this.timeoutMillis = timeout.toMillis();
+    }
 
-            if (ttl > 0) {
-                String key = BLACKLIST_PREFIX + token;
-                redisTemplate.opsForValue().set(key, "true", ttl, TimeUnit.MILLISECONDS);
-                log.debug("토큰이 Blacklist에 추가되었습니다.");
-            }
-        } catch (Exception e) {
-            log.error("토큰 Blacklist 추가 실패", e);
+    public void requireActive(AccessToken token) {
+        if (token.getSessionId() == null) {
+            throw new CustomAuthenticationException(ErrorCode.TOKEN_RELOGIN_REQUIRED);
+        }
+        if (find(token.getUserId(), token.getSessionId()).revokes(token.getSession())) {
+            throw new CustomAuthenticationException(ErrorCode.TOKEN_REVOKED);
         }
     }
 
-    public boolean isTokenBlacklisted(String token) {
-        try {
-            String key = BLACKLIST_PREFIX + token;
-            String value = redisTemplate.opsForValue().get(key);
-            return value != null && value.equals("true");
-        } catch (Exception e) {
-            log.error("토큰 Blacklist 확인 실패", e);
-            return false;
-        }
+    public boolean isRefreshRevoked(RefreshToken token) {
+        return token.getSessionId() == null
+                || find(token.getUserId(), token.getSessionId()).revokes(token.getSession());
     }
 
-    /**
-     * 사용자 단위의 모든 토큰 폐기 (퇴직, 계정 정지, 역할 변경, 비밀번호 변경 등)
-     */
+    public void revokeSession(Long userId, String sessionId) {
+        if (sessionId == null) {
+            throw new CustomAuthenticationException(ErrorCode.TOKEN_RELOGIN_REQUIRED);
+        }
+        store.revokeSession(userId, sessionId);
+    }
+
     public void revokeUserTokens(Long userId) {
-        if (userId == null) {
+        revokeUserTokens(List.of(userId));
+    }
+
+    public void revokeUserTokens(Collection<Long> userIds) {
+        if (userIds.isEmpty()) {
             return;
         }
-        try {
-            String key = USER_REVOCATION_PREFIX + userId;
-            long now = System.currentTimeMillis();
-            redisTemplate.opsForValue().set(key, String.valueOf(now), MAX_TOKEN_TTL_MS, TimeUnit.MILLISECONDS);
-            log.info("사용자(ID: {})의 모든 발급 토큰이 폐기(Revoke) 처리되었습니다. 기준시각: {}", userId, now);
-        } catch (Exception e) {
-            log.error("사용자 토큰 폐기 처리 실패 (userId: {})", userId, e);
+        List<Long> targets = userIds.stream().distinct().sorted().toList();
+        store.revokeUsers(targets, Instant.now());
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    Instant committedAt = Instant.now();
+                    Thread.ofVirtual().name("token-revoke").start(() -> revokeStartedBeforeCommit(targets, committedAt));
+                }
+            });
         }
     }
 
-    /**
-     * 토큰 발급 시점이 사용자 토큰 폐기 시점 이전인지 검사
-     */
-    public boolean isUserTokenRevoked(Long userId, java.time.Instant tokenIssuedAt) {
-        if (userId == null || tokenIssuedAt == null) {
-            return false;
-        }
-        try {
-            String key = USER_REVOCATION_PREFIX + userId;
-            String val = redisTemplate.opsForValue().get(key);
-            if (val == null) {
-                return false;
+    private void revokeStartedBeforeCommit(List<Long> userIds, Instant committedAt) {
+        for (int attempt = 1; attempt <= RECORD_ATTEMPTS; attempt++) {
+            try {
+                store.revokeUsers(userIds, committedAt);
+                return;
+            } catch (RuntimeException exception) {
+                log.error("저장 직전에 시작한 로그인의 폐기 시각을 다시 적지 못했습니다. 처음 적은 폐기는 유지됩니다. {}번째 시도 직원 수: {} 원인 종류: {}",
+                        attempt, userIds.size(), exception.getClass().getSimpleName());
             }
-            long revokedAtEpoch = Long.parseLong(val);
-            return tokenIssuedAt.toEpochMilli() <= revokedAtEpoch;
-        } catch (Exception e) {
-            log.error("사용자 토큰 폐기 여부 확인 실패 (userId: {})", userId, e);
-            return false;
+            try {
+                Thread.sleep(RECORD_RETRY_MILLIS * attempt);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                return;
+            }
         }
     }
 
-    private long getTokenExpirationTime(String token) {
+    private Status find(Long userId, String sessionId) {
         try {
-
-            String cleanToken = jwtUtil.resolveToken(token);
-            if (cleanToken == null) {
-                cleanToken = token;
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+                return store.find(userId, sessionId);
             }
-
-            io.jsonwebtoken.Claims claims = io.jsonwebtoken.Jwts.parser()
-                    .setSigningKey(jwtUtil.getSigningKey())
-                    .build()
-                    .parseClaimsJws(cleanToken)
-                    .getBody();
-
-            return claims.getExpiration().getTime();
-        } catch (io.jsonwebtoken.ExpiredJwtException e) {
-
-            return e.getClaims().getExpiration().getTime();
-        } catch (Exception e) {
-            log.error("토큰 만료 시간 추출 실패", e);
-
-            return System.currentTimeMillis() + (15 * 60 * 1000);
+            FutureTask<Status> task = new FutureTask<>(() -> store.find(userId, sessionId));
+            Thread.ofVirtual().name("token-check").start(task);
+            try {
+                return task.get(timeoutMillis, TimeUnit.MILLISECONDS);
+            } finally {
+                task.cancel(true);
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw unavailable(exception);
+        } catch (Exception exception) {
+            throw unavailable(exception);
         }
     }
 
-    public void clearBlacklist() {
-        try {
-
-            Set<String> keys = redisTemplate.keys(BLACKLIST_PREFIX + "*");
-            if (keys != null && !keys.isEmpty()) {
-                redisTemplate.delete(keys);
-                log.info("Blacklist가 초기화되었습니다. 삭제된 키 수: {}", keys.size());
-            } else {
-                log.info("Blacklist가 비어있습니다.");
-            }
-        } catch (Exception e) {
-            log.error("Blacklist 초기화 실패", e);
-        }
+    private CustomAuthenticationException unavailable(Exception exception) {
+        log.error("토큰 폐기 여부를 확인하지 못해 요청을 거절합니다. 원인 종류: {}", exception.getClass().getSimpleName());
+        return new CustomAuthenticationException(ErrorCode.TOKEN_CHECK_UNAVAILABLE);
     }
 }
-

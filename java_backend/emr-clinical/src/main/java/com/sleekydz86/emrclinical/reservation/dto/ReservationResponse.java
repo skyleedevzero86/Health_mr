@@ -22,8 +22,13 @@ public class ReservationResponse {
     private String reservationChangeCause;
     private LocalDateTime createdDate;
     private LocalDateTime lastModifiedDate;
+    private boolean doctorOnLeave;
 
     public static ReservationResponse from(ReservationEntity entity) {
+        return from(entity, false);
+    }
+
+    public static ReservationResponse from(ReservationEntity entity, boolean doctorOnLeave) {
         return ReservationResponse.builder()
                 .reservationId(entity.getReservationId())
                 .patientNo(entity.getPatientEntity().getPatientNoValue())
@@ -37,6 +42,7 @@ public class ReservationResponse {
                 .reservationChangeCause(entity.getReservationChangeCause())
                 .createdDate(entity.getCreatedDate())
                 .lastModifiedDate(entity.getLastModifiedDate())
+                .doctorOnLeave(doctorOnLeave)
                 .build();
     }
 }

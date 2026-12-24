@@ -1,5 +1,10 @@
 package com.sleekydz86.domain.auth.service;
 
+import lombok.extern.slf4j.Slf4j;
+import com.sleekydz86.core.security.jwt.valueobject.LoginSession;
+import org.springframework.dao.DataAccessException;
+import com.sleekydz86.core.security.jwt.ErrorCode;
+import com.sleekydz86.core.security.jwt.CustomAuthenticationException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.UnauthorizedException;
@@ -7,6 +12,7 @@ import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sleekydz86.core.security.jwt.TokenPair;
 import com.sleekydz86.core.security.jwt.TokenBlacklistService;
+import com.sleekydz86.core.security.jwt.valueobject.AccessToken;
 import com.sleekydz86.core.security.jwt.valueobject.RefreshToken;
 import com.sleekydz86.domain.auth.dto.LoginRequest;
 import com.sleekydz86.domain.auth.dto.RegisterRequest;
@@ -27,10 +33,12 @@ import com.sleekydz86.domain.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -118,6 +126,7 @@ public class AuthService {
 
     @Transactional
     public TokenResponse login(LoginRequest request) {
+        LoginSession session = LoginSession.start();
 
         accountLockService.checkAccountLock(request.getLoginId());
 
@@ -146,7 +155,7 @@ public class AuthService {
             primaryInstitutionCode = loginInstitution(user.getId());
         }
 
-        TokenPair tokenPair = jwtUtil.generateTokens(user, primaryInstitutionCode);
+        TokenPair tokenPair = jwtUtil.generateTokens(user, primaryInstitutionCode, session);
         TokenResponse tokenResponse = TokenResponse.of(
                 tokenPair.getAccessToken().getValue(),
                 tokenPair.getRefreshToken().getValue());
@@ -183,20 +192,34 @@ public class AuthService {
     @Transactional
     public void logout(String token, String refreshToken) {
 
-        Long userId = jwtUtil.getUserIdFromToken(token);
+        AccessToken access = jwtUtil.parseAccessToken(token);
+        Long userId = access.getUserId();
+        tokenBlacklistService.revokeSession(userId, access.getSessionId());
 
         if (refreshToken != null && !refreshToken.isBlank()) {
-            refreshTokenService.revokeRefreshToken(userId, refreshToken);
+            revokeOwnRefreshSession(userId, access.getSessionId(), refreshToken);
+            refreshTokenService.revokeAfterCommit(userId, refreshToken);
         } else {
-            refreshTokenService.deleteRefreshToken(userId);
+            refreshTokenService.deleteAfterCommit(userId);
         }
-
-        tokenBlacklistService.blacklistToken(token);
 
         eventPublisher.publish(new com.sleekydz86.core.event.domain.UserLoggedOutEvent(userId));
     }
 
-    @Transactional
+    private void revokeOwnRefreshSession(Long userId, String accessSessionId, String refreshToken) {
+        RefreshToken parsed;
+        try {
+            parsed = jwtUtil.parseRefreshToken(refreshToken);
+        } catch (RuntimeException e) {
+            return;
+        }
+        String sessionId = parsed.getSessionId();
+        if (userId.equals(parsed.getUserId()) && sessionId != null && !sessionId.equals(accessSessionId)) {
+            tokenBlacklistService.revokeSession(userId, sessionId);
+        }
+    }
+
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TokenResponse refreshToken(String refreshToken) {
 
         RefreshToken parsed;
@@ -206,7 +229,17 @@ public class AuthService {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        Long userId = refreshTokenService.consumeRefreshToken(refreshToken);
+        if (tokenBlacklistService.isRefreshRevoked(parsed)) {
+            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
+        }
+
+        Long userId;
+        try {
+            userId = refreshTokenService.consumeRefreshToken(refreshToken);
+        } catch (DataAccessException e) {
+            log.error("갱신 토큰을 Redis 에서 확인하지 못했습니다. 원인 종류: {}", e.getClass().getSimpleName());
+            throw new CustomAuthenticationException(ErrorCode.TOKEN_CHECK_UNAVAILABLE);
+        }
         if (userId == null || !userId.equals(parsed.getUserId())) {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
@@ -218,14 +251,10 @@ public class AuthService {
             throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
         }
 
-        if (tokenBlacklistService.isUserTokenRevoked(userId, parsed.getIssuedAt())) {
-            throw new UnauthorizedException(INVALID_REFRESH_TOKEN);
-        }
-
         String institutionCode = user.isAdmin()
                 ? keepActiveInstitution(parsed.getInttCd()) : keepVerifiedInstitution(userId, parsed.getInttCd());
 
-        TokenPair tokenPair = jwtUtil.generateTokens(user, institutionCode);
+        TokenPair tokenPair = jwtUtil.generateTokens(user, institutionCode, parsed.getSession());
         TokenResponse tokenResponse = TokenResponse.of(
                 tokenPair.getAccessToken().getValue(),
                 tokenPair.getRefreshToken().getValue());

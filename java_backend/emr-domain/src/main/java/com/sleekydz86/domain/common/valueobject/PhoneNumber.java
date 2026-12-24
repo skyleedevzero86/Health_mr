@@ -42,7 +42,7 @@ public class PhoneNumber {
         }
         String normalized = normalize(value);
         if (!PHONE_PATTERN.matcher(normalized).matches()) {
-            throw new IllegalArgumentException("올바른 전화번호 형식이 아닙니다: " + value);
+            throw new IllegalArgumentException("올바른 전화번호 형식이 아닙니다.");
         }
         if (normalized.length() > 20) {
             throw new IllegalArgumentException("전화번호는 20자를 초과할 수 없습니다.");

@@ -21,8 +21,10 @@ public class AccessToken {
     private String inttCd;
     private Instant issuedAt;
     private Instant expiresAt;
+    private LoginSession session;
 
-    private AccessToken(String value, Long userId, String role, String inttCd, Instant issuedAt, Instant expiresAt) {
+    private AccessToken(String value, Long userId, String role, String inttCd, Instant issuedAt, Instant expiresAt,
+                        LoginSession session) {
         validate(value, userId, role, inttCd, issuedAt, expiresAt);
         this.value = value;
         this.userId = userId;
@@ -30,12 +32,18 @@ public class AccessToken {
         this.inttCd = inttCd;
         this.issuedAt = issuedAt;
         this.expiresAt = expiresAt;
+        this.session = session;
     }
 
     public static AccessToken of(String tokenValue, Long userId, String role, String inttCd, Date issuedAt) {
+        return of(tokenValue, userId, role, inttCd, issuedAt, null);
+    }
+
+    public static AccessToken of(String tokenValue, Long userId, String role, String inttCd, Date issuedAt,
+                                 LoginSession session) {
         Instant issuedAtInstant = issuedAt.toInstant();
         Instant expiresAtInstant = issuedAtInstant.plusMillis(EXPIRE_TIME_MS);
-        return new AccessToken(tokenValue, userId, role, inttCd, issuedAtInstant, expiresAtInstant);
+        return new AccessToken(tokenValue, userId, role, inttCd, issuedAtInstant, expiresAtInstant, session);
     }
 
     public static AccessToken of(String tokenValue, Long userId, String role, String inttCd) {
@@ -99,5 +107,8 @@ public class AccessToken {
     public String toString() {
         return "AccessToken{userId=" + userId + ", role=" + role + ", expiresAt=" + expiresAt + "}";
     }
-}
 
+    public String getSessionId() {
+        return session == null ? null : session.id();
+    }
+}

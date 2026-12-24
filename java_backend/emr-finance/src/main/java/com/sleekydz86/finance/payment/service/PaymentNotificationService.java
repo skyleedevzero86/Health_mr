@@ -40,8 +40,7 @@ public class PaymentNotificationService {
                 );
 
                 notificationService.send(patientEmail, subject, message);
-                log.info("결제 완료 알림 발송 성공: PaymentId={}, PatientEmail={}",
-                        payment.getPaymentId(), patientEmail);
+                log.info("결제 완료 알림 발송 성공: PaymentId={}", payment.getPaymentId());
             } else {
                 log.debug("환자 이메일이 없어 알림을 발송하지 않습니다. PaymentId={}", payment.getPaymentId());
             }
@@ -77,8 +76,7 @@ public class PaymentNotificationService {
                 );
 
                 notificationService.send(patientEmail, subject, message);
-                log.info("미납 알림 발송 성공: PaymentId={}, PatientEmail={}",
-                        payment.getPaymentId(), patientEmail);
+                log.info("미납 알림 발송 성공: PaymentId={}", payment.getPaymentId());
             } else {
                 log.debug("환자 이메일이 없어 알림을 발송하지 않습니다. PaymentId={}", payment.getPaymentId());
             }

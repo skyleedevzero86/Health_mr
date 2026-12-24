@@ -1,7 +1,5 @@
 package com.sleekydz86.domain.institution.service;
 
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionSynchronization;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.security.jwt.TokenBlacklistService;
 import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
@@ -176,16 +174,7 @@ public class InstitutionService {
     }
 
     private void revokeStaffSessions(String institutionCode) {
-        List<Long> staff = userInstitutionRepository.findStaffIdsByInstitutionCode(institutionCode);
-        staff.forEach(tokenBlacklistService::revokeUserTokens);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    staff.forEach(tokenBlacklistService::revokeUserTokens);
-                }
-            });
-        }
+        tokenBlacklistService.revokeUserTokens(userInstitutionRepository.findStaffIdsByInstitutionCode(institutionCode));
     }
 
     public boolean existsByCode(String institutionCode) {

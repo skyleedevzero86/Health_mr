@@ -1,5 +1,7 @@
 package com.sleekydz86.core.security.jwt;
 
+import java.time.Instant;
+import com.sleekydz86.core.security.jwt.valueobject.LoginSession;
 import com.sleekydz86.core.security.jwt.valueobject.AccessToken;
 import com.sleekydz86.core.security.jwt.valueobject.RefreshToken;
 import io.jsonwebtoken.*;
@@ -31,6 +33,9 @@ public class JwtUtil {
     @Value("${jwt.secret}")
     private String secret;
 
+    private static final String SESSION_CLAIM = "sid";
+    private static final String SESSION_START_CLAIM = "sst";
+
     private Key key;
 
     @PostConstruct
@@ -41,20 +46,26 @@ public class JwtUtil {
     }
 
     public AccessToken generateAccessToken(Long userId, String role, String inttCd) {
+        return generateAccessToken(userId, role, inttCd, LoginSession.start());
+    }
+
+    private AccessToken generateAccessToken(Long userId, String role, String inttCd, LoginSession session) {
         Date now = new Date();
-        String tokenValue = generateAccessTokenValue(userId.toString(), role, inttCd, now);
-        return AccessToken.of(tokenValue, userId, role, inttCd, now);
+        String tokenValue = generateAccessTokenValue(userId.toString(), role, inttCd, now, session);
+        return AccessToken.of(tokenValue, userId, role, inttCd, now, session);
     }
 
     public AccessToken generateAccessToken(Long userId, String role) {
         return generateAccessToken(userId, role, null);
     }
 
-    private String generateAccessTokenValue(String userId, String role, String inttCd, Date issuedAt) {
+    private String generateAccessTokenValue(String userId, String role, String inttCd, Date issuedAt, LoginSession session) {
         var builder = Jwts.builder()
                 .setSubject(userId)
                 .setId(UUID.randomUUID().toString())
                 .claim("role", role)
+                .claim(SESSION_CLAIM, session.id())
+                .claim(SESSION_START_CLAIM, session.startedAt().toEpochMilli())
                 .setIssuedAt(issuedAt)
                 .setExpiration(new Date(issuedAt.getTime() + AccessToken.EXPIRE_TIME_MS));
 
@@ -71,15 +82,21 @@ public class JwtUtil {
     }
 
     public RefreshToken generateRefreshToken(Long userId, String inttCd) {
-        Date now = new Date();
-        String tokenValue = generateRefreshTokenValue(userId.toString(), inttCd, now);
-        return RefreshToken.of(tokenValue, userId, now, inttCd);
+        return generateRefreshToken(userId, inttCd, LoginSession.start());
     }
 
-    private String generateRefreshTokenValue(String userId, String inttCd, Date issuedAt) {
+    private RefreshToken generateRefreshToken(Long userId, String inttCd, LoginSession session) {
+        Date now = new Date();
+        String tokenValue = generateRefreshTokenValue(userId.toString(), inttCd, now, session);
+        return RefreshToken.of(tokenValue, userId, now, inttCd, session);
+    }
+
+    private String generateRefreshTokenValue(String userId, String inttCd, Date issuedAt, LoginSession session) {
         var builder = Jwts.builder()
                 .setSubject(userId)
                 .setId(UUID.randomUUID().toString())
+                .claim(SESSION_CLAIM, session.id())
+                .claim(SESSION_START_CLAIM, session.startedAt().toEpochMilli())
                 .setIssuedAt(issuedAt)
                 .setExpiration(new Date(issuedAt.getTime() + RefreshToken.EXPIRE_TIME_MS));
 
@@ -92,8 +109,12 @@ public class JwtUtil {
     }
 
     public TokenPair generateTokenPair(Long userId, String role, String inttCd) {
-        AccessToken accessToken = generateAccessToken(userId, role, inttCd);
-        RefreshToken refreshToken = generateRefreshToken(userId, inttCd);
+        return generateTokenPair(userId, role, inttCd, LoginSession.start());
+    }
+
+    private TokenPair generateTokenPair(Long userId, String role, String inttCd, LoginSession session) {
+        AccessToken accessToken = generateAccessToken(userId, role, inttCd, session);
+        RefreshToken refreshToken = generateRefreshToken(userId, inttCd, session);
         return TokenPair.of(accessToken, refreshToken);
     }
 
@@ -102,11 +123,15 @@ public class JwtUtil {
     }
 
     public TokenPair generateTokens(Object userEntity, String primaryInstitutionCode) {
+        return generateTokens(userEntity, primaryInstitutionCode, LoginSession.start());
+    }
+
+    public TokenPair generateTokens(Object userEntity, String primaryInstitutionCode, LoginSession session) {
         try {
             Long userId = extractUserId(userEntity);
             String role = extractRole(userEntity);
 
-            return generateTokenPair(userId, role, primaryInstitutionCode);
+            return generateTokenPair(userId, role, primaryInstitutionCode, session);
         } catch (Exception e) {
             log.error("토큰 생성 실패", e);
             throw new CustomAuthenticationException("토큰 생성에 실패했습니다.");
@@ -115,6 +140,12 @@ public class JwtUtil {
 
     public TokenPair generateTokens(Object userEntity) {
         return generateTokens(userEntity, null);
+    }
+
+    private LoginSession readSession(Claims claims) {
+        String id = claims.get(SESSION_CLAIM, String.class);
+        Long startedAt = claims.get(SESSION_START_CLAIM, Long.class);
+        return id == null || startedAt == null ? null : new LoginSession(id, Instant.ofEpochMilli(startedAt));
     }
 
     private Long extractUserId(Object userEntity) {
@@ -201,7 +232,7 @@ public class JwtUtil {
         String role = claims.get("role", String.class);
         String inttCd = claims.get("inttCd", String.class);
         Date issuedAt = claims.getIssuedAt();
-        return AccessToken.of(tokenValue, userId, role, inttCd, issuedAt);
+        return AccessToken.of(tokenValue, userId, role, inttCd, issuedAt, readSession(claims));
     }
 
     public RefreshToken parseRefreshToken(String tokenValue) {
@@ -210,7 +241,7 @@ public class JwtUtil {
         Long userId = Long.valueOf(claims.getSubject());
         Date issuedAt = claims.getIssuedAt();
         String inttCd = claims.get("inttCd", String.class);
-        return RefreshToken.of(tokenValue, userId, issuedAt, inttCd);
+        return RefreshToken.of(tokenValue, userId, issuedAt, inttCd, readSession(claims));
     }
 
     public Authentication getAuthentication(AccessToken accessToken) {

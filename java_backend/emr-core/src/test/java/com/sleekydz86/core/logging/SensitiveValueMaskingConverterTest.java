@@ -82,4 +82,17 @@ class SensitiveValueMaskingConverterTest {
         // then
         assertThat(masked).isEqualTo(message);
     }
+
+    @Test
+    @DisplayName("이메일 주소를 가리고 주소가 아닌 골뱅이 문자열은 그대로 둔다")
+    void masksEmail() {
+        // given
+        String message = "550 <hana.kim+a@mail.example.co.kr> refused, bean@4f2a retry@2 end";
+
+        // when
+        String masked = SensitiveValueMaskingConverter.mask(message);
+
+        // then
+        assertThat(masked).isEqualTo("550 <[MASKED_EMAIL]> refused, bean@4f2a retry@2 end");
+    }
 }

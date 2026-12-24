@@ -1,6 +1,6 @@
 {
   "code": "ANESTHESIA",
-  "title": "전신마취 동의서",
+  "title": "전신마취동의서",
   "bodyText": "본인은 의료법 제24조의2에 따라 전신마취에 관하여 담당 의사로부터 충분한 설명을 듣고 질문할 기회를 가졌으며 자유로운 의사로 마취를 받는 데 동의합니다.",
   "sections": [
     {
@@ -26,6 +26,46 @@
     {
       "key": "precautions",
       "label": "마취 전후 환자가 지켜야 할 사항"
+    },
+    {
+      "key": "pastHistory",
+      "label": "기왕력"
+    },
+    {
+      "key": "asthma",
+      "label": "천식"
+    },
+    {
+      "key": "constitution",
+      "label": "특이체질"
+    },
+    {
+      "key": "allergy",
+      "label": "알레르기"
+    },
+    {
+      "key": "bloodPressure",
+      "label": "고/저혈압"
+    },
+    {
+      "key": "diabetes",
+      "label": "당뇨병"
+    },
+    {
+      "key": "heartDisease",
+      "label": "심장병"
+    },
+    {
+      "key": "bleeding",
+      "label": "출혈소인"
+    },
+    {
+      "key": "drugAccident",
+      "label": "약으로 인한 사고"
+    },
+    {
+      "key": "narcoticAccident",
+      "label": "마약사고"
     }
   ],
   "checks": [

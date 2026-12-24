@@ -3,6 +3,7 @@ package com.sleekydz86.emrclinical.checkin.repository;
 import com.sleekydz86.domain.common.repository.BaseRepository;
 import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
 import com.sleekydz86.emrclinical.types.CheckInStatus;
+import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -33,6 +34,16 @@ public interface CheckInRepository extends BaseRepository<CheckInEntity, Long>, 
             @Param("patientNo") Long patientNo,
             @Param("day") LocalDate day,
             @Param("departmentId") Long departmentId);
+
+    @Query("SELECT COUNT(c) > 0 FROM CheckIn c WHERE c.reservationId = :reservationId AND c.inttCd = :inttCd AND c.dupSlot = 1")
+    boolean existsActiveByReservation(@Param("reservationId") Long reservationId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT t.treatmentStatus FROM Treatments t WHERE t.checkInEntity.reservationId = :reservationId "
+            + "AND t.checkInEntity.inttCd = :inttCd AND t.checkInEntity.dupSlot = 1")
+    List<TreatmentStatus> findTreatmentStatusesByReservation(@Param("reservationId") Long reservationId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT t.treatmentStatus FROM Treatments t WHERE t.checkInEntity.checkInId = :checkInId")
+    List<TreatmentStatus> findTreatmentStatusesByCheckIn(@Param("checkInId") Long checkInId);
 
     @Query("SELECT c FROM CheckIn c LEFT JOIN FETCH c.patientEntity LEFT JOIN FETCH c.userEntity LEFT JOIN FETCH c.departmentEntity "
             + "WHERE c.checkinDay = :day AND c.inttCd = :inttCd ORDER BY c.checkInDate")

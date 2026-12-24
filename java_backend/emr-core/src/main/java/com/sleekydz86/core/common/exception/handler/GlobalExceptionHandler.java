@@ -1,5 +1,7 @@
 package com.sleekydz86.core.common.exception.handler;
 
+import com.sleekydz86.core.security.jwt.JwtAuthenticationEntryPoint;
+import org.springframework.http.HttpHeaders;
 import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
 import com.sleekydz86.core.common.exception.ErrorCode;
 import com.sleekydz86.core.common.exception.custom.BaseException;
@@ -41,12 +43,16 @@ public class GlobalExceptionHandler {
             CustomAuthenticationException e, HttpServletRequest request) {
         log.error("CustomAuthenticationException 발생: {}", e.getMessage(), e);
         CustomErrorResponse response = CustomErrorResponse.of(
-                ErrorCode.UNAUTHORIZED.getStatus(),
+                e.getErrorCode().getStatus(),
                 e.getMessage(),
-                ErrorCode.UNAUTHORIZED.name(),
+                e.getErrorCode().name(),
                 request.getRequestURI()
         );
-        return ResponseEntity.status(ErrorCode.UNAUTHORIZED.getStatus()).body(response);
+        var builder = ResponseEntity.status(e.getErrorCode().getStatus());
+        if (e.getErrorCode() == com.sleekydz86.core.security.jwt.ErrorCode.TOKEN_CHECK_UNAVAILABLE) {
+            builder.header(HttpHeaders.RETRY_AFTER, JwtAuthenticationEntryPoint.RETRY_AFTER_SECONDS);
+        }
+        return builder.body(response);
     }
 
     @ExceptionHandler(AccessDeniedException.class)

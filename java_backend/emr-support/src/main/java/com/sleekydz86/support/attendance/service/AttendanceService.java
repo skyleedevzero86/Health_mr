@@ -43,6 +43,7 @@ public class AttendanceService implements BaseService<AttendanceEntity, Long> {
 
     private final AttendanceRepository attendanceRepository;
     private final LeaveRepository leaveRepository;
+    private final DoctorLeaveFinder doctorLeaveFinder;
     private final UserRepository userRepository;
     private final ShiftFinder shiftFinder;
     private final AttendanceFactory attendanceFactory;
@@ -267,6 +268,9 @@ public class AttendanceService implements BaseService<AttendanceEntity, Long> {
 
     private LeaveEntity requireDecidableLeave(Long actorId, Long leaveId) {
         permissions.require(actorId, OperationPermission.LEAVE_APPROVE);
+        String institution = TenantContext.requireTenantId();
+        leaveRepository.findOwnerId(leaveId, institution)
+                .ifPresent(ownerId -> doctorLeaveFinder.lock(institution, ownerId));
         LeaveEntity leave = TenantGuard.requireOwned(
                 leaveRepository.findWithLockByLeaveId(leaveId).orElse(null), "휴가 신청을 찾을 수 없습니다.");
         if (leave.getUserEntity().getId().equals(actorId)) {
