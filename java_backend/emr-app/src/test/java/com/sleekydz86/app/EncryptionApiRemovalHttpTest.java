@@ -4,6 +4,7 @@ import com.sleekydz86.core.security.encryption.EncryptionService;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sleekydz86.core.security.jwt.TenantResolver;
 import com.sleekydz86.core.security.jwt.TokenBlacklistService;
+import io.swagger.v3.oas.models.OpenAPI;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -12,6 +13,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -23,13 +25,16 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(classes = {EmrApplication.class, EncryptionApiRemovalHttpTest.RedisMocks.class},
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"management.server.port=0", "management.server.address=127.0.0.1"})
+        properties = {"management.server.port=0", "management.server.address=127.0.0.1", "SWAGGER_ENABLED=true",
+                "springdoc.api-docs.enabled=true", "springdoc.swagger-ui.enabled=true"})
 @ActiveProfiles("test")
 class EncryptionApiRemovalHttpTest {
 
@@ -40,6 +45,12 @@ class EncryptionApiRemovalHttpTest {
 
     @Value("${local.server.port}")
     private int serverPort;
+
+    @Value("${local.management.port}")
+    private int managementPort;
+
+    @Autowired
+    private ApplicationContext context;
 
     @Autowired
     private JwtUtil jwtUtil;
@@ -143,10 +154,11 @@ class EncryptionApiRemovalHttpTest {
     }
 
     @Test
-    @DisplayName("따로 켜지 않은 앱에서는 API 문서와 문서 화면이 나오지 않는다")
-    void apiDocumentIsNotServedByDefault() throws Exception {
+    @DisplayName("로컬이나 개발 환경이 아니면 켜기 값을 넣어도 API 문서와 문서 화면이 404 이다")
+    void apiDocumentIsNotServedOutsideDevelopment() throws Exception {
         // given
-        List<String> paths = List.of("/api-docs", "/api-docs/swagger-config", "/swagger-ui.html", "/swagger-ui/index.html");
+        List<String> paths = List.of("/api-docs", "/api-docs.yaml", "/api-docs/swagger-config", "/swagger", "/swagger-ui.html",
+                "/swagger-ui/index.html", "/v3/api-docs", "/v3/api-docs.yaml", "/webjars/swagger-ui/index.html");
 
         for (String path : paths) {
             // when
@@ -155,9 +167,16 @@ class EncryptionApiRemovalHttpTest {
                     HttpResponse.BodyHandlers.ofString());
 
             // then
-            assertThat(response.statusCode()).as(path).isGreaterThanOrEqualTo(400);
+            assertThat(response.statusCode()).as(path).isEqualTo(404);
             assertThat(response.body()).as(path).doesNotContain("\"paths\"", "configUrl", "<html");
         }
+        int managed = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + managementPort + "/api-docs")).build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode();
+        assertThat(managed).isGreaterThanOrEqualTo(400);
+        assertThat(context.getBeansOfType(OpenAPI.class)).isEmpty();
+        assertThat(Arrays.stream(context.getBeanDefinitionNames()).map(context::getType).filter(Objects::nonNull)
+                .map(Class::getName).filter(name -> name.startsWith("org.springdoc.webmvc.api") || name.startsWith("org.springdoc.webmvc.ui")))
+                .isEmpty();
     }
 
     private String decryptBody(String encryptedText) {

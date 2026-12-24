@@ -13,10 +13,13 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.ApplicationContextInitializer;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -37,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"management.server.port=0", "management.server.address=127.0.0.1", "SWAGGER_ENABLED=true"})
 @ActiveProfiles("test")
+@ContextConfiguration(initializers = ApiDocumentHttpTest.LocalComputer.class)
 @DisplayName("켠 상태에서 실제로 만들어진 API 문서")
 class ApiDocumentHttpTest {
 
@@ -61,6 +65,13 @@ class ApiDocumentHttpTest {
         @Bean
         StringRedisTemplate stringRedisTemplate() {
             return Mockito.mock(StringRedisTemplate.class);
+        }
+    }
+
+    static class LocalComputer implements ApplicationContextInitializer<ConfigurableApplicationContext> {
+        @Override
+        public void initialize(ConfigurableApplicationContext context) {
+            context.getEnvironment().addActiveProfile("local");
         }
     }
 
@@ -91,6 +102,36 @@ class ApiDocumentHttpTest {
         assertThat(document.at("/components/securitySchemes/bearerAuth/scheme").asText()).isEqualTo("bearer");
         assertThat(withoutAccess).isEmpty();
         assertThat(operation("/api/auth/login", "post").path("security")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("내부 저장 모델과 저장된 비밀번호와 검색용 변환값은 문서에 없고 입원과 응급 조회는 진료 응답 모델을 쓴다")
+    void storageModelsAreNotDocumented() {
+        // given
+        List<String> exposed = new ArrayList<>();
+
+        // when
+        document.at("/components/schemas").properties().forEach(schema -> {
+            if (schema.getKey().endsWith("Entity")) {
+                exposed.add(schema.getKey());
+            }
+            schema.getValue().path("properties").properties().forEach(property -> {
+                if (property.getKey().endsWith("Entity") || property.getKey().endsWith("Hmac") || property.getKey().equals("passwordValue")) {
+                    exposed.add(schema.getKey() + "." + property.getKey());
+                }
+            });
+        });
+
+        // then
+        assertThat(exposed).isEmpty();
+        for (String kind : List.of("inpatient", "emergency")) {
+            for (String by : List.of("treatment/{treatmentId}", "checkin/{checkInId}")) {
+                assertThat(operation("/api/treatment/" + kind + "/" + by, "get").at("/responses/200/content").toString())
+                        .contains("#/components/schemas/TreatmentResponse\"");
+                assertThat(operation("/api/treatment/" + kind + "/" + by, "get").path("description").asText())
+                        .contains("treatmentId 는 진료 번호이자", "생성 시각과 수정 시각은", "진료의 값이다");
+            }
+        }
     }
 
     @Test

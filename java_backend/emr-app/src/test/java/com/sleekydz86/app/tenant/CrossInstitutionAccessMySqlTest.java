@@ -182,7 +182,7 @@ class CrossInstitutionAccessMySqlTest {
     void clear() {
         REDIS.clear(redis.getRequiredConnectionFactory());
         for (String table : List.of("examination_result", "examination_journal", "blood_bank", "examination_schedule", "examination", "equipment", "audit_log", "contract_relay", "contract", "ai_review_item", "finance_permission_grant", "survey_manager_grant",
-                "finance_permission_denial", "message", "attendance", "doctor_treatment", "leave_history", "`leave`", "recess", "prescription", "out_treatments", "treatments", "check_in", "reservation", "patient", "user_institution", "employment_history", "`user`", "institution", "patient_number_counter")) {
+                "finance_permission_denial", "message", "attendance", "doctor_treatment", "leave_history", "`leave`", "recess", "prescription", "in_treatments", "emergency_treatments", "out_treatments", "treatments", "check_in", "reservation", "patient", "user_institution", "employment_history", "`user`", "institution", "patient_number_counter")) {
             jdbc.update("DELETE FROM " + table);
         }
     }
@@ -4967,6 +4967,108 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(singles).hasSize(20).isSubsetOf(201, 204, 400, 409);
         assertThat(singles).anyMatch(status -> status < 300);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM finance_permission_grant WHERE active_marker = 1", Integer.class)).isZero();
+    }
+
+    private List<String> wardPaths(String type) {
+        jdbc.update("INSERT INTO department (department_code, department_name) SELECT 'WARD', '병동내과' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM department WHERE department_code = 'WARD')");
+        Long department = jdbc.queryForObject("SELECT id FROM department WHERE department_code = 'WARD'", Long.class);
+        Long checkIn = assignedCheckIn(homePatientA, homeDoctor, department, "COMPLETED");
+        jdbc.update("INSERT INTO treatments (check_in_id, patient_no, treatment_doc, treatment_type, treatment_status, treatment_date, "
+                + "treatment_comment, department_id, intt_cd, created_date, last_modified_date) VALUES (?, ?, ?, ?, 'IN_PROGRESS', NOW(6), "
+                + "'회진 때 다시 확인', ?, ?, '2026-12-01 09:10:11', '2026-12-02 10:11:12')",
+                checkIn, homePatientA, homeDoctor, type, department, HOME);
+        Long treatment = jdbc.queryForObject("SELECT MAX(treatment_id) FROM treatments", Long.class);
+        String table = "INPATIENT".equals(type) ? "in_treatments" : "emergency_treatments";
+        jdbc.update("INSERT INTO " + table + " (treatment_id, check_in_id, treatment_status, intt_cd, created_date, last_modified_date) "
+                + "VALUES (?, ?, 'PENDING', ?, '2026-12-03 11:12:13', '2026-12-04 12:13:14')",
+                treatment, checkIn, HOME);
+        String base = "/api/treatment/" + type.toLowerCase();
+        return List.of(base + "/treatment/" + treatment, base + "/checkin/" + checkIn);
+    }
+
+    private Long homeMember(String loginId, String role) {
+        Long userId = user(loginId, role, HOME);
+        membership(userId, jdbc.queryForObject("SELECT institution_id FROM institution WHERE institution_code = ?", Long.class, HOME));
+        return userId;
+    }
+
+    private static void collectNames(JsonNode node, java.util.Set<String> names) {
+        node.properties().forEach(entry -> names.add(entry.getKey()));
+        node.forEach(child -> collectNames(child, names));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"INPATIENT", "EMERGENCY"})
+    @DisplayName("입원과 응급 진료 조회는 허용된 직군에게 진료 항목만 주고 개인정보와 비밀번호 항목은 아예 싣지 않는다")
+    void wardReadCarriesOnlyCareFields(String type) throws Exception {
+        // given
+        List<String> paths = wardPaths(type);
+        Map<String, String> tokens = Map.of("STAFF", token(homeStaff, "STAFF", HOME), "DOCTOR", token(homeDoctor, "DOCTOR", HOME),
+                "NURSE", token(homeMember("ward-nurse", "NURSE"), "NURSE", HOME), "ADMIN", token(admin, "ADMIN", HOME));
+
+        for (String path : paths) {
+            for (Map.Entry<String, String> caller : tokens.entrySet()) {
+                // when
+                HttpResponse<String> response = get(path, caller.getValue());
+                JsonNode body = json.readTree(response.body());
+                JsonNode row = body.isArray() ? body.path(0) : body;
+                java.util.Set<String> names = new java.util.TreeSet<>();
+                collectNames(body, names);
+
+                // then
+                String where = caller.getKey() + " " + path;
+                assertThat(response.statusCode()).as(where).isEqualTo(200);
+                assertThat(names).as(where).containsExactlyInAnyOrder("treatmentId", "patientNo", "patientName", "doctorId", "doctorName",
+                        "departmentId", "departmentName", "checkInId", "treatmentType", "treatmentStatus", "treatmentDate",
+                        "treatmentStartTime", "treatmentEndTime", "treatmentComment", "createdDate", "lastModifiedDate");
+                for (String hidden : List.of(SYNTHETIC_HOME_RRN_A, SYNTHETIC_HOME_RRN_A.replace("-", ""), "010-0000-0001", "01000000001",
+                        "synthetic-repro-1@example.com", "synthetic-not-a-password")) {
+                    assertThat(response.body().contains(hidden)).as(where + " 민감 값이 응답에 있음").isFalse();
+                }
+                assertThat(row.path("patientNo").asLong()).isEqualTo(homePatientA);
+                assertThat(row.path("patientName").asText()).isEqualTo(HOME_NAME_A);
+                assertThat(row.path("doctorId").asLong()).isEqualTo(homeDoctor);
+                assertThat(row.path("departmentName").asText()).isEqualTo("병동내과");
+                assertThat(row.path("departmentId").asLong()).isPositive();
+                assertThat(paths).contains("/api/treatment/" + type.toLowerCase() + "/treatment/" + row.path("treatmentId").asLong(),
+                        "/api/treatment/" + type.toLowerCase() + "/checkin/" + row.path("checkInId").asLong());
+                assertThat(row.path("treatmentType").asText()).isEqualTo(type);
+                assertThat(row.path("treatmentStatus").asText()).isEqualTo("IN_PROGRESS");
+                assertThat(row.path("treatmentComment").asText()).isEqualTo("회진 때 다시 확인");
+                assertThat(row.path("treatmentDate").asText()).isNotBlank();
+                assertThat(row.path("createdDate").asText()).startsWith("2026-12-01T09:10:11");
+                assertThat(row.path("lastModifiedDate").asText()).startsWith("2026-12-02T10:11:12");
+            }
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"INPATIENT", "EMERGENCY"})
+    @DisplayName("입원과 응급 진료는 다른 병원 직원과 허용되지 않은 직군과 토큰 없는 요청에 보이지 않는다")
+    void wardReadIsClosedToOthers(String type) throws Exception {
+        // given
+        List<String> paths = wardPaths(type);
+        String outsider = token(otherDoctor, "DOCTOR", OTHER);
+        List<String> refused = List.of(token(homeMember("ward-pharmacist", "PHARMACIST"), "PHARMACIST", HOME),
+                token(homeMember("ward-records", "MEDICAL_RECORDS"), "MEDICAL_RECORDS", HOME));
+
+        // when
+        int otherByTreatment = get(paths.get(0), outsider).statusCode();
+        HttpResponse<String> otherByCheckIn = get(paths.get(1), outsider);
+        List<Integer> statuses = new ArrayList<>();
+        for (String path : paths) {
+            for (String token : refused) {
+                statuses.add(get(path, token).statusCode());
+            }
+            statuses.add(client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+        }
+
+        // then
+        assertThat(otherByTreatment).isEqualTo(404);
+        assertThat(otherByCheckIn.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(otherByCheckIn.body())).isEmpty();
+        assertThat(statuses).hasSize(6).containsOnly(403);
     }
 
     private void membership(Long userId, Long institutionId) {

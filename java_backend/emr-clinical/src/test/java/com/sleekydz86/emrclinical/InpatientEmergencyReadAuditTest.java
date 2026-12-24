@@ -3,6 +3,9 @@ package com.sleekydz86.emrclinical;
 import org.junit.jupiter.api.AfterEach;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.domain.user.entity.UserEntity;
+import com.sleekydz86.emrclinical.treatment.dto.TreatmentResponse;
+import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.treatment.emergency.EmergencyTreatmentController;
 import com.sleekydz86.emrclinical.treatment.emergency.EmergencyTreatmentEntity;
 import com.sleekydz86.emrclinical.treatment.emergency.EmergencyTreatmentRepository;
@@ -44,6 +47,18 @@ class InpatientEmergencyReadAuditTest {
         emergencyController = new EmergencyTreatmentController(emergencyRepository, auditService);
     }
 
+    private static TreatmentEntity treatment() {
+        return TreatmentEntity.builder().treatmentId(5L).treatmentDoc(mock(UserEntity.class)).build();
+    }
+
+    private static InTreatmentEntity inpatient() {
+        return InTreatmentEntity.builder().id(5L).treatmentId(treatment()).build();
+    }
+
+    private static EmergencyTreatmentEntity emergency() {
+        return EmergencyTreatmentEntity.builder().id(5L).treatmentId(treatment()).build();
+    }
+
     @AfterEach
     void clearTenant() {
         TenantContext.clear();
@@ -53,10 +68,10 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("입원 진료를 진료 번호로 읽으면 기록이 한 줄 남는다")
     void inpatientDetailWritesOneRecord() {
         // given
-        when(inRepository.findByTreatmentId_TreatmentIdAndInttCd(5L, "T001")).thenReturn(mock(InTreatmentEntity.class));
+        when(inRepository.findByTreatmentId_TreatmentIdAndInttCd(5L, "T001")).thenReturn(inpatient());
 
         // when
-        ResponseEntity<InTreatmentEntity> response = inController.getInTreatmentByTreatmentId(9L, 5L, "회진");
+        ResponseEntity<TreatmentResponse> response = inController.getInTreatmentByTreatmentId(9L, 5L, "회진");
 
         // then
         assertThat(response.getStatusCode().value()).isEqualTo(200);
@@ -70,7 +85,7 @@ class InpatientEmergencyReadAuditTest {
         when(inRepository.findByTreatmentId_TreatmentIdAndInttCd(7L, "T001")).thenReturn(null);
 
         // when
-        ResponseEntity<InTreatmentEntity> response = inController.getInTreatmentByTreatmentId(9L, 7L, null);
+        ResponseEntity<TreatmentResponse> response = inController.getInTreatmentByTreatmentId(9L, 7L, null);
 
         // then
         assertThat(response.getStatusCode().value()).isEqualTo(404);
@@ -81,7 +96,7 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("접수별 입원 진료를 읽으면 접수 기준으로 기록이 남는다")
     void inpatientByCheckInWritesOneRecord() {
         // given
-        when(inRepository.findByCheckInEntity_CheckInIdAndInttCd(3L, "T001")).thenReturn(List.of(mock(InTreatmentEntity.class)));
+        when(inRepository.findByCheckInEntity_CheckInIdAndInttCd(3L, "T001")).thenReturn(List.of(inpatient()));
 
         // when
         inController.getInTreatmentsByCheckInId(9L, 3L, null);
@@ -94,7 +109,7 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("기록을 못 남기면 입원 진료를 돌려주지 않는다")
     void inpatientAuditFailureBlocksRead() {
         // given
-        when(inRepository.findByTreatmentId_TreatmentIdAndInttCd(5L, "T001")).thenReturn(mock(InTreatmentEntity.class));
+        when(inRepository.findByTreatmentId_TreatmentIdAndInttCd(5L, "T001")).thenReturn(inpatient());
         doThrow(new IllegalStateException("audit store down")).when(auditService).logRead(any(), any(), any(), any());
 
         // when
@@ -108,10 +123,10 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("응급 진료를 진료 번호로 읽으면 기록이 한 줄 남는다")
     void emergencyDetailWritesOneRecord() {
         // given
-        when(emergencyRepository.findByTreatmentId_TreatmentIdAndInttCd(5L, "T001")).thenReturn(mock(EmergencyTreatmentEntity.class));
+        when(emergencyRepository.findByTreatmentId_TreatmentIdAndInttCd(5L, "T001")).thenReturn(emergency());
 
         // when
-        ResponseEntity<EmergencyTreatmentEntity> response = emergencyController.getEmergencyTreatmentByTreatmentId(9L, 5L, null);
+        ResponseEntity<TreatmentResponse> response = emergencyController.getEmergencyTreatmentByTreatmentId(9L, 5L, null);
 
         // then
         assertThat(response.getStatusCode().value()).isEqualTo(200);
@@ -125,7 +140,7 @@ class InpatientEmergencyReadAuditTest {
         when(emergencyRepository.findByTreatmentId_TreatmentIdAndInttCd(7L, "T001")).thenReturn(null);
 
         // when
-        ResponseEntity<EmergencyTreatmentEntity> response = emergencyController.getEmergencyTreatmentByTreatmentId(9L, 7L, null);
+        ResponseEntity<TreatmentResponse> response = emergencyController.getEmergencyTreatmentByTreatmentId(9L, 7L, null);
 
         // then
         assertThat(response.getStatusCode().value()).isEqualTo(404);
@@ -136,7 +151,7 @@ class InpatientEmergencyReadAuditTest {
     @DisplayName("접수별 응급 진료를 읽으면 접수 기준으로 기록이 남는다")
     void emergencyByCheckInWritesOneRecord() {
         // given
-        when(emergencyRepository.findByCheckInEntity_CheckInIdAndInttCd(3L, "T001")).thenReturn(List.of(mock(EmergencyTreatmentEntity.class)));
+        when(emergencyRepository.findByCheckInEntity_CheckInIdAndInttCd(3L, "T001")).thenReturn(List.of(emergency()));
 
         // when
         emergencyController.getEmergencyTreatmentsByCheckInId(9L, 3L, null);

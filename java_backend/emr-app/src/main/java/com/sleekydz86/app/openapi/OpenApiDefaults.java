@@ -6,6 +6,6 @@ import org.springframework.context.annotation.PropertySource;
 
 @Configuration(proxyBeanMethods = false)
 @PropertySource(value = "classpath:openapi-defaults.properties", encoding = "UTF-8")
-@Import(OpenApiConfig.class)
+@Import(ApiDocumentSwitch.class)
 public class OpenApiDefaults {
 }
