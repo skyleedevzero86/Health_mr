@@ -1,6 +1,7 @@
 package com.sleekydz86.support.examination.journal.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.common.annotation.AuthRole;
@@ -26,6 +27,7 @@ public class ExaminationJournalController {
     private final ExaminationJournalService journalService;
 
     @Operation(summary = "검사 일지 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(roles = {"DOCTOR", "NURSE"})
     public ResponseEntity<Map<String, Object>> registerJournal(@RequestBody ExaminationJournalRegisterRequest request) {

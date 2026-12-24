@@ -5,6 +5,7 @@ import com.sleekydz86.support.holiday.dto.HolidayRequest;
 import com.sleekydz86.support.holiday.dto.HolidayResponse;
 import com.sleekydz86.support.holiday.service.HolidayService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,7 @@ public class HolidayController {
     private final HolidayService holidayService;
 
     @Operation(summary = "휴일 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> register(@RequestBody HolidayRequest req) {
@@ -46,6 +48,7 @@ public class HolidayController {
     }
 
     @Operation(summary = "휴일 삭제")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @DeleteMapping("/{id}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> delete(@PathVariable Long id) {

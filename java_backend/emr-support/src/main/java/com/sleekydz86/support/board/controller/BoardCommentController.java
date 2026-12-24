@@ -6,6 +6,7 @@ import com.sleekydz86.support.board.dto.request.CommentCreateRequest;
 import com.sleekydz86.support.board.dto.response.CommentResponse;
 import com.sleekydz86.support.board.service.BoardCommentService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ public class BoardCommentController {
     private final BoardCommentService boardCommentService;
 
     @Operation(summary = "댓글 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> createComment(

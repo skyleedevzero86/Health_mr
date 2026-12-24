@@ -1,6 +1,7 @@
 package com.sleekydz86.emrclinical.diagnosis.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.sleekydz86.core.audit.annotation.AuditLog;
@@ -29,6 +30,7 @@ public class DiagnosisCertificateController {
     private final DiagnosisCertificateService certificateService;
 
     @Operation(summary = "진단서 발급")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole({"DOCTOR"})
     @AuditLog(action = AuditLog.ActionType.CREATE)

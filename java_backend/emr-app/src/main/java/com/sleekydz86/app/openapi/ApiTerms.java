@@ -38,28 +38,29 @@ public final class ApiTerms {
                     .flatMap(path -> path.readOperations().stream())
                     .filter(operation -> operation.getParameters() != null)
                     .flatMap(operation -> operation.getParameters().stream())
-                    .filter(parameter -> isBlank(parameter.getDescription()))
-                    .forEach(parameter -> parameter.setDescription(terms.getProperty(parameter.getName())));
+                    .filter(parameter -> !isKorean(parameter.getDescription()))
+                    .forEach(parameter -> parameter.setDescription(terms.getProperty(parameter.getName(), parameter.getDescription())));
         }
         if (api.getComponents() != null && api.getComponents().getSchemas() != null) {
-            api.getComponents().getSchemas().values().forEach(this::describeProperties);
+            api.getComponents().getSchemas().forEach(this::describeProperties);
         }
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
-    private void describeProperties(Schema schema) {
+    private void describeProperties(String model, Schema schema) {
         Map<String, Schema> properties = schema.getProperties();
         if (properties == null) {
             return;
         }
         properties.forEach((name, property) -> {
-            if (isBlank(property.getDescription())) {
-                property.setDescription(terms.getProperty(name));
+            if (!isKorean(property.getDescription())) {
+                property.setDescription(terms.getProperty(model + "." + name,
+                        terms.getProperty(name, property.getDescription())));
             }
         });
     }
 
-    private static boolean isBlank(String value) {
-        return value == null || value.isBlank();
+    private static boolean isKorean(String value) {
+        return value != null && value.codePoints().anyMatch(letter -> letter >= '가' && letter <= '힣');
     }
 }

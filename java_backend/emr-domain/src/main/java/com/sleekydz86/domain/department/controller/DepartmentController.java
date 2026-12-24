@@ -6,6 +6,7 @@ import com.sleekydz86.domain.department.dto.OrgChartResponse;
 import com.sleekydz86.domain.department.service.DepartmentService;
 import com.sleekydz86.domain.department.service.OrgChartService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +43,7 @@ public class DepartmentController {
     }
 
     @Operation(summary = "부서 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<DepartmentResponse> createDepartment(@Valid @RequestBody DepartmentCreateRequest request) {

@@ -142,6 +142,24 @@ class EncryptionApiRemovalHttpTest {
         assertThat(decrypted).isEqualTo(plain);
     }
 
+    @Test
+    @DisplayName("따로 켜지 않은 앱에서는 API 문서와 문서 화면이 나오지 않는다")
+    void apiDocumentIsNotServedByDefault() throws Exception {
+        // given
+        List<String> paths = List.of("/api-docs", "/api-docs/swagger-config", "/swagger-ui.html", "/swagger-ui/index.html");
+
+        for (String path : paths) {
+            // when
+            HttpResponse<String> response = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            // then
+            assertThat(response.statusCode()).as(path).isGreaterThanOrEqualTo(400);
+            assertThat(response.body()).as(path).doesNotContain("\"paths\"", "configUrl", "<html");
+        }
+    }
+
     private String decryptBody(String encryptedText) {
         return "{\"encryptedText\":\"" + encryptedText + "\"}";
     }

@@ -6,6 +6,7 @@ import com.sleekydz86.support.recess.dto.RecessRequest;
 import com.sleekydz86.support.recess.dto.RecessResponse;
 import com.sleekydz86.support.recess.service.RecessService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -23,6 +24,7 @@ public class RecessController {
     private final RecessService recessService;
 
     @Operation(summary = "휴게 시간 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> register(@RequestBody RecessRequest req) {
@@ -47,6 +49,7 @@ public class RecessController {
     }
 
     @Operation(summary = "휴게 시간 삭제")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @DeleteMapping("/{id}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> delete(@PathVariable Long id) {

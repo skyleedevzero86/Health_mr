@@ -7,6 +7,7 @@ import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentStatisticsRespo
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentUpdateRequest;
 import com.sleekydz86.support.doctortreatment.service.DoctorTreatmentService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -27,6 +28,7 @@ public class DoctorTreatmentController {
 
 
     @Operation(summary = "의사 진료 일정 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(roles = {"DOCTOR", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerDoctorTreatment(

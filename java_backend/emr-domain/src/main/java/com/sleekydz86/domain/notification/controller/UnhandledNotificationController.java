@@ -5,6 +5,7 @@ import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.domain.notification.dto.UnhandledNotificationResponse;
 import com.sleekydz86.domain.notification.service.UnhandledNotificationService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -32,6 +33,7 @@ public class UnhandledNotificationController {
     }
 
     @Operation(summary = "미처리 알림 처리 완료")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @PostMapping("/{id}/resolve")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Void> resolve(@AuthUser Long actorId, @PathVariable Long id) {

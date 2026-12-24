@@ -8,6 +8,7 @@ import com.sleekydz86.finance.contract.dto.ContractRelayResponse;
 import com.sleekydz86.finance.contract.dto.ContractRelayUpdateRequest;
 import com.sleekydz86.finance.contract.service.ContractRelayService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ public class ContractRelayController {
     private final ContractRelayService contractRelayService;
 
     @Operation(summary = "환자를 계약처에 연결")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole({"STAFF", "ADMIN"})
     public ResponseEntity<Map<String, Object>> createContractRelay(

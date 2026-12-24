@@ -11,6 +11,7 @@ import com.sleekydz86.care.document.service.DocumentContent;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +38,7 @@ public class ConsentController {
     private final ConsentService consentService;
 
     @Operation(summary = "동의서 발급")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole({"DOCTOR"})
     public ResponseEntity<ConsentResponse> issue(@AuthUser Long userId, @RequestBody IssueRequest request) {
@@ -77,6 +79,7 @@ public class ConsentController {
     }
 
     @Operation(summary = "확정한 동의서의 정정본 만들기")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/{consentId}/corrections")
     @AuthRole({"DOCTOR"})
     public ResponseEntity<ConsentResponse> correct(@AuthUser Long userId, @PathVariable("consentId") Long consentId,

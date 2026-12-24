@@ -7,6 +7,7 @@ import com.sleekydz86.domain.message.dto.MessageResponse;
 import com.sleekydz86.domain.message.dto.MessageSendRequest;
 import com.sleekydz86.domain.message.service.MessageService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ public class MessageController {
     private final MessageService messageService;
 
     @Operation(summary = "쪽지 보내기")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> sendMessage(

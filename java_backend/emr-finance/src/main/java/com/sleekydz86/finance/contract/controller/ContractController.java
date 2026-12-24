@@ -8,6 +8,7 @@ import com.sleekydz86.finance.contract.service.ContractService;
 import com.sleekydz86.finance.contract.service.ContractStatisticsService;
 import com.sleekydz86.finance.type.ContractStatus;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -74,6 +75,7 @@ public class ContractController {
     }
 
     @Operation(summary = "계약처 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/create")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> createContract(@Valid @RequestBody ContractRequest request) {

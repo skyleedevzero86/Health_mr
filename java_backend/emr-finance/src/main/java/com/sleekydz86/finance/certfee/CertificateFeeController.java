@@ -9,6 +9,7 @@ import com.sleekydz86.finance.certfee.CertificateFeeDtos.CloseRequest;
 import com.sleekydz86.finance.certfee.CertificateFeeDtos.FeeResponse;
 import com.sleekydz86.finance.certfee.CertificateFeeDtos.PayRequest;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,7 @@ public class CertificateFeeController {
     private final CertificateFeeService service;
 
     @Operation(summary = "제증명 수수료 청구")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole(value = {"STAFF"}, permissions = {"FEE_VIEW", "FEE_BILL"})
     public ResponseEntity<FeeResponse> bill(@AuthUser Long userId, @RequestBody BillRequest request) {
@@ -60,7 +62,8 @@ public class CertificateFeeController {
         return ResponseEntity.ok(FeeResponse.of(service.getByCertificate(certificateId)));
     }
 
-    @Operation(summary = "수수료 수납")
+    @Operation(summary = "수수료 수납",
+            description = "원무도 CASH_COLLECT 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{feeId}/pay")
     @AuthRole(value = {"STAFF"}, permissions = {"FEE_VIEW", "CASH_COLLECT"})
     public ResponseEntity<FeeResponse> pay(@AuthUser Long userId, @PathVariable("feeId") Long feeId,
@@ -71,7 +74,8 @@ public class CertificateFeeController {
                         request.paidAmount())));
     }
 
-    @Operation(summary = "수수료 청구 취소")
+    @Operation(summary = "수수료 청구 취소",
+            description = "원무도 FEE_CANCEL 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{feeId}/cancel")
     @AuthRole(value = {"STAFF"}, permissions = {"FEE_VIEW", "FEE_CANCEL"})
     public ResponseEntity<FeeResponse> cancel(@AuthUser Long userId, @PathVariable("feeId") Long feeId,
@@ -79,7 +83,8 @@ public class CertificateFeeController {
         return ResponseEntity.ok(FeeResponse.of(service.cancel(userId, feeId, request.version(), request.reason())));
     }
 
-    @Operation(summary = "수수료 면제")
+    @Operation(summary = "수수료 면제",
+            description = "원무도 FEE_WAIVE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{feeId}/waive")
     @AuthRole(value = {"STAFF"}, permissions = {"FEE_VIEW", "FEE_WAIVE"})
     public ResponseEntity<FeeResponse> waive(@AuthUser Long userId, @PathVariable("feeId") Long feeId,
@@ -87,7 +92,8 @@ public class CertificateFeeController {
         return ResponseEntity.ok(FeeResponse.of(service.waive(userId, feeId, request.version(), request.reason())));
     }
 
-    @Operation(summary = "수수료 환불")
+    @Operation(summary = "수수료 환불",
+            description = "원무도 FEE_REFUND 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{feeId}/refund")
     @AuthRole(value = {"STAFF"}, permissions = {"FEE_VIEW", "FEE_REFUND"})
     public ResponseEntity<FeeResponse> refund(@AuthUser Long userId, @PathVariable("feeId") Long feeId,

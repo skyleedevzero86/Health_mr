@@ -5,6 +5,7 @@ import com.sleekydz86.care.document.service.DocumentService;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -32,6 +33,7 @@ public class DocumentController {
 
     @Operation(summary = "의료 문서 올리기",
             description = "파일 내용을 요청 본문에 그대로 담고 형식은 Content-Type 으로 알린다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole({"MEDICAL_RECORDS", "STAFF"})
     public ResponseEntity<DocumentUploadResponse> upload(
@@ -47,6 +49,7 @@ public class DocumentController {
 
     @Operation(summary = "의료 문서의 새 버전 올리기",
             description = "파일 내용을 요청 본문에 그대로 담는다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/{documentId}/versions")
     @AuthRole({"MEDICAL_RECORDS", "STAFF"})
     public ResponseEntity<DocumentUploadResponse> uploadNewVersion(

@@ -15,6 +15,7 @@ import com.sleekydz86.support.attendance.dto.LeaveRegisterRequest;
 import com.sleekydz86.support.attendance.dto.LeaveResponse;
 import com.sleekydz86.support.attendance.service.AttendanceService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +39,7 @@ public class AttendanceController {
 
     @Operation(summary = "근태 등록",
             description = "종료 예정은 출근 9시간 뒤이고 최대 24시간이다. 다른 병원에서 근무 중이면 출근할 수 없다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> registerAttendance(
@@ -148,6 +150,7 @@ public class AttendanceController {
     }
 
     @Operation(summary = "휴가와 휴진 신청")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/leave")
     @AuthRole
     public ResponseEntity<Map<String, Object>> registerLeave(
@@ -171,7 +174,8 @@ public class AttendanceController {
         ));
     }
 
-    @Operation(summary = "전체 휴가 조회")
+    @Operation(summary = "전체 휴가 조회",
+            description = "LEAVE_APPROVE 권한이 없으면 본인 휴가만 돌려준다")
     @GetMapping("/leave/all")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAllLeaves(@AuthUser Long userId) {
@@ -182,7 +186,8 @@ public class AttendanceController {
         ));
     }
 
-    @Operation(summary = "휴가 승인")
+    @Operation(summary = "휴가 승인",
+            description = "원무도 LEAVE_APPROVE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PutMapping("/leave/{leaveId}/approve")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> approveLeave(@AuthUser Long actorId, @PathVariable Long leaveId) {
@@ -194,7 +199,7 @@ public class AttendanceController {
     }
 
     @Operation(summary = "승인한 휴가 취소",
-            description = "처리한 사람과 때를 이력으로 남긴다")
+            description = "처리한 사람과 때를 이력으로 남긴다. 원무도 LEAVE_APPROVE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PutMapping("/leave/{leaveId}/cancel")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> cancelLeave(@AuthUser Long actorId, @PathVariable Long leaveId,
@@ -206,7 +211,8 @@ public class AttendanceController {
         ));
     }
 
-    @Operation(summary = "휴가 처리 이력 조회")
+    @Operation(summary = "휴가 처리 이력 조회",
+            description = "직군과 관계없이 LEAVE_APPROVE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping("/leave/{leaveId}/history")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getLeaveHistory(@AuthUser Long actorId, @PathVariable Long leaveId) {
@@ -216,7 +222,8 @@ public class AttendanceController {
         ));
     }
 
-    @Operation(summary = "휴가 거절")
+    @Operation(summary = "휴가 거절",
+            description = "원무도 LEAVE_APPROVE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PutMapping("/leave/{leaveId}/reject")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> rejectLeave(@AuthUser Long actorId, @PathVariable Long leaveId) {

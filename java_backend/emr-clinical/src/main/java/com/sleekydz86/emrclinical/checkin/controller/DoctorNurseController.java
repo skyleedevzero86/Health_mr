@@ -6,6 +6,7 @@ import com.sleekydz86.emrclinical.checkin.dto.DoctorNurseRequest;
 import com.sleekydz86.emrclinical.checkin.dto.DoctorNurseResponse;
 import com.sleekydz86.emrclinical.checkin.service.DoctorNurseService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ public class DoctorNurseController {
     }
 
     @Operation(summary = "내 담당 간호사 바꾸기")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @PutMapping
     @AuthRole({ "DOCTOR" })
     public ResponseEntity<Void> replaceMyNurses(@AuthUser Long userId, @Valid @RequestBody DoctorNurseRequest request) {

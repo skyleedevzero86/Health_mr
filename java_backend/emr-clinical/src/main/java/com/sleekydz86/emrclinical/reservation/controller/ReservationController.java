@@ -2,6 +2,7 @@ package com.sleekydz86.emrclinical.reservation.controller;
 
 import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.Set;
 import java.util.function.Function;
@@ -43,6 +44,7 @@ public class ReservationController {
 
     @Operation(summary = "예약 등록",
             description = "승인된 휴진 시간에는 예약할 수 없다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     @AuditLog(action = AuditLog.ActionType.CREATE)

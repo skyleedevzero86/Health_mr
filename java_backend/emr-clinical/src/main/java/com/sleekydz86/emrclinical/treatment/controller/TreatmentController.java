@@ -17,6 +17,7 @@ import com.sleekydz86.emrclinical.treatment.statistics.TreatmentStatisticsServic
 import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import com.sleekydz86.emrclinical.types.TreatmentType;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -54,6 +55,7 @@ public class TreatmentController {
 
     @Operation(summary = "진료 등록",
             description = "휴진 중인 의사에게는 등록할 수 없다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     @AuditLog(action = AuditLog.ActionType.CREATE)

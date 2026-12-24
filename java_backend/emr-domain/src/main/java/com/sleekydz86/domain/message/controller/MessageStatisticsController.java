@@ -21,7 +21,8 @@ public class MessageStatisticsController {
 
     private final MessageStatisticsService messageStatisticsService;
 
-    @Operation(summary = "일별 쪽지 통계 조회")
+    @Operation(summary = "일별 쪽지 통계 조회",
+            description = "직군과 관계없이 STATISTICS_VIEW 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping("/daily")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
@@ -34,7 +35,8 @@ public class MessageStatisticsController {
         ));
     }
 
-    @Operation(summary = "주별 쪽지 통계 조회")
+    @Operation(summary = "주별 쪽지 통계 조회",
+            description = "직군과 관계없이 STATISTICS_VIEW 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping("/weekly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getWeeklyStatistics(
@@ -48,7 +50,8 @@ public class MessageStatisticsController {
         ));
     }
 
-    @Operation(summary = "월별 쪽지 통계 조회")
+    @Operation(summary = "월별 쪽지 통계 조회",
+            description = "직군과 관계없이 STATISTICS_VIEW 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping("/monthly")
     @AuthRole
     public ResponseEntity<Map<String, Object>> getMonthlyStatistics(
@@ -76,7 +79,8 @@ public class MessageStatisticsController {
         ));
     }
 
-    @Operation(summary = "병원 전체 쪽지 통계 조회")
+    @Operation(summary = "병원 전체 쪽지 통계 조회",
+            description = "원무도 STATISTICS_VIEW 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping("/admin")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAdminStatistics(

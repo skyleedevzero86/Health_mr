@@ -55,9 +55,9 @@ public class AccessAndErrorDescriber implements GlobalOperationCustomizer {
         ApiResponses responses = operation.getResponses() == null ? new ApiResponses() : operation.getResponses();
         operation.setResponses(responses);
         add(responses, "400", "보낸 값이 잘못됐거나 업무 규칙에 맞지 않음");
-        add(responses, "401", open ? "로그인 정보가 맞지 않음" : "로그인하지 않았거나 로그인이 끝남");
+        add(responses, "401", open ? "로그인 정보가 맞지 않음" : "로그인이 끝났거나 토큰이 맞지 않음");
         if (!open) {
-            add(responses, "403", "권한이 없거나 일할 병원이 확인되지 않음");
+            add(responses, "403", "토큰을 보내지 않았거나 권한이 없거나 일할 병원이 확인되지 않음");
             add(responses, "404", "자료가 없음. 다른 병원의 자료도 없는 것으로 답함");
         }
         add(responses, "409", "이미 있거나 다른 직원이 먼저 바꿈");

@@ -7,6 +7,7 @@ import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
 import com.sleekydz86.domain.user.type.RoleType;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ public class PatientController {
     private final PatientService patientService;
 
     @Operation(summary = "환자 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "ADMIN"})
     public ResponseEntity<PatientDetailResponse> registerPatient(
@@ -120,6 +122,7 @@ public class PatientController {
     }
 
     @Operation(summary = "환자 삭제")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @DeleteMapping("/{patientNo}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> deletePatient(@PathVariable Long patientNo) {

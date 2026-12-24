@@ -12,6 +12,7 @@ import com.sleekydz86.support.board.dto.response.BoardViewerResponse;
 import com.sleekydz86.support.board.service.BoardService;
 import com.sleekydz86.support.board.type.BoardType;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +39,7 @@ public class BoardController {
     private final BoardService boardService;
 
     @Operation(summary = "게시글 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole
     public ResponseEntity<Map<String, Object>> createBoard(
@@ -145,6 +147,7 @@ public class BoardController {
     }
 
     @Operation(summary = "게시글에 파일 올리기")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/{boardId}/files")
     @AuthRole
     public ResponseEntity<Map<String, Object>> uploadFile(

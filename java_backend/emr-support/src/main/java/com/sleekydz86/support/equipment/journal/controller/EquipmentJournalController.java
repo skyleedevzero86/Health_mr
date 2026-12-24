@@ -7,6 +7,7 @@ import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalResponse;
 import com.sleekydz86.support.equipment.journal.dto.EquipmentJournalUpdateRequest;
 import com.sleekydz86.support.equipment.journal.service.EquipmentJournalService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -25,6 +26,7 @@ public class EquipmentJournalController {
     private final EquipmentJournalService journalService;
 
     @Operation(summary = "점검 일지 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerJournal(@RequestBody EquipmentJournalRegisterRequest request) {

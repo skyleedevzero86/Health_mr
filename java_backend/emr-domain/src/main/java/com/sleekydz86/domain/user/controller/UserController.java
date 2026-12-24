@@ -8,6 +8,7 @@ import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.service.UserService;
 import com.sleekydz86.domain.user.type.RoleType;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -29,7 +30,8 @@ public class UserController {
 
     private final UserService userService;
 
-    @Operation(summary = "직원 목록 조회")
+    @Operation(summary = "직원 목록 조회",
+            description = "원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Page<UserResponse>> getAllUsers(
@@ -49,6 +51,7 @@ public class UserController {
     }
 
     @Operation(summary = "직원 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<UserResponse> createUser(@AuthUser Long actorId, @Valid @RequestBody UserCreateRequest request) {
@@ -56,7 +59,8 @@ public class UserController {
         return ResponseEntity.status(HttpStatus.CREATED).body(UserResponse.from(user));
     }
 
-    @Operation(summary = "직원 정보 수정")
+    @Operation(summary = "직원 정보 수정",
+            description = "본인 정보만 고칠 수 있다. 시스템 관리자는 다른 직원의 정보도 고칠 수 있다")
     @PutMapping("/{userId}")
     public ResponseEntity<UserResponse> updateUser(
             @AuthUser Long actorId,
@@ -68,7 +72,8 @@ public class UserController {
         return ResponseEntity.ok(UserResponse.from(user));
     }
 
-    @Operation(summary = "직원 부서 변경")
+    @Operation(summary = "직원 부서 변경",
+            description = "원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PutMapping("/{userId}/department")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<UserResponse> changeDepartment(@AuthUser Long actorId,
@@ -78,6 +83,7 @@ public class UserController {
     }
 
     @Operation(summary = "직원 삭제")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @DeleteMapping("/{userId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> deleteUser(@AuthUser Long actorId, @PathVariable Long userId) {
@@ -85,7 +91,8 @@ public class UserController {
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "비밀번호 변경")
+    @Operation(summary = "비밀번호 변경",
+            description = "본인 비밀번호만 바꿀 수 있다. 시스템 관리자도 다른 직원의 것은 비밀번호 초기화를 쓴다")
     @PostMapping("/{userId}/password")
     public ResponseEntity<Void> changePassword(
             @AuthUser Long actorId,
@@ -117,7 +124,8 @@ public class UserController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "계정 정지")
+    @Operation(summary = "계정 정지",
+            description = "원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{userId}/deactivate")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Void> deactivateUser(@AuthUser Long actorId, @PathVariable Long userId) {
@@ -126,7 +134,7 @@ public class UserController {
     }
 
     @Operation(summary = "퇴직 처리",
-            description = "부여한 업무 권한도 모두 회수한다")
+            description = "부여한 업무 권한도 모두 회수한다. 원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{userId}/retire")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Void> retireUser(@AuthUser Long actorId, @PathVariable Long userId) {
@@ -175,7 +183,8 @@ public class UserController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "가입 승인 대기 직원 조회")
+    @Operation(summary = "가입 승인 대기 직원 조회",
+            description = "원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping("/approved/waitlist")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<List<WaitUserResponse>> getUsersToBeApproved(@AuthUser Long actorId) {
@@ -186,7 +195,8 @@ public class UserController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "가입 승인과 직군 지정")
+    @Operation(summary = "가입 승인과 직군 지정",
+            description = "원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/approved/role")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Void> approvedRole(@AuthUser Long actorId, @Valid @RequestBody WaitApprovedRequest request) {

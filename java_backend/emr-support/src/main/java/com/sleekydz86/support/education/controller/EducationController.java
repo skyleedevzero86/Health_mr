@@ -9,6 +9,7 @@ import com.sleekydz86.support.education.dto.EducationDtos.RejectRequest;
 import com.sleekydz86.support.education.dto.EducationDtos.SubmitRequest;
 import com.sleekydz86.support.education.service.EducationService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -32,7 +33,9 @@ public class EducationController {
         return ResponseEntity.ok(educationService.listCourses());
     }
 
-    @Operation(summary = "교육 과정 등록")
+    @Operation(summary = "교육 과정 등록",
+            description = "직군과 관계없이 EDUCATION_COURSE_CREATE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/courses")
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<CourseResponse> createCourse(@AuthUser Long userId, @RequestBody CourseRequest request) {
@@ -47,20 +50,24 @@ public class EducationController {
     }
 
     @Operation(summary = "교육 이수 제출")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/records")
     @AuthRole
     public ResponseEntity<RecordResponse> submit(@AuthUser Long userId, @RequestBody SubmitRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(educationService.submit(userId, request));
     }
 
-    @Operation(summary = "확인을 기다리는 교육 이수 조회")
+    @Operation(summary = "확인을 기다리는 교육 이수 조회",
+            description = "직군과 관계없이 EDUCATION_CONFIRM 이나 EDUCATION_REJECT 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping("/records/pending")
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<List<RecordResponse>> pending(@AuthUser Long userId) {
         return ResponseEntity.ok(educationService.listPending(userId));
     }
 
-    @Operation(summary = "교육 이수 확인")
+    @Operation(summary = "교육 이수 확인",
+            description = "직군과 관계없이 EDUCATION_CONFIRM 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @PutMapping("/records/{recordId}/confirm")
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<Void> confirm(@AuthUser Long userId, @PathVariable Long recordId) {
@@ -68,7 +75,9 @@ public class EducationController {
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "교육 이수 거절")
+    @Operation(summary = "교육 이수 거절",
+            description = "직군과 관계없이 EDUCATION_REJECT 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @PutMapping("/records/{recordId}/reject")
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<Void> reject(@AuthUser Long userId, @PathVariable Long recordId, @RequestBody RejectRequest request) {

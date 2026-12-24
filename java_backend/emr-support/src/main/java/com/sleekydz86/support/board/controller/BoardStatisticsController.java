@@ -113,7 +113,8 @@ public class BoardStatisticsController {
         }
     }
 
-    @Operation(summary = "병원 전체 게시판 통계 조회")
+    @Operation(summary = "병원 전체 게시판 통계 조회",
+            description = "원무도 STATISTICS_VIEW 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping("/admin")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> getAdminStatistics(

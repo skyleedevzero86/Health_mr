@@ -9,6 +9,7 @@ import com.sleekydz86.support.task.dto.TaskDtos.TaskResponse;
 import com.sleekydz86.support.task.dto.TaskDtos.TaskSummaryResponse;
 import com.sleekydz86.support.task.service.WorkTaskService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -31,6 +32,7 @@ public class WorkTaskController {
     private final WorkTaskService taskService;
 
     @Operation(summary = "업무 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<TaskResponse> create(@AuthUser Long userId, @RequestBody CreateRequest request) {

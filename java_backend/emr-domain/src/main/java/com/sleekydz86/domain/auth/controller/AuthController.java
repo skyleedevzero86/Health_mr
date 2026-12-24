@@ -4,6 +4,7 @@ import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.domain.auth.dto.*;
 import com.sleekydz86.domain.auth.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ public class AuthController {
 
     @Operation(summary = "회원 가입 신청",
             description = "가입하면 승인 대기 상태가 된다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     public ResponseEntity<Map<String, String>> register(@Valid @RequestBody RegisterRequest request) {
         authService.register(request);

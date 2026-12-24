@@ -25,6 +25,7 @@ import com.sleekydz86.finance.permission.grant.FinancePermissionService;
 import com.sleekydz86.finance.payment.service.PaymentStatisticsService;
 import com.sleekydz86.finance.type.PaymentStatus;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -68,6 +69,7 @@ public class PaymentController {
 
     @Operation(summary = "수납 등록",
             description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_REGISTER"})
     public ResponseEntity<Map<String, Object>> registerPayment(
@@ -192,7 +194,7 @@ public class PaymentController {
     }
 
     @Operation(summary = "수납 입력",
-            description = "받은 금액과 결제 수단을 적는다")
+            description = "받은 금액과 결제 수단을 적는다. 원무도 CASH_COLLECT 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PutMapping("/{paymentId}")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "CASH_COLLECT"})
     public ResponseEntity<Map<String, Object>> updatePayment(
@@ -207,7 +209,8 @@ public class PaymentController {
                 "data", response));
     }
 
-    @Operation(summary = "수납 완료")
+    @Operation(summary = "수납 완료",
+            description = "원무도 PAYMENT_COMPLETE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{paymentId}/complete")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_COMPLETE"})
     public ResponseEntity<Map<String, Object>> completePayment(
@@ -223,7 +226,8 @@ public class PaymentController {
                 "data", response));
     }
 
-    @Operation(summary = "수납 취소")
+    @Operation(summary = "수납 취소",
+            description = "원무도 PAYMENT_CANCEL 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{paymentId}/cancel")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_CANCEL"})
     public ResponseEntity<Map<String, Object>> cancelPayment(
@@ -238,7 +242,7 @@ public class PaymentController {
     }
 
     @Operation(summary = "수납 환불",
-            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다")
+            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다. 원무도 PAYMENT_REFUND 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{paymentId}/refund")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_REFUND"})
     public ResponseEntity<Map<String, Object>> refundPayment(

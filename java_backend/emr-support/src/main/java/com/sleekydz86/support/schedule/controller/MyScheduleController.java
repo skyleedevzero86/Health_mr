@@ -6,6 +6,7 @@ import com.sleekydz86.support.schedule.dto.ScheduleRequest;
 import com.sleekydz86.support.schedule.dto.ScheduleResponse;
 import com.sleekydz86.support.schedule.service.MyScheduleService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -48,6 +49,7 @@ public class MyScheduleController {
 
     @Operation(summary = "내 일정 등록",
             description = "일정을 등록해도 근태 상태는 바뀌지 않는다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole({"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<ScheduleResponse> create(@AuthUser Long userId, @RequestBody ScheduleRequest request) {
@@ -63,6 +65,7 @@ public class MyScheduleController {
     }
 
     @Operation(summary = "내 일정 취소")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @PostMapping("/{scheduleId}/cancel")
     @AuthRole({"STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     public ResponseEntity<Void> cancel(@AuthUser Long userId, @PathVariable Long scheduleId) {

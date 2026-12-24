@@ -7,6 +7,7 @@ import com.sleekydz86.support.equipment.dto.EquipmentUpdateRequest;
 import com.sleekydz86.support.equipment.entity.EquipmentEntity;
 import com.sleekydz86.support.equipment.service.EquipmentService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -24,6 +25,7 @@ public class EquipmentController {
     private final EquipmentService equipmentService;
 
     @Operation(summary = "의료 장비 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<Map<String, Object>> registerEquipment(@RequestBody EquipmentRegisterRequest request) {

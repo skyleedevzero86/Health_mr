@@ -18,7 +18,8 @@ public class OperationStatusController {
 
     private final OperationStatusService statusService;
 
-    @Operation(summary = "병원 운영 현황 조회")
+    @Operation(summary = "병원 운영 현황 조회",
+            description = "원무도 OPERATION_STATUS_VIEW 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @GetMapping
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public ResponseEntity<OperationStatusService.OperationStatus> status(@AuthUser Long userId) {

@@ -12,6 +12,7 @@ import com.sleekydz86.finance.parking.ParkingPassDtos.VehicleViewRequest;
 import com.sleekydz86.finance.parking.ParkingPassDtos.VehicleViewResponse;
 import com.sleekydz86.finance.parking.ParkingPassDtos.VersionRequest;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -37,7 +38,9 @@ public class ParkingPassController {
     private final FinancePermissionService financePermissionService;
     private final ParkingPassService service;
 
-    @Operation(summary = "주차 면제권 발급")
+    @Operation(summary = "주차 면제권 발급",
+            description = "원무도 PARKING_ISSUE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_ISSUE"})
     public ResponseEntity<PassResponse> issue(@AuthUser Long userId, @RequestBody IssueRequest request) {
@@ -63,7 +66,8 @@ public class ParkingPassController {
         return ResponseEntity.ok(PassResponse.of(service.get(passId)));
     }
 
-    @Operation(summary = "주차 면제권 사용 처리")
+    @Operation(summary = "주차 면제권 사용 처리",
+            description = "원무도 PARKING_USE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{passId}/use")
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_USE"})
     public ResponseEntity<PassResponse> use(@AuthUser Long userId, @PathVariable("passId") Long passId,
@@ -72,7 +76,8 @@ public class ParkingPassController {
         return ResponseEntity.ok(PassResponse.of(service.use(userId, passId, request.version())));
     }
 
-    @Operation(summary = "주차 면제권 취소")
+    @Operation(summary = "주차 면제권 취소",
+            description = "원무도 PARKING_CANCEL 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{passId}/cancel")
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_CANCEL"})
     public ResponseEntity<PassResponse> cancel(@AuthUser Long userId, @PathVariable("passId") Long passId,
@@ -81,7 +86,8 @@ public class ParkingPassController {
         return ResponseEntity.ok(PassResponse.of(service.cancel(userId, passId, request.version(), request.reason())));
     }
 
-    @Operation(summary = "주차 면제권 차량 번호 정정")
+    @Operation(summary = "주차 면제권 차량 번호 정정",
+            description = "원무도 PARKING_CORRECT 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping("/{passId}/vehicle-correction")
     @AuthRole(value = {"STAFF"}, permissions = {"PARKING_VIEW", "PARKING_CORRECT"})
     public ResponseEntity<PassResponse> correctVehicle(@AuthUser Long userId, @PathVariable("passId") Long passId,

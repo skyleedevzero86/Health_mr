@@ -35,14 +35,16 @@ public class WorkSiteController {
         return service.findAll(actorId);
     }
 
-    @Operation(summary = "업무 사이트 등록")
+    @Operation(summary = "업무 사이트 등록",
+            description = "원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PostMapping
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public List<WorkSiteResponse> create(@AuthUser Long actorId, @Valid @RequestBody WorkSiteRequest request) {
         return service.create(actorId, request);
     }
 
-    @Operation(summary = "업무 사이트 수정")
+    @Operation(summary = "업무 사이트 수정",
+            description = "원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @PutMapping("/{siteId}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public List<WorkSiteResponse> update(@AuthUser Long actorId, @PathVariable Long siteId,
@@ -50,7 +52,8 @@ public class WorkSiteController {
         return service.update(actorId, siteId, request);
     }
 
-    @Operation(summary = "업무 사이트 삭제")
+    @Operation(summary = "업무 사이트 삭제",
+            description = "원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
     @DeleteMapping("/{siteId}")
     @AuthRole(roles = {"ADMIN", "STAFF"})
     public List<WorkSiteResponse> remove(@AuthUser Long actorId, @PathVariable Long siteId) {

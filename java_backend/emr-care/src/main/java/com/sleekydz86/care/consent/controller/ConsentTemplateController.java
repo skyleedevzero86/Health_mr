@@ -6,6 +6,7 @@ import com.sleekydz86.care.consent.service.ConsentTemplateService;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,6 +31,7 @@ public class ConsentTemplateController {
     private final ConsentTemplateService templateService;
 
     @Operation(summary = "동의서 양식 만들기")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole({"ADMIN"})
     public ResponseEntity<TemplateResponse> create(@AuthUser Long userId, @RequestBody TemplateRequest request) {
@@ -66,6 +68,7 @@ public class ConsentTemplateController {
     }
 
     @Operation(summary = "동의서 양식의 새 판 만들기")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/{templateId}/revisions")
     @AuthRole({"ADMIN"})
     public ResponseEntity<TemplateResponse> revise(@AuthUser Long userId, @PathVariable("templateId") Long templateId) {

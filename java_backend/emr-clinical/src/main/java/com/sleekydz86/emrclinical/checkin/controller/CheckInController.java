@@ -3,6 +3,7 @@ package com.sleekydz86.emrclinical.checkin.controller;
 import com.sleekydz86.emrclinical.checkin.service.CheckInLeaves;
 import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.format.annotation.DateTimeFormat;
 import java.time.LocalDateTime;
@@ -52,6 +53,7 @@ public class CheckInController {
 
     @Operation(summary = "접수 등록",
             description = "의사를 고르지 않으면 근무 중인 같은 진료과 의사에게 배정한다. 배정할 의사가 없으면 담당의 없이 대기로 둔다")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     @AuditLog(action = AuditLog.ActionType.CREATE)
@@ -81,7 +83,9 @@ public class CheckInController {
         return ResponseEntity.ok(assignmentService.findForPatient(userId, patientNo));
     }
 
-    @Operation(summary = "담당의 배정 거절")
+    @Operation(summary = "담당의 배정 거절",
+            description = "배정받은 의사 본인만 할 수 있다. 시스템 관리자도 대신할 수 없다")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @PostMapping("/{checkInId}/reject")
     @AuthRole({ "DOCTOR" })
     public ResponseEntity<Void> rejectAssignment(@AuthUser Long userId, @PathVariable Long checkInId) {
@@ -89,7 +93,9 @@ public class CheckInController {
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "담당의 배정 요청")
+    @Operation(summary = "담당의 배정 요청",
+            description = "원무도 STAFF_MANAGE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @PostMapping("/{checkInId}/assignment-request")
     @AuthRole({ "STAFF" })
     public ResponseEntity<Void> requestAssignment(@AuthUser Long userId, @PathVariable Long checkInId) {
@@ -114,6 +120,7 @@ public class CheckInController {
 
     @Operation(summary = "담당의 다시 배정",
             description = "휴진 중인 의사에게는 배정할 수 없다")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @PostMapping("/{checkInId}/reassign")
     @AuthRole({ "NURSE", "ADMIN" })
     public ResponseEntity<Void> reassign(@AuthUser Long userId, @PathVariable Long checkInId,

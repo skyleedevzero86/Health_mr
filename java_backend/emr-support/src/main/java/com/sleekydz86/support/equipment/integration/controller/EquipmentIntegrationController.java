@@ -9,6 +9,7 @@ import com.sleekydz86.support.equipment.integration.type.IntegrationProtocol;
 import com.sleekydz86.support.equipment.integration.type.IntegrationStatus;
 import com.sleekydz86.support.equipment.integration.type.IntegrationType;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,6 +28,7 @@ public class EquipmentIntegrationController {
 
 
     @Operation(summary = "장비 연동 등록")
+    @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> registerIntegration(@RequestBody EquipmentIntegrationRequest request) {

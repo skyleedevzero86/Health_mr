@@ -7,6 +7,7 @@ import com.sleekydz86.domain.institution.dto.InstitutionResponse;
 import com.sleekydz86.domain.institution.dto.InstitutionUpdateRequest;
 import com.sleekydz86.domain.institution.service.InstitutionService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -91,6 +92,7 @@ public class InstitutionController {
     }
 
     @Operation(summary = "병원 삭제")
+    @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @DeleteMapping("/{institutionId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<Void> delete(@PathVariable Long institutionId) {
