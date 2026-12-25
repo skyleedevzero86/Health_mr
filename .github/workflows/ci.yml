@@ -45,6 +45,30 @@ jobs:
           java-version: "21"
           cache: gradle
       - run: chmod +x gradlew
+      - name: Time limit for one test run
+        run: |
+          # 시험 하나를 20분 안에서 돌린다. 넘기면 그 시험이 띄운 java 만 끝낸다
+          # Gradle 은 시험을 따로 떼어 낸 프로세스에서 돌린다. 환경 변수로 붙인 표시는 거기까지 이어지므로 표시가 같은 것만 찾는다
+          cat > "$RUNNER_TEMP/limited.sh" <<'EOF'
+          task=$1
+          limit=1200
+          CI_TEST_RUN="$task" timeout -k 30 "$limit" ./gradlew "$task" --no-daemon --continue --no-build-cache && exit 0
+          [ "$SECONDS" -ge "$limit" ] || exit 1
+          echo "::error::$2 시간 초과. $((limit / 60))분 안에 끝나지 않아 중단함"
+          ours() {
+            for pid in $(pgrep -x java); do
+              if grep -qzxF "CI_TEST_RUN=$task" "/proc/$pid/environ"; then echo "$pid"; fi
+            done
+          }
+          for second in $(seq 10); do
+            pids=$(ours)
+            [ -n "$pids" ] || break
+            kill -KILL $pids
+            sleep 1
+          done
+          echo "정리한 뒤 남은 java. 이 시험 $(ours | wc -l)개 전체 $(pgrep -cx java)개"
+          exit 1
+          EOF
       - name: Consent font cache
         uses: actions/cache@v6
         with:
@@ -73,7 +97,7 @@ jobs:
           JAVA_TOOL_OPTIONS: -Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName
         run: |
           # 모든 모듈이 같은 시험 DB 를 쓰므로 한 모듈씩 이름순으로 돌리고 그때마다 DB 와 Redis 를 비운다
-          empty="DROP DATABASE IF EXISTS health_mr_integration_test; CREATE DATABASE health_mr_integration_test"
+          empty="SET SESSION lock_wait_timeout = 60; DROP DATABASE IF EXISTS health_mr_integration_test; CREATE DATABASE health_mr_integration_test"
           failed=""
           for tests in emr-*/src/test; do
             module="${tests%%/*}"
@@ -82,7 +106,7 @@ jobs:
               failed="$failed $module"
               continue
             fi
-            ./gradlew ":$module:test" --no-daemon --continue --no-build-cache || failed="$failed $module"
+            bash "$RUNNER_TEMP/limited.sh" ":$module:test" "$module 모듈" || failed="$failed $module"
           done
           if [ -n "$failed" ]; then
             echo "::error::실패한 모듈$failed"
@@ -90,7 +114,7 @@ jobs:
           fi
       - name: Performance tests
         if: ${{ !cancelled() }}
-        run: ./gradlew performanceTest --no-daemon --continue --no-build-cache
+        run: bash "$RUNNER_TEMP/limited.sh" performanceTest "성능 시험"
       - name: Test counts (skipped is not passed)
         if: ${{ !cancelled() }}
         run: python3 -I ci/test-counts.py .
