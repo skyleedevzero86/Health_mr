@@ -1,81 +1,145 @@
 import glob
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
+TASKS = ("test", "performanceTest")
+COUNTS = ("tests", "passed", "failed", "skipped")
 REQUIRED_MYSQL = (
     "MySqlConcurrencyIntegrationTest",
     "CertificateFeeParkingMySqlConcurrencyTest",
     "MigrationV53ToV62DirectMySqlTest",
 )
+DIRECT_MYSQL = REQUIRED_MYSQL + (
+    "FinancePermissionMySqlTest",
+    "FinanceSchemaIndexMySqlTest",
+    "CheckInReservationMigrationDirectMySqlTest",
+    "DocumentInstitutionCheckSqlDirectMySqlTest",
+    "ReservationInstitutionMySqlTest",
+    "AssignmentReassignMySqlTest",
+    "SurveyMySqlTest",
+)
+ALLOWED_SKIPS = {
+    ("DurImportMySqlIntegrationTest", "실제 파일 전체를 가져와도 건수가 맞다 환경변수가 있을 때만 실행"),
+    ("EncryptionCompatibilityFixtureTest",
+     "호환 기준 자료 생성: 합성 키로 Hibernate 가 실제로 쓰는 변환기의 암호문과 블라인드 인덱스 HMAC 을 파일로 남긴다"),
+}
+TEST_MARK = re.compile(r"^\s*@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b", re.M)
+ABSTRACT = r"^(?:public\s+)?abstract\s+(?:\w+\s+)*class\s+%s\b"
+
+
+def module_of(path, root):
+    return os.path.relpath(path, root).replace("\\", "/").split("/")[0]
+
+
+def test_classes(root):
+    found = {}
+    pattern = os.path.join(root, "*", "src", "test", "java", "**", "*.java")
+    for path in sorted(glob.glob(pattern, recursive=True)):
+        name = os.path.basename(path)[:-len(".java")]
+        with open(path, encoding="utf-8") as source:
+            text = source.read()
+        is_test = name.endswith(("Test", "Tests")) or TEST_MARK.search(text)
+        if is_test and not re.search(ABSTRACT % name, text, re.M):
+            found.setdefault(module_of(path, root), set()).add(name)
+    return found
 
 
 def read_reports(root):
-    rows = []
-    pattern = os.path.join(root, "*", "build", "test-results", "*", "TEST-*.xml")
-    for path in sorted(glob.glob(pattern)):
-        suite = ET.parse(path).getroot()
-        module = path.replace("\\", "/").split("/")[-5]
-        tests = int(suite.get("tests", 0))
-        failed = int(suite.get("failures", 0))
-        errors = int(suite.get("errors", 0))
-        skipped = int(suite.get("skipped", 0))
-        rows.append({
-            "module": module,
-            "name": suite.get("name", "").split(".")[-1],
-            "tests": tests,
-            "passed": tests - failed - errors - skipped,
-            "failed": failed,
-            "errors": errors,
-            "skipped": skipped,
-        })
-    return rows
+    rows, broken = {}, []
+    for task in TASKS:
+        for path in sorted(glob.glob(os.path.join(root, "*", "build", "test-results", task, "TEST-*.xml"))):
+            name = os.path.basename(path)[len("TEST-"):-len(".xml")].split(".")[-1].split("$")[0]
+            key = (module_of(path, root), name)
+            try:
+                suite = ET.parse(path).getroot()
+            except ET.ParseError:
+                broken.append("%s %s" % key)
+                continue
+            row = rows.setdefault(key, {"tests": 0, "passed": 0, "failed": 0, "skipped": 0, "kinds": set(), "skips": []})
+            tests, skipped = int(suite.get("tests", 0)), int(suite.get("skipped", 0))
+            failed = int(suite.get("failures", 0)) + int(suite.get("errors", 0))
+            for count, value in zip(COUNTS, (tests, tests - failed - skipped, failed, skipped)):
+                row[count] += value
+            for case in suite.iter("testcase"):
+                row["kinds"].update(b.get("type", "").split(".")[-1] for b in case.findall("failure") + case.findall("error"))
+                if case.find("skipped") is not None:
+                    row["skips"].append(case.get("name"))
+    return rows, broken
+
+
+def state_of(row):
+    if not row or not row["tests"]:
+        return "미실행"
+    if row["failed"]:
+        return "실패"
+    return "건너뜀" if row["skipped"] else "통과"
+
+
+def find_problems(expected, rows, broken):
+    problems = [] if expected else ["시험 코드가 있는 모듈을 찾지 못함"]
+    denied = {}
+    for (module, name), row in sorted(rows.items()):
+        if row["failed"]:
+            problems.append("실패 %d건. %s %s %s" % (row["failed"], module, name, " ".join(sorted(row["kinds"]))))
+        count = sum((name, case) not in ALLOWED_SKIPS for case in row["skips"])
+        if count:
+            denied.setdefault(module, []).append((name, count))
+    for name in DIRECT_MYSQL:
+        state = state_of(row_of(rows, name))
+        if state != "통과":
+            kind = "필수" if name in REQUIRED_MYSQL else "직접 접속"
+            problems.append("%s MySQL 시험 %s. %s" % (kind, state, name))
+    for module, names in sorted(expected.items()):
+        gone = sorted(n for n in names if state_of(rows.get((module, n))) == "미실행")
+        if len(gone) == len(names):
+            problems.append("%s 모듈은 시험 결과가 하나도 없음" % module)
+        elif gone:
+            problems.append("%s 모듈에서 결과가 없는 시험 %d개. %s" % (module, len(gone), " ".join(gone)))
+    problems += ["읽지 못한 결과 파일. %s" % name for name in broken]
+    for module, found in sorted(denied.items()):
+        problems.append("%s 모듈에서 허용하지 않은 건너뜀 %d건. %s" % (
+            module, sum(count for _, count in found), " ".join(name for name, _ in found)))
+    return problems
+
+
+def row_of(rows, name):
+    return next((row for (_, found), row in sorted(rows.items()) if found == name), None)
+
+
+def place():
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return "GitHub Actions %s번 실행" % os.environ.get("GITHUB_RUN_NUMBER", "?")
+    return "GitHub Actions 가 아닌 곳"
 
 
 def main():
     root = sys.argv[1] if len(sys.argv) > 1 else "."
-    rows = read_reports(root)
-    lines = ["| 모듈 | 실행 | 통과 | 실패 | 오류 | 건너뜀 |", "|---|---|---|---|---|---|"]
-    modules = sorted({r["module"] for r in rows})
-    for module in modules:
-        part = [r for r in rows if r["module"] == module]
-        lines.append("| %s | %d | %d | %d | %d | %d |" % (
-            module, sum(r["tests"] for r in part), sum(r["passed"] for r in part),
-            sum(r["failed"] for r in part), sum(r["errors"] for r in part), sum(r["skipped"] for r in part)))
-    skipped_required = [r for r in rows if r["name"] in REQUIRED_MYSQL and r["skipped"] > 0]
-    missing_required = [n for n in REQUIRED_MYSQL if not any(r["name"] == n for r in rows)]
-    failed_required = [r for r in rows if r["name"] in REQUIRED_MYSQL and (r["failed"] + r["errors"]) > 0]
-    lines.append("")
-    lines.append("건너뜀은 통과로 세지 않는다. 통과는 실행 건수에서 실패 오류 건너뜀을 뺀 값이다.")
-    lines.append("")
-    lines.append("| 필수 MySQL 시험 | 상태 | 실행 | 통과 | 실패 | 오류 | 건너뜀 |")
-    lines.append("|---|---|---|---|---|---|---|")
-    for name in REQUIRED_MYSQL:
-        part = [r for r in rows if r["name"] == name]
-        if not part:
-            lines.append("| %s | 미실행 | 0 | 0 | 0 | 0 | 0 |" % name)
-            continue
-        r = part[0]
-        if r["failed"] + r["errors"] > 0:
-            state = "실패"
-        elif r["skipped"] > 0:
-            state = "건너뜀"
-        else:
-            state = "실행 통과"
-        lines.append("| %s | %s | %d | %d | %d | %d | %d |" % (
-            name, state, r["tests"], r["passed"], r["failed"], r["errors"], r["skipped"]))
+    expected = test_classes(root)
+    rows, broken = read_reports(root)
+    lines = ["센 곳. %s" % place(), "", "| 모듈 | 전체 | 통과 | 실패 | 건너뜀 |", "|---|---|---|---|---|"]
+    for module in sorted(set(expected) | {found for found, _ in rows}) + ["합계"]:
+        part = [row for (found, _), row in rows.items() if module in (found, "합계")]
+        lines.append("| %s | %s |" % (module, " | ".join(str(sum(row[c] for row in part)) for c in COUNTS)))
+    lines += ["", "건너뜀과 미실행은 통과로 세지 않는다.", "", "| 직접 접속 MySQL 시험 | 필수 | 상태 | 전체 | 통과 |", "|---|---|---|---|---|"]
+    direct = [row_of(rows, name) or dict.fromkeys(COUNTS, 0) for name in DIRECT_MYSQL]
+    for name, row in zip(DIRECT_MYSQL, direct):
+        lines.append("| %s | %s | %s | %d | %d |" % (
+            name, "예" if name in REQUIRED_MYSQL else "", state_of(row), row["tests"], row["passed"]))
+    lines.append("| 합계 %d개 | | | %d | %d |" % (len(direct), sum(r["tests"] for r in direct), sum(r["passed"] for r in direct)))
+    problems = find_problems(expected, rows, broken)
+    lines += ["", "성공으로 끝낼 수 없는 이유 %d가지" % len(problems) if problems else "모든 시험의 결과가 있고 실패가 없다."]
+    lines += ["- " + problem for problem in problems]
     text = "\n".join(lines)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
             out.write(text + "\n")
-    for r in skipped_required:
-        print("::warning::필수 MySQL 시험이 건너뜀으로 집계됨 %s %d건" % (r["name"], r["skipped"]))
-    for name in missing_required:
-        print("::warning::필수 MySQL 시험이 실행되지 않음 %s" % name)
-    if os.environ.get("HM_REQUIRE_NO_SKIP") == "true" and (skipped_required or missing_required or failed_required):
-        sys.exit(1)
+    if problems:
+        print("::error::" + "\n".join(problems).replace("%", "%25").replace("\n", "%0A"))
+    return 1 if problems else 0
 
 
-main()
+sys.exit(main())

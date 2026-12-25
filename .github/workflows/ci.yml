@@ -4,9 +4,36 @@ on:
   push:
   pull_request:
 
+env:
+  FONT_COMMIT: 16680f8688ffcd467d2eb2146a9ce0343404581d
+  FONT_SHA256: 76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ${{ github.run_id }}
+          MYSQL_DATABASE: health_mr_integration_test
+          TZ: Asia/Seoul
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
     defaults:
       run:
         working-directory: java_backend
@@ -18,11 +45,52 @@ jobs:
           java-version: "21"
           cache: gradle
       - run: chmod +x gradlew
+      - name: Consent font cache
+        uses: actions/cache@v6
+        with:
+          path: ~/consent-font
+          key: consent-font-${{ env.FONT_SHA256 }}
+      - name: Consent font from the pinned official commit
+        run: |
+          font="$HOME/consent-font/NanumGothic-Regular.ttf"
+          mkdir -p "$HOME/consent-font" emr-care/src/main/resources/fonts
+          if [ ! -f "$font" ]; then
+            curl -fsSL --retry 3 -o "$font" "https://raw.githubusercontent.com/google/fonts/$FONT_COMMIT/ofl/nanumgothic/NanumGothic-Regular.ttf"
+          fi
+          echo "$FONT_SHA256  $font" | sha256sum -c -
+          cp "$font" emr-care/src/main/resources/fonts/NanumGothic-Regular.ttf
       - name: Regular regression tests
-        run: ./gradlew test --no-daemon
+        env:
+          TZ: Asia/Seoul
+          MYSQL: ${{ job.services.mysql.id }}
+          REDIS: ${{ job.services.redis.id }}
+          HM_TEST_MYSQL_DIRECT: "true"
+          HM_TEST_MYSQL_USER: root
+          HM_TEST_MYSQL_PASSWORD: ${{ github.run_id }}
+          SPRING_DATA_REDIS_HOST: localhost
+          SPRING_DATA_REDIS_PORT: "6380"
+          SPRING_DATA_REDIS_DATABASE: "15"
+          JAVA_TOOL_OPTIONS: -Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName
+        run: |
+          # 모든 모듈이 같은 시험 DB 를 쓰므로 한 모듈씩 이름순으로 돌리고 그때마다 DB 와 Redis 를 비운다
+          empty="DROP DATABASE IF EXISTS health_mr_integration_test; CREATE DATABASE health_mr_integration_test"
+          failed=""
+          for tests in emr-*/src/test; do
+            module="${tests%%/*}"
+            if ! MYSQL_PWD="$HM_TEST_MYSQL_PASSWORD" docker exec -e MYSQL_PWD "$MYSQL" mysql -uroot -e "$empty" || ! docker exec "$REDIS" redis-cli -e FLUSHALL; then
+              echo "::error::$module 을 시작하기 전에 시험 DB 나 Redis 를 비우지 못함"
+              failed="$failed $module"
+              continue
+            fi
+            ./gradlew ":$module:test" --no-daemon --continue --no-build-cache || failed="$failed $module"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::실패한 모듈$failed"
+            exit 1
+          fi
+      - name: Performance tests
+        if: ${{ !cancelled() }}
+        run: ./gradlew performanceTest --no-daemon --continue --no-build-cache
       - name: Test counts (skipped is not passed)
         if: ${{ !cancelled() }}
         run: python3 -I ci/test-counts.py .
-      - name: Performance tests
-        if: ${{ !cancelled() }}
-        run: ./gradlew performanceTest --no-daemon
