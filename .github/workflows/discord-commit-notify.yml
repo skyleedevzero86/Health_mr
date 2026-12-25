@@ -712,23 +712,22 @@ jobs:
             REQUEST_URL="${DISCORD_WEBHOOK_URL}?wait=true"
           fi
 
+          CURL_EXIT=0
           HTTP_STATUS=$(curl \
             --silent \
-            --show-error \
-            --output /tmp/discord-response.json \
+            --globoff \
+            --output /dev/null \
             --write-out "%{http_code}" \
             --request POST \
             --header "Content-Type: application/json" \
             --header "Accept: application/json" \
             --header "User-Agent: DiscordBot (https://github.com/${GITHUB_REPOSITORY}, 1.0)" \
             --data-binary @/tmp/discord-payload.json \
-            "$REQUEST_URL")
+            "$REQUEST_URL") || CURL_EXIT=$?
 
-          cat /tmp/discord-response.json || true
-          echo
-          echo "Discord response status: $HTTP_STATUS"
+          echo "curl 종료 코드: $CURL_EXIT, HTTP 상태 코드: ${HTTP_STATUS:-000}"
 
-          if [[ "$HTTP_STATUS" -lt 200 || "$HTTP_STATUS" -ge 300 ]]; then
+          if [[ "$CURL_EXIT" -ne 0 || "$HTTP_STATUS" -lt 200 || "$HTTP_STATUS" -ge 300 ]]; then
             exit 1
           fi
 
