@@ -1,0 +1,72 @@
+name: MinIO fingerprint
+
+# 지문을 재려고 비교용 브랜치에서만 도는 작업. 이 파일이 추가되거나 바뀐 푸시에서만 돌고 이 저장소의 코드를 쓰지 않는다
+on:
+  push:
+    branches:
+      - ci/minio-fingerprint-check
+    paths:
+      - .github/workflows/minio-fingerprint.yml
+
+permissions: {}
+
+env:
+  MINIO_VERSION: RELEASE.2025-04-22T22-12-26Z
+  MINIO_COMMIT: 0d7408fc9969caf07de6a8c3a84f9fbb10a6739e
+  GO_SHA256: 68097bd680839cbc9d464a0edce4f7c333975e27a90246890e9f1078c7e702ad
+  # 이 작업을 올리기 전에 다른 컴퓨터에서 두 번 만들어 적어 둔 후보값. 여기서 나온 값으로 바꾸지 않는다
+  CANDIDATE_SHA256: 89fa70323ae494c12b5456cb64f082507d69e4554cdfb8fb3ddb97cc96113528
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: a, runner: ubuntu-26.04, place: a, parallel: 4 }
+          - { name: b, runner: ubuntu-24.04, place: other/deeper/b, parallel: 2 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    outputs:
+      a: ${{ steps.build.outputs.a }}
+      b: ${{ steps.build.outputs.b }}
+    steps:
+      - name: Build once from an empty cache
+        id: build
+        run: |
+          work="$RUNNER_TEMP/${{ matrix.place }}"
+          mkdir -p "$work"
+          cd "$work"
+          curl -fsSL --retry 3 -o go.tar.gz https://go.dev/dl/go1.24.2.linux-amd64.tar.gz
+          echo "$GO_SHA256  go.tar.gz" | sha256sum -c -
+          tar -xzf go.tar.gz
+          git init -q src
+          git -C src fetch -q --depth 1 https://github.com/minio/minio.git "$MINIO_COMMIT"
+          git -C src checkout -q FETCH_HEAD
+          [ "$(git -C src rev-parse HEAD)" = "$MINIO_COMMIT" ] || { echo "::error::받은 소스가 고정 커밋이 아님"; exit 1; }
+          export GOROOT="$work/go" GOPATH="$work/path" GOCACHE="$work/cache" GOTOOLCHAIN=local GOFLAGS=-mod=readonly
+          export CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+          cd src
+          "$GOROOT/bin/go" mod download
+          "$GOROOT/bin/go" mod verify
+          pkg=github.com/minio/minio/cmd
+          "$GOROOT/bin/go" build -p ${{ matrix.parallel }} -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X $pkg.Version=2025-04-22T22:12:26Z -X $pkg.ReleaseTag=$MINIO_VERSION -X $pkg.CommitID=$MINIO_COMMIT" -o "$work/minio" .
+          sum="$(sha256sum "$work/minio" | cut -c1-64)"
+          options="$("$GOROOT/bin/go" version -m "$work/minio" | awk '$1 == "build" { printf " %s", $2 }')"
+          echo "${{ matrix.name }}=$sum" >> "$GITHUB_OUTPUT"
+          echo "::notice::$(. /etc/os-release; echo "$PRETTY_NAME") 크기 $(stat -c %s "$work/minio") 지문 $sum 기록된 옵션$options"
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Compare whole file SHA-256
+        env:
+          A: ${{ needs.build.outputs.a }}
+          B: ${{ needs.build.outputs.b }}
+        run: |
+          echo "::notice::Ubuntu 26.04 $A / Ubuntu 24.04 $B / 후보값 $CANDIDATE_SHA256"
+          if [ -z "$A" ] || [ -z "$B" ]; then echo "::error::지문이 비어 있어 비교하지 못함"; exit 1; fi
+          if [ "$A" != "$B" ]; then echo "::error::리눅스에서 만든 두 파일이 서로 다름. 기준값을 정하지 않음"; exit 1; fi
+          if [ "$A" != "$CANDIDATE_SHA256" ]; then echo "::error::리눅스의 두 파일은 서로 같지만 후보값과 다름. 기준값을 정하지 않음"; exit 1; fi
+          echo "::notice::이 PC 두 번과 리눅스 두 번의 지문이 모두 같음"
