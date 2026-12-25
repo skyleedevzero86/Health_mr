@@ -7,6 +7,10 @@ on:
 env:
   FONT_COMMIT: 16680f8688ffcd467d2eb2146a9ce0343404581d
   FONT_SHA256: 76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31
+  MINIO_VERSION: RELEASE.2025-04-22T22-12-26Z
+  MINIO_COMMIT: 0d7408fc9969caf07de6a8c3a84f9fbb10a6739e
+  GO_SHA256: 68097bd680839cbc9d464a0edce4f7c333975e27a90246890e9f1078c7e702ad
+  MINIO_SHA256: 89fa70323ae494c12b5456cb64f082507d69e4554cdfb8fb3ddb97cc96113528
 
 jobs:
   test:
@@ -47,8 +51,6 @@ jobs:
       - run: chmod +x gradlew
       - name: Time limit for one test run
         run: |
-          # 시험 하나를 20분 안에서 돌린다. 넘기면 그 시험이 띄운 java 만 끝낸다
-          # Gradle 은 시험을 따로 떼어 낸 프로세스에서 돌린다. 환경 변수로 붙인 표시는 거기까지 이어지므로 표시가 같은 것만 찾는다
           cat > "$RUNNER_TEMP/limited.sh" <<'EOF'
           task=$1
           limit=1200
@@ -83,7 +85,39 @@ jobs:
           fi
           echo "$FONT_SHA256  $font" | sha256sum -c -
           cp "$font" emr-care/src/main/resources/fonts/NanumGothic-Regular.ttf
+      - name: MinIO test image from the pinned official commit
+        id: minio
+        timeout-minutes: 20
+        run: |
+          image="minio/minio:$MINIO_VERSION"
+          work="$RUNNER_TEMP/minio"
+          mkdir -p "$work/image"
+          cd "$work"
+          printf 'FROM scratch\nLABEL minio.sha256=none\n' | docker build -t "$image" -
+          curl -fsSL --retry 3 -o go.tar.gz https://go.dev/dl/go1.24.2.linux-amd64.tar.gz
+          echo "$GO_SHA256  go.tar.gz" | sha256sum -c -
+          tar -xzf go.tar.gz
+          git init -q src
+          git -C src fetch -q --depth 1 https://github.com/minio/minio.git "$MINIO_COMMIT"
+          git -C src checkout -q FETCH_HEAD
+          [ "$(git -C src rev-parse HEAD)" = "$MINIO_COMMIT" ] || { echo "::error::받은 소스가 고정 커밋이 아님"; exit 1; }
+          export GOROOT="$work/go" GOPATH="$work/path" GOCACHE="$work/cache" GOTOOLCHAIN=local GOFLAGS=-mod=readonly
+          export CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1
+          cd src
+          "$GOROOT/bin/go" mod download
+          "$GOROOT/bin/go" mod verify
+          pkg=github.com/minio/minio/cmd
+          "$GOROOT/bin/go" build -p 4 -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X $pkg.Version=2025-04-22T22:12:26Z -X $pkg.ReleaseTag=$MINIO_VERSION -X $pkg.CommitID=$MINIO_COMMIT" -o "$work/image/minio" .
+          cd "$work/image"
+          if ! echo "$MINIO_SHA256  minio" | sha256sum -c -; then
+            echo "::error::MinIO 파일의 지문이 기준값과 달라 시험용 이미지를 만들지 않음. 나온 값 $(sha256sum minio | cut -c1-64)"
+            exit 1
+          fi
+          printf 'FROM scratch\nCOPY minio /minio\nENV HOME=/\nVOLUME /data\nENTRYPOINT ["/minio"]\nLABEL minio.sha256=%s\n' "$MINIO_SHA256" > Dockerfile
+          docker build -t "$image" .
+          docker events --filter "image=$image" --filter event=start --filter event=pull --format '{{.Action}} {{index .Actor.Attributes "minio.sha256"}}' > "$RUNNER_TEMP/minio-events" 2>&1 < /dev/null &
       - name: Regular regression tests
+        if: ${{ !cancelled() && steps.minio.outcome != 'skipped' }}
         env:
           TZ: Asia/Seoul
           MYSQL: ${{ job.services.mysql.id }}
@@ -96,7 +130,6 @@ jobs:
           SPRING_DATA_REDIS_DATABASE: "15"
           JAVA_TOOL_OPTIONS: -Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName
         run: |
-          # 모든 모듈이 같은 시험 DB 를 쓰므로 한 모듈씩 이름순으로 돌리고 그때마다 DB 와 Redis 를 비운다
           empty="SET SESSION lock_wait_timeout = 60; DROP DATABASE IF EXISTS health_mr_integration_test; CREATE DATABASE health_mr_integration_test"
           failed=""
           for tests in emr-*/src/test; do
@@ -112,6 +145,16 @@ jobs:
             echo "::error::실패한 모듈$failed"
             exit 1
           fi
+      - name: MinIO test used the image built here
+        if: ${{ !cancelled() && steps.minio.outcome == 'success' }}
+        run: |
+          used=$(sort -u "$RUNNER_TEMP/minio-events")
+          echo "$used"
+          if [ "$used" != "start $MINIO_SHA256" ]; then
+            echo "::error::MinIO 시험이 여기서 만든 이미지로 떴다는 기록이 아님. 시험이 뜨지 않았거나 같은 이름을 밖에서 받음"
+            exit 1
+          fi
+          echo "::notice::MinIO 시험이 지문 $MINIO_SHA256 의 파일로 만든 이미지로 떴고 밖에서 받은 기록이 없음"
       - name: Performance tests
         if: ${{ !cancelled() }}
         run: bash "$RUNNER_TEMP/limited.sh" performanceTest "성능 시험"
