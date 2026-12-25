@@ -45,6 +45,10 @@ public class IdempotencyService {
         return redisTemplate.opsForValue().get(IDEMPOTENCY_PREFIX + key);
     }
 
+    public void store(String key, String value, long ttl) {
+        redisTemplate.opsForValue().set(IDEMPOTENCY_PREFIX + key, value, ttl, TimeUnit.SECONDS);
+    }
+
     public void saveResult(String key, Object result, long ttl) {
         try {
             String idempotencyKey = IDEMPOTENCY_PREFIX + key;

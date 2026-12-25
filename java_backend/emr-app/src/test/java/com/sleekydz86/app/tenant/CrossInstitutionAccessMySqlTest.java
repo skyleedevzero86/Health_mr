@@ -5072,6 +5072,390 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(statuses).hasSize(6).containsOnly(403);
     }
 
+    private HttpResponse<String> reserveWithKey(String token, String requestKey, Long patientNo, Long doctor,
+                                                java.time.LocalDateTime at) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + "/api/reservation/register"))
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .header("X-Idempotency-Key", requestKey)
+                .POST(HttpRequest.BodyPublishers.ofString("{\"patientNo\":" + patientNo + ",\"userId\":" + doctor
+                        + ",\"reservationDate\":\"" + minute(at) + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static java.time.LocalDateTime visitAt(int hour) {
+        return java.time.LocalDate.now().plusDays(3).atTime(hour, 30);
+    }
+
+    private long reservationNo(HttpResponse<String> response) throws IOException {
+        return json.readTree(response.body()).path("reservationId").asLong();
+    }
+
+    private void assertSameReservation(HttpResponse<String> first, HttpResponse<String> repeated) throws IOException {
+        var expected = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(first.body());
+        var actual = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(repeated.body());
+        for (String field : List.of("createdDate", "lastModifiedDate")) {
+            assertThat(java.time.LocalDateTime.parse(actual.remove(field).asText())).as(field)
+                    .isCloseTo(java.time.LocalDateTime.parse(expected.remove(field).asText()),
+                            org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MILLIS));
+        }
+        assertThat(actual).isEqualTo(expected);
+    }
+
+    private int reservationRows() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM reservation", Integer.class);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "담당의 진료과 {0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @DisplayName("같은 요청 키로 같은 예약을 다시 보내면 처음 예약 번호를 돌려주고 예약은 한 건만 남는다")
+    void repeatedReservationKeepsFirstNumber(boolean department) throws Exception {
+        // given
+        if (department) {
+            departmentOf(homeDoctor);
+        }
+        String staff = token(homeStaff, "STAFF", HOME);
+
+        // when
+        HttpResponse<String> first = reserveWithKey(staff, "form-0001", homePatientA, homeDoctor, visitAt(10));
+        HttpResponse<String> second = reserveWithKey(staff, "form-0001", homePatientA, homeDoctor, visitAt(10));
+        HttpResponse<String> third = reserveWithKey(staff, "form-0001", homePatientA, homeDoctor, visitAt(10));
+
+        // then
+        assertThat(List.of(first.statusCode(), second.statusCode(), third.statusCode())).containsExactly(201, 201, 201);
+        assertThat(reservationNo(first)).isPositive();
+        assertThat(List.of(reservationNo(second), reservationNo(third))).containsOnly(reservationNo(first));
+        assertSameReservation(first, second);
+        assertSameReservation(first, third);
+        assertThat(reservationRows()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("같은 요청 키로 동시에 네 번 보내도 모두 같은 예약 번호를 받고 예약은 한 건만 남는다")
+    void simultaneousReservationsShareOneNumber() throws Exception {
+        // given
+        departmentOf(homeDoctor);
+        String staff = token(homeStaff, "STAFF", HOME);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        var gate = new java.util.concurrent.CyclicBarrier(4);
+        List<HttpResponse<String>> answers = new ArrayList<>();
+
+        // when
+        try {
+            List<java.util.concurrent.Future<HttpResponse<String>>> requests = new ArrayList<>();
+            for (int index = 0; index < 4; index++) {
+                requests.add(pool.submit(() -> {
+                    gate.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                    return reserveWithKey(staff, "form-0002", homePatientA, homeDoctor, visitAt(10));
+                }));
+            }
+            for (var request : requests) {
+                answers.add(request.get(60, java.util.concurrent.TimeUnit.SECONDS));
+            }
+        } finally {
+            pool.shutdown();
+        }
+
+        // then
+        assertThat(answers).extracting(HttpResponse::statusCode).containsOnly(201);
+        java.util.Set<Long> numbers = new java.util.TreeSet<>();
+        for (HttpResponse<String> answer : answers) {
+            numbers.add(reservationNo(answer));
+        }
+        assertThat(numbers).hasSize(1).doesNotContain(0L);
+        assertThat(reservationRows()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("처음 요청이 오래 걸리는 동안 같은 요청이 다시 와도 예약은 한 건이고 끝난 뒤에는 처음 예약 번호를 돌려준다")
+    void retryDuringSlowRegistrationAddsNothing() throws Exception {
+        // given
+        departmentOf(homeDoctor);
+        String staff = token(homeStaff, "STAFF", HOME);
+        java.util.concurrent.Callable<HttpResponse<String>> request =
+                () -> reserveWithKey(staff, "form-0011", homePatientA, homeDoctor, visitAt(10));
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        HttpResponse<String> first;
+        HttpResponse<String> during;
+        List<String> leftWhileProcessing;
+
+        // when
+        try (var connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var statement = connection.createStatement()) {
+                statement.executeQuery("SELECT user_institution_id FROM user_institution WHERE user_id = " + homeDoctor + " FOR UPDATE").close();
+                var slow = pool.submit(request);
+                for (int waited = 0; waited < 50 && redis.keys("idempotency:*").isEmpty(); waited++) {
+                    Thread.sleep(100);
+                }
+                var retry = pool.submit(request);
+                leftWhileProcessing = originalsLeftInRedis();
+                for (int waited = 0; waited < 80 && !retry.isDone(); waited++) {
+                    Thread.sleep(100);
+                }
+                assertThat(slow.isDone()).as("처음 요청은 아직 처리 중").isFalse();
+                connection.commit();
+                first = slow.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                during = retry.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdown();
+        }
+        HttpResponse<String> after = request.call();
+
+        // then
+        assertThat(reservationRows()).as("예약 건수").isEqualTo(1);
+        assertThat(first.statusCode()).isEqualTo(201);
+        assertThat(during.statusCode()).isEqualTo(409);
+        assertThat(leftWhileProcessing).as("처리하는 동안 Redis 에 남은 원문 항목").isEmpty();
+        assertThat(json.readTree(during.body()).path("message").asText()).contains("처리하고 있습니다");
+        assertThat(after.statusCode()).isEqualTo(201);
+        assertThat(reservationNo(after)).isEqualTo(reservationNo(first));
+    }
+
+    @Test
+    @DisplayName("같은 요청 키로 시각이나 환자나 담당의를 바꿔 보내면 거절하고 앞의 예약을 돌려주지 않는다")
+    void sameKeyWithOtherContentIsRefused() throws Exception {
+        // given
+        Long second = secondDoctor(departmentOf(homeDoctor));
+        String staff = token(homeStaff, "STAFF", HOME);
+        HttpResponse<String> first = reserveWithKey(staff, "form-0003", homePatientA, homeDoctor, visitAt(10));
+
+        // when
+        List<HttpResponse<String>> changed = List.of(
+                reserveWithKey(staff, "form-0003", homePatientA, homeDoctor, visitAt(11)),
+                reserveWithKey(staff, "form-0003", homePatientB, homeDoctor, visitAt(10)),
+                reserveWithKey(staff, "form-0003", homePatientA, second, visitAt(10)),
+                reserveWithKey(staff, "form-0003", homePatientA, null, visitAt(10)));
+        HttpResponse<String> repeated = reserveWithKey(staff, "form-0003", homePatientA, homeDoctor, visitAt(10));
+
+        // then
+        assertThat(first.statusCode()).isEqualTo(201);
+        assertThat(changed).extracting(HttpResponse::statusCode).containsOnly(409);
+        assertThat(changed).allMatch(response -> !response.body().contains("reservationId") && !response.body().contains(HOME_NAME_A));
+        assertThat(repeated.statusCode()).isEqualTo(201);
+        assertThat(reservationNo(repeated)).isEqualTo(reservationNo(first));
+        assertThat(reservationRows()).isEqualTo(1);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "담당의 진료과 {0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @DisplayName("병원을 바꾼 관리자가 같은 요청 키를 보내도 앞 병원의 예약을 받지 않고 그 병원의 새 예약으로 처리한다")
+    void otherInstitutionNeverReceivesEarlierReservation(boolean department) throws Exception {
+        // given
+        if (department) {
+            departmentOf(homeDoctor);
+        }
+        HttpResponse<String> first = reserveWithKey(adminOf(HOME), "form-0004", homePatientA, homeDoctor, visitAt(10));
+
+        // when
+        HttpResponse<String> samePatient = reserveWithKey(adminOf(OTHER), "form-0004", homePatientA, homeDoctor, visitAt(10));
+        HttpResponse<String> ownPatient = reserveWithKey(adminOf(OTHER), "form-0004", otherPatient, otherDoctor, visitAt(10));
+        HttpResponse<String> back = reserveWithKey(adminOf(HOME), "form-0004", homePatientA, homeDoctor, visitAt(10));
+
+        // then
+        assertThat(first.statusCode()).isEqualTo(201);
+        assertThat(samePatient.statusCode()).isEqualTo(404);
+        assertThat(samePatient.body()).doesNotContain("reservationId").doesNotContain(HOME_NAME_A);
+        assertThat(ownPatient.statusCode()).isEqualTo(201);
+        assertThat(reservationNo(ownPatient)).isNotEqualTo(reservationNo(first));
+        assertThat(back.statusCode()).isEqualTo(201);
+        assertThat(reservationNo(back)).isEqualTo(reservationNo(first));
+        assertThat(jdbc.queryForList("SELECT intt_cd FROM reservation ORDER BY reservation_id", String.class)).containsExactly(HOME, OTHER);
+    }
+
+    @Test
+    @DisplayName("다른 직원과 다른 요청 키와 요청 키가 없는 같은 시각 예약은 그대로 409 로 거절한다")
+    void onlyTheSameRequestIsRepeated() throws Exception {
+        // given
+        departmentOf(homeDoctor);
+        String staff = token(homeStaff, "STAFF", HOME);
+        String nurse = token(staffOf("visit-nurse", "NURSE", HOME), "NURSE", HOME);
+        int first = reserveWithKey(staff, "form-0005", homePatientA, homeDoctor, visitAt(10)).statusCode();
+
+        // when
+        HttpResponse<String> otherMember = reserveWithKey(nurse, "form-0005", homePatientA, homeDoctor, visitAt(10));
+        HttpResponse<String> otherKey = reserveWithKey(staff, "form-0006", homePatientA, homeDoctor, visitAt(10));
+        HttpResponse<String> withoutKey = reserve(staff, homePatientA, homeDoctor, minute(visitAt(10)));
+        HttpResponse<String> againWithoutKey = reserve(staff, homePatientA, homeDoctor, minute(visitAt(10)));
+
+        // then
+        assertThat(first).isEqualTo(201);
+        assertThat(List.of(otherMember, otherKey, withoutKey, againWithoutKey)).allSatisfy(response -> {
+            assertThat(response.statusCode()).isEqualTo(409);
+            assertThat(json.readTree(response.body()).path("message").asText()).isEqualTo("이미 예약된 시간입니다.");
+        });
+        assertThat(reservationRows()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("그 뒤에 취소하거나 시각을 옮긴 예약은 같은 요청 키로 다시 보내도 성공으로 답하지 않고 새 예약도 만들지 않는다")
+    void changedReservationIsNotRepeated() throws Exception {
+        // given
+        departmentOf(homeDoctor);
+        String staff = token(homeStaff, "STAFF", HOME);
+        long cancelled = reservationNo(reserveWithKey(staff, "form-0007", homePatientA, homeDoctor, visitAt(10)));
+        long moved = reservationNo(reserveWithKey(staff, "form-0008", homePatientB, homeDoctor, visitAt(10)));
+        int cancel = post("/api/reservation/" + cancelled + "/cancel", staff, "{\"cancelReason\":\"환자 요청\"}").statusCode();
+        int move = move(staff, moved, minute(visitAt(15)));
+
+        // when
+        int afterCancel = reserveWithKey(staff, "form-0007", homePatientA, homeDoctor, visitAt(10)).statusCode();
+        int afterMove = reserveWithKey(staff, "form-0008", homePatientB, homeDoctor, visitAt(10)).statusCode();
+
+        // then
+        assertThat(List.of(cancel, move)).containsOnly(200);
+        assertThat(List.of(afterCancel, afterMove)).containsOnly(409);
+        assertThat(jdbc.queryForList("SELECT CONCAT(reservation_id, ' ', reservation_status) FROM reservation ORDER BY reservation_id", String.class))
+                .containsExactly(cancelled + " CANCELLED", moved + " PENDING");
+    }
+
+    @Test
+    @DisplayName("등록에 실패한 요청 키는 내용을 고쳐 다시 쓸 수 있고 형식이 맞지 않는 요청 키는 거절한다")
+    void failedRegistrationReleasesTheKey() throws Exception {
+        // given
+        departmentOf(homeDoctor);
+        leave(homeDoctor, HOME, visitAt(10).toLocalDate(), "APPROVED");
+        String staff = token(homeStaff, "STAFF", HOME);
+
+        // when
+        HttpResponse<String> onLeave = reserveWithKey(staff, "form-0009", homePatientA, homeDoctor, visitAt(10));
+        int corrected = reserveWithKey(staff, "form-0009", homePatientA, homeDoctor, visitAt(10).plusDays(1)).statusCode();
+        int malformed = reserveWithKey(staff, "bad key", homePatientB, homeDoctor, visitAt(10).plusDays(1)).statusCode();
+
+        // then
+        assertThat(onLeave.statusCode()).isEqualTo(400);
+        assertThat(onLeave.body()).contains("휴진");
+        assertThat(corrected).isEqualTo(201);
+        assertThat(malformed).isEqualTo(400);
+        assertThat(reservationRows()).isEqualTo(1);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "담당의 진료과 {0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @DisplayName("중복 확인 저장소에는 환자 번호와 시각과 담당의 번호와 예약 번호만 남고 환자 이름과 주민번호와 연락처와 이메일은 남지 않는다")
+    void storedRequestHoldsOnlyTheNumber(boolean department) throws Exception {
+        // given
+        if (department) {
+            departmentOf(homeDoctor);
+        }
+        String staff = token(homeStaff, "STAFF", HOME);
+
+        // when
+        HttpResponse<String> first = reserveWithKey(staff, "form-0010", homePatientA, homeDoctor, visitAt(10));
+        List<String> stored = redis.keys("idempotency:*").stream().map(key -> redis.opsForValue().get(key)).toList();
+
+        // then
+        assertThat(first.statusCode()).isEqualTo(201);
+        assertThat(stored).hasSize(1);
+        Map<String, String> hidden = new java.util.TreeMap<>(Map.of("환자 이름", HOME_NAME_A, "주민번호", SYNTHETIC_HOME_RRN_A,
+                "전화번호", "010-0000-0001", "숫자만 적은 전화번호", "01000000001", "이메일", "synthetic-repro-1@example.com",
+                "비밀번호 자리 값", "synthetic-not-a-password"));
+        hidden.values().removeIf(value -> !stored.getFirst().contains(value));
+        assertThat(hidden.keySet()).as("저장소에 남은 개인정보 항목").isEmpty();
+        assertThat(stored.getFirst().equals(homePatientA + ":" + visitAt(10) + ":" + homeDoctor + "=" + reservationNo(first)))
+                .as("저장소에 정해진 항목과 예약 번호만 남음").isTrue();
+    }
+
+    private List<String> redisTexts(String key) {
+        org.springframework.data.redis.connection.DataType type = redis.type(key);
+        List<String> texts = new java.util.ArrayList<>();
+        switch (type) {
+            case STRING -> texts.add(redis.opsForValue().get(key));
+            case HASH -> redis.opsForHash().entries(key).forEach((field, value) -> texts.addAll(List.of(String.valueOf(field), String.valueOf(value))));
+            case SET -> texts.addAll(redis.opsForSet().members(key));
+            case LIST -> texts.addAll(redis.opsForList().range(key, 0, -1));
+            case ZSET -> texts.addAll(redis.opsForZSet().range(key, 0, -1));
+            case NONE -> { }
+            default -> throw new IllegalStateException("확인할 수 없는 Redis 자료 종류 " + type);
+        }
+        texts.removeIf(java.util.Objects::isNull);
+        return texts;
+    }
+
+    private List<String> originalsLeftInRedis() {
+        Map<String, List<String>> originals = new java.util.TreeMap<>(Map.of("환자 이름", List.of(HOME_NAME_A),
+                "주민번호", List.of(SYNTHETIC_HOME_RRN_A, SYNTHETIC_HOME_RRN_A.replace("-", "")),
+                "연락처", List.of("010-0000-0001", "01000000001"), "이메일", List.of("synthetic-repro-1@example.com")));
+        List<String> left = new java.util.ArrayList<>();
+        for (String key : redis.keys("*")) {
+            List<String> values = redisTexts(key);
+            originals.forEach((item, forms) -> {
+                if (forms.stream().anyMatch(key::contains)) {
+                    left.add("키 이름의 " + item);
+                }
+                if (forms.stream().anyMatch(form -> values.stream().anyMatch(value -> value.contains(form)))) {
+                    left.add("값의 " + item);
+                }
+            });
+        }
+        return left.stream().distinct().sorted().toList();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "담당의 진료과 {0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @DisplayName("예약을 등록하고 다시 보내고 취소해도 Redis 의 키 이름과 값 어디에도 환자 이름과 주민번호와 연락처와 이메일 원문이 없다")
+    void redisKeepsNoPatientOriginals(boolean department) throws Exception {
+        // given
+        if (department) {
+            departmentOf(homeDoctor);
+        }
+        String staff = token(homeStaff, "STAFF", HOME);
+        String body = "{\"cancelReason\":\"환자 요청\"}";
+
+        // when
+        HttpResponse<String> first = reserveWithKey(staff, "form-0012", homePatientA, homeDoctor, visitAt(10));
+        List<String> afterFirst = originalsLeftInRedis();
+        reserveWithKey(staff, "form-0012", homePatientA, homeDoctor, visitAt(10));
+        reserveWithKey(staff, "form-0012", homePatientA, homeDoctor, visitAt(11));
+        reserve(staff, homePatientA, homeDoctor, minute(visitAt(12)));
+        int cancelled = post("/api/reservation/" + reservationNo(first) + "/cancel", staff, body).statusCode();
+        List<String> afterAll = originalsLeftInRedis();
+
+        // then
+        assertThat(first.statusCode()).isEqualTo(201);
+        assertThat(cancelled).isLessThan(300);
+        assertThat(redis.keys("*")).as("검사할 Redis 기록이 있음").isNotEmpty();
+        assertThat(afterFirst).as("등록 뒤 Redis 에 남은 원문 항목").isEmpty();
+        assertThat(afterAll).as("취소까지 마친 뒤 Redis 에 남은 원문 항목").isEmpty();
+    }
+
+    private Long examinationOf(String institution, String name) {
+        jdbc.update("INSERT INTO examination (examination_name, examination_type, examination_location, examination_price, intt_cd, "
+                + "created_date, last_modified_date) VALUES (?, '영상', '2층', 5000, ?, NOW(6), NOW(6))", name, institution);
+        return jdbc.queryForObject("SELECT MAX(examination_id) FROM examination", Long.class);
+    }
+
+    @Test
+    @DisplayName("지운 검사와 처음부터 없는 검사와 다른 병원 검사는 똑같이 404 로 답하고 볼 수 없는 직군은 403 이다")
+    void missingExaminationIsNotFound() throws Exception {
+        // given
+        Long kept = examinationOf(HOME, "흉부 촬영");
+        Long removed = examinationOf(HOME, "복부 초음파");
+        Long foreign = examinationOf(OTHER, "무릎 촬영");
+        String staff = token(homeStaff, "STAFF", HOME);
+        String read = "/api/examination/read/";
+        int beforeDelete = get(read + removed, staff).statusCode();
+        int deleted = post("/api/examination/delete/" + removed + "?reason=" + encode("중복 등록"), adminOf(HOME), "").statusCode();
+
+        // when
+        List<HttpResponse<String>> missing = List.of(get(read + removed, staff), get(read + (foreign + 1000), staff), get(read + foreign, staff),
+                get(read + removed, adminOf(HOME)), get(read + foreign, adminOf(HOME)));
+        int existing = get(read + kept, staff).statusCode();
+        int ownInstitution = get(read + foreign, adminOf(OTHER)).statusCode();
+        String pharmacist = token(staffOf("exam-pharmacist", "PHARMACIST", HOME), "PHARMACIST", HOME);
+        List<Integer> refused = List.of(get(read + kept, pharmacist).statusCode(), get(read + removed, pharmacist).statusCode(),
+                get(read + kept, adminOf(null)).statusCode(), get(read + removed, adminOf(null)).statusCode());
+
+        // then
+        assertThat(List.of(beforeDelete, deleted, existing, ownInstitution)).containsOnly(200);
+        assertThat(missing).extracting(HttpResponse::statusCode).containsOnly(404);
+        for (HttpResponse<String> response : missing) {
+            assertThat(json.readTree(response.body()).path("message").asText()).isEqualTo("해당 검사 정보가 없습니다.");
+            assertThat(response.body()).doesNotContain("무릎 촬영").doesNotContain("복부 초음파");
+        }
+        assertThat(refused).containsOnly(403);
+    }
+
     private void membership(Long userId, Long institutionId) {
         jdbc.update("INSERT INTO user_institution (user_id, institution_id, is_primary, created_date, last_modified_date) "
                 + "VALUES (?, ?, true, NOW(6), NOW(6))", userId, institutionId);

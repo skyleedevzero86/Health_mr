@@ -14,6 +14,7 @@ import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.emrclinical.reservation.dto.*;
 import com.sleekydz86.emrclinical.reservation.entity.ReservationEntity;
+import com.sleekydz86.emrclinical.reservation.service.ReservationRegistrationService;
 import com.sleekydz86.emrclinical.reservation.service.ReservationService;
 import com.sleekydz86.emrclinical.types.ReservationStatus;
 import jakarta.servlet.http.HttpServletResponse;
@@ -41,17 +42,21 @@ public class ReservationController {
     private final ReservationService reservationService;
     private final ExcelExportService excelExportService;
     private final DoctorLeaves doctorLeaves;
+    private final ReservationRegistrationService reservationRegistrationService;
 
     @Operation(summary = "예약 등록",
-            description = "승인된 휴진 시간에는 예약할 수 없다")
+            description = "승인된 휴진 시간에는 예약할 수 없다. X-Idempotency-Key 를 보내면 같은 요청을 한 시간 안에 다시 보내도 처음 등록한 예약을 돌려준다. "
+                    + "같은 키로 다른 내용을 보내거나 처음 요청이 아직 끝나지 않았거나 그 예약을 취소하거나 옮긴 뒤면 409 로 거절한다. "
+                    + "키를 보내지 않으면 같은 환자의 같은 시각 예약은 409 로 거절한다")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     @AuditLog(action = AuditLog.ActionType.CREATE)
     public ResponseEntity<ReservationResponse> registerReservation(
             @Valid @RequestBody ReservationCreateRequest request,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String requestKey,
             @AuthUser Long userId) {
-        ReservationEntity reservation = reservationService.createReservation(request, userId);
+        ReservationEntity reservation = reservationRegistrationService.register(userId, requestKey, request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(withLeave(List.of(reservation)).apply(reservation));
     }

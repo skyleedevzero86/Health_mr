@@ -180,7 +180,7 @@ class ReservationCheckInReadAuditTest {
                 return 9L;
             }
         };
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new ReservationController(mockedService, null, mock(com.sleekydz86.emrclinical.checkin.service.DoctorLeaves.class)))
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new ReservationController(mockedService, null, mock(com.sleekydz86.emrclinical.checkin.service.DoctorLeaves.class), null))
                 .setCustomArgumentResolvers(authUser, new PageableHandlerMethodArgumentResolver())
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();

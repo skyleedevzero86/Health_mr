@@ -15,7 +15,6 @@ import com.sleekydz86.support.examination.repository.ExaminationRepository;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -57,26 +56,19 @@ public class ExaminationService {
     }
 
     public ExaminationResponse readExamination(Long examinationId) {
-        String institution = TenantContext.requireTenantId();
-        Optional<ExaminationEntity> examinationEntityOptional = examinationRepository.findByExaminationId(examinationId)
-                .filter(examination -> institution.equals(examination.getInttCd()));
+        ExaminationEntity examinationEntity = TenantGuard.requireOwned(examinationRepository.findByExaminationId(examinationId).orElse(null), "해당 검사 정보가 없습니다.");
+        EquipmentEntity equipment = examinationEntity.getEquipmentEntity();
 
-        if (examinationEntityOptional.isPresent()) {
-            ExaminationEntity examinationEntity = examinationEntityOptional.get();
-            EquipmentEntity equipment = examinationEntity.getEquipmentEntity();
-
-            return new ExaminationResponse(
-                    examinationEntity.getExaminationId(),
-                    equipment != null ? equipment.getEquipmentId() : null,
-                    equipment != null ? equipment.getEquipmentName() : null,
-                    examinationEntity.getExaminationName(),
-                    examinationEntity.getExaminationType(),
-                    examinationEntity.getExaminationConstraints(),
-                    examinationEntity.getExaminationLocation(),
-                    String.valueOf(examinationEntity.getExaminationPrice())
-            );
-        }
-        return null;
+        return new ExaminationResponse(
+                examinationEntity.getExaminationId(),
+                equipment != null ? equipment.getEquipmentId() : null,
+                equipment != null ? equipment.getEquipmentName() : null,
+                examinationEntity.getExaminationName(),
+                examinationEntity.getExaminationType(),
+                examinationEntity.getExaminationConstraints(),
+                examinationEntity.getExaminationLocation(),
+                String.valueOf(examinationEntity.getExaminationPrice())
+        );
     }
 
 

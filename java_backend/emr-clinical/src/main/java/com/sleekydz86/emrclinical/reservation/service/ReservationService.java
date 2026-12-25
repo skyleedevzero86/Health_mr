@@ -15,7 +15,6 @@ import com.sleekydz86.core.event.domain.ReservationUpdatedEvent;
 import com.sleekydz86.core.event.domain.ReservationCancelledEvent;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.lock.annotation.DistributedLock;
-import com.sleekydz86.core.lock.annotation.Idempotent;
 import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -59,16 +58,6 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     private boolean autoCreateCheckInOnReservationComplete;
 
     @Transactional
-    @DistributedLock(
-            key = "'reservation:' + #request.patientNo + ':' + #request.reservationDate.toString()",
-            waitTime = 5L,
-            leaseTime = 10L
-    )
-    @Idempotent(
-            key = "'reservation_create:' + #userId + ':' + #request.patientNo + ':' + #request.reservationDate.toString() + ':' + #request.userId",
-            ttl = 3600L,
-            throwExceptionOnDuplicate = false
-    )
     public ReservationEntity createReservation(ReservationCreateRequest request, Long userId) {
 
         PatientEntity patient = patientService.getPatientInInstitution(request.getPatientNo());
