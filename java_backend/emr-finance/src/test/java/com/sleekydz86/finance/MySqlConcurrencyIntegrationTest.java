@@ -3,6 +3,7 @@ package com.sleekydz86.finance;
 import com.sleekydz86.core.audit.entity.AuditEntity;
 import com.sleekydz86.core.audit.repository.AuditRepository;
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.lock.service.DistributedLockService;
@@ -52,8 +53,10 @@ import com.sleekydz86.finance.payment.dto.PaymentRefundRequest;
 import com.sleekydz86.finance.payment.dto.PaymentResponse;
 import com.sleekydz86.finance.payment.dto.PaymentUpdateRequest;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
+import com.sleekydz86.finance.payment.entity.PaymentTransactionEntity;
 import com.sleekydz86.finance.payment.listener.TreatmentCompletedEventListener;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
+import com.sleekydz86.finance.payment.repository.PaymentTransactionRepository;
 import com.sleekydz86.finance.payment.service.PaymentService;
 import com.sleekydz86.finance.type.PaymentMethod;
 import com.sleekydz86.finance.type.PaymentStatus;
@@ -154,6 +157,9 @@ class MySqlConcurrencyIntegrationTest {
     @Autowired
     private PaymentRepository paymentRepository;
 
+    @Autowired
+    private PaymentTransactionRepository paymentTransactionRepository;
+
     @MockitoBean
     private com.sleekydz86.finance.permission.grant.FinancePermissionService financePermissionService;
 
@@ -209,7 +215,11 @@ class MySqlConcurrencyIntegrationTest {
     }
 
     private static ExecutorService tenantExecutor() {
-        return Executors.newFixedThreadPool(2, task -> new Thread(() -> {
+        return tenantExecutor(2);
+    }
+
+    private static ExecutorService tenantExecutor(int threads) {
+        return Executors.newFixedThreadPool(threads, task -> new Thread(() -> {
             enterTenant();
             try {
                 task.run();
@@ -776,6 +786,42 @@ class MySqlConcurrencyIntegrationTest {
 
         // then
         assertThat(violations).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"일부 수납만 서른 개, false", "완료와 일부 수납이 섞여 서른 개, true"})
+    @DisplayName("잠금 서버가 끊겨 DB 만으로 지켜야 할 때도 같은 금액을 확인한 요청 서른 개가 겹치면 한 건만 돈을 받는다")
+    void sameConfirmedAmountCollectsOnceWithoutLockServer(String kind, boolean mixed) throws Exception {
+        // given
+        int count = 30;
+        Fixture fixture = createFixture();
+        Long paymentId = savePayment(fixture.treatment(), fixture.patient(), PaymentStatus.UNPAID, 0L, 10000L).getPaymentId();
+        CountDownLatch ready = new CountDownLatch(count);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<PaymentResponse>> requests = new ArrayList<>();
+
+        // when
+        try (ExecutorService executor = tenantExecutor(count)) {
+            for (int i = 0; i < count; i++) {
+                boolean complete = mixed && i % 2 == 0;
+                requests.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    return complete ? paymentService.completePayment(paymentId, completeRequest())
+                            : paymentService.updatePayment(paymentId, new PaymentUpdateRequest(3000L, PaymentMethod.CARD, 10000L, 10000L));
+                }));
+            }
+            ready.await();
+            start.countDown();
+        }
+        List<PaymentTransactionEntity> receipts = paymentTransactionRepository.findByPaymentIdOrderByTransactionId(paymentId);
+        Long received = paymentRepository.findById(paymentId).orElseThrow().getPaymentCurrentMoneyValue();
+
+        // then
+        assertThat(requests).filteredOn(request -> request.state() == Future.State.FAILED)
+                .allSatisfy(request -> assertThat(request.exceptionNow()).isInstanceOf(BaseException.class));
+        assertThat(receipts).extracting(PaymentTransactionEntity::getAmount).containsExactly(received);
+        assertThat(received).isIn(mixed ? List.of(3000L, 10000L) : List.of(3000L));
     }
 
     private boolean succeeded(Future<?> future) throws InterruptedException {
