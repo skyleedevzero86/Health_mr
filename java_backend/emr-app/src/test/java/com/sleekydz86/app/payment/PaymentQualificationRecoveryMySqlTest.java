@@ -2,6 +2,7 @@ package com.sleekydz86.app.payment;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.sleekydz86.app.EmrApplication;
 import com.sleekydz86.core.config.PrefixedStringRedisSerializer;
 import com.sleekydz86.core.security.jwt.JwtUtil;
@@ -57,7 +58,9 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -97,8 +100,10 @@ class PaymentQualificationRecoveryMySqlTest {
     private static final String NOTHING = "200 건강보험 없음 의료급여 없음 기초생활수급 없음";
     private static final String SHARED = "200 총액 50000 본인부담 10000 보험 40000";
     private static final String FULL = "200 총액 50000 본인부담 50000 보험 0";
-    private static final String HEALTH_TYPE_UNKNOWN = "400 건강보험 종류를 확인할 수 없어 금액을 계산할 수 없습니다.";
-    private static final String ASSISTANCE_TYPE_UNKNOWN = "400 의료급여 종류를 확인할 수 없어 금액을 계산할 수 없습니다.";
+    private static final String HEALTH_TYPE_BLANK = typeGuide("건강보험", "종류가 비어 있어", "일반과 의원과 약국");
+    private static final String HEALTH_TYPE_UNSUPPORTED = typeGuide("건강보험", "지원하지 않는 종류로 조회되어", "일반과 의원과 약국");
+    private static final String ASSISTANCE_TYPE_BLANK = typeGuide("의료급여", "종류가 비어 있어", "1종과 2종");
+    private static final String ASSISTANCE_TYPE_UNSUPPORTED = typeGuide("의료급여", "지원하지 않는 종류로 조회되어", "1종과 2종");
     private static final String OLD_ABSENCE = "{\"@class\":\"com.sleekydz86.finance.qualification.dto.AllQualificationsResponse\",\"patientNo\":%d,"
             + "\"healthInsurance\":{\"@class\":\"com.sleekydz86.finance.qualification.dto.HealthInsuranceResponse\",\"eligible\":false,\"type\":null,"
             + "\"insuranceNumber\":null,\"insuranceCompany\":null},\"medicalAssistance\":{\"@class\":"
@@ -114,6 +119,9 @@ class PaymentQualificationRecoveryMySqlTest {
     private static final Ledger KNOWN = new Ledger("UNPAID", 50_000L, 10_000L, 40_000L, 10_000L, 0L, null, List.of());
     private static final Ledger KNOWN_PART = new Ledger("PARTIAL", 50_000L, 10_000L, 40_000L, 7_000L, 3_000L, null, List.of("COLLECT:3000:CASH"));
     private static final Ledger KNOWN_PAID = new Ledger("PAID", 50_000L, 10_000L, 40_000L, 0L, 10_000L, null, List.of("COLLECT:10000:CASH"));
+
+    private static final String UNPAID_ONLY = "status=UNPAID&amountUndecided=false";
+    private static final String UNDECIDED_ONLY = "amountUndecided=true";
 
     private static final Reply GENERAL = typed("일반");
     private static final Reply UNFAMILIAR_TYPE = typed("특례");
@@ -168,6 +176,15 @@ class PaymentQualificationRecoveryMySqlTest {
     }
 
     private record Reply(int status, String body) {
+    }
+
+    private record Counts(long unpaid, long partial, long undecided, long paid) {
+        Counts plus(long unpaid, long partial, long undecided, long paid) {
+            return new Counts(this.unpaid + unpaid, this.partial + partial, this.undecided + undecided, this.paid + paid);
+        }
+    }
+
+    private record Mix(String status, Long selfPay, Long remain, long unpaid, long partial, long undecided, long paid) {
     }
 
     @Value("${local.server.port}")
@@ -442,7 +459,7 @@ class PaymentQualificationRecoveryMySqlTest {
     }
 
     @Test
-    @DisplayName("본인부담이 정해지지 않은 수납은 상세와 목록에 빈 금액으로 나오고 미납 금액에 더해지지 않으며 환불은 거절되고 취소는 되며 취소한 뒤에는 완료도 일부 수납도 자격을 묻지 않고 거절한다")
+    @DisplayName("본인부담이 정해지지 않은 수납은 상세와 목록에 빈 금액으로 나오고 환자별 미납에 나오지 않으며 환불은 거절되고 취소는 되며 취소한 뒤에는 완료도 일부 수납도 자격을 묻지 않고 거절한다")
     void undecidedAmountIsNeverShownAsFullCharge() throws Exception {
         // given
         Long treatment = startedTreatment("배라온");
@@ -455,7 +472,7 @@ class PaymentQualificationRecoveryMySqlTest {
         // when
         JsonNode detail = json.readTree(get("/api/payment/" + payment, cashier).body()).path("data");
         JsonNode listed = json.readTree(get("/api/payment?patientNo=" + patient, cashier).body()).path("content").path(0);
-        JsonNode unpaid = json.readTree(get("/api/payment/statistics/unpaid", cashier).body()).path("data").path("patientStatistics").path("" + patient);
+        JsonNode unpaid = json.readTree(get("/api/payment/statistics/unpaid", cashier).body()).path("data").path("patientStatistics");
         HttpResponse<String> refunded = client.send(request("/api/payment/" + payment + "/refund", admin).header("X-Idempotency-Key", "refund-" + payment + "-1")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"refundAmount\":1000,\"refundMethod\":\"CASH\"}")).build(), HttpResponse.BodyHandlers.ofString());
         Ledger afterRefund = ledger(payment);
@@ -470,8 +487,8 @@ class PaymentQualificationRecoveryMySqlTest {
             assertThat(shown.path("paymentTotalAmount").asLong()).isEqualTo(50_000);
             assertThat(List.of(shown.path("paymentSelfPay"), shown.path("paymentInsuranceMoney"), shown.path("paymentRemainMoney"))).allMatch(JsonNode::isNull);
         }
-        assertThat(unpaid.isNumber()).isTrue();
-        assertThat(unpaid.asLong()).isZero();
+        assertThat(unpaid.isObject()).isTrue();
+        assertThat(unpaid.has("" + patient)).isFalse();
         assertAnswer(refunded, 400, "환불할 수 있는 금액이 없습니다.");
         assertThat(afterRefund).isEqualTo(UNDECIDED);
         assertAnswer(cancelled, 200, "결제를 취소했습니다.");
@@ -521,13 +538,19 @@ class PaymentQualificationRecoveryMySqlTest {
         Reply nullVerdict = new Reply(200, "{\"eligible\":null}");
         Reply textVerdict = new Reply(200, "{\"eligible\":\"true\"}");
         Reply withoutBody = new Reply(200, "");
+        Reply absentWithNumber = new Reply(200, "{\"eligible\":false,\"type\":1}");
+        Reply livelihoodWithNumber = new Reply(200, "{\"eligible\":true,\"type\":1}");
+        Reply healthWithNumber = new Reply(200, "{\"eligible\":true,\"type\":1}");
         return Stream.of(
                 Arguments.of("응답에 자격 여부가 없음", withoutVerdict, withoutVerdict, withoutVerdict),
                 Arguments.of("자격 여부가 비어 있음", nullVerdict, nullVerdict, nullVerdict),
                 Arguments.of("자격 여부가 참과 거짓이 아닌 글자로 옴", textVerdict, textVerdict, textVerdict),
                 Arguments.of("성공으로 답했지만 본문이 없음", withoutBody, withoutBody, withoutBody),
                 Arguments.of("건강보험은 답했지만 의료급여 조회만 실패함", GENERAL, BROKEN, NOT_FOUND),
-                Arguments.of("건강보험은 답했지만 기초생활수급 응답에 자격 여부가 없음", GENERAL, NOT_FOUND, withoutVerdict));
+                Arguments.of("건강보험은 답했지만 기초생활수급 응답에 자격 여부가 없음", GENERAL, NOT_FOUND, withoutVerdict),
+                Arguments.of("자격이 없다고 답하면서 종류를 글자가 아닌 숫자로 보냄", absentWithNumber, NOT_FOUND, NOT_FOUND),
+                Arguments.of("기초생활수급은 있다고 답했지만 종류를 글자가 아닌 숫자로 보냄", GENERAL, NOT_FOUND, livelihoodWithNumber),
+                Arguments.of("의료급여 1종이라고 답했지만 건강보험 종류만 글자가 아닌 숫자로 보냄", healthWithNumber, typed("1종"), NOT_FOUND));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -772,27 +795,28 @@ class PaymentQualificationRecoveryMySqlTest {
     static Stream<Arguments> unknownTypes() {
         return Stream.of(
                 Arguments.of("건강보험은 있지만 종류가 응답에 없음", WITHOUT_TYPE, NOT_FOUND,
-                        "200 건강보험 종류 모름 의료급여 없음 기초생활수급 없음", HEALTH_TYPE_UNKNOWN),
+                        "200 건강보험 종류 모름 의료급여 없음 기초생활수급 없음", HEALTH_TYPE_BLANK),
                 Arguments.of("건강보험은 있지만 종류가 빈칸", BLANK_TYPE, NOT_FOUND,
-                        "200 건강보험 종류 모름 의료급여 없음 기초생활수급 없음", HEALTH_TYPE_UNKNOWN),
+                        "200 건강보험 종류 모름 의료급여 없음 기초생활수급 없음", HEALTH_TYPE_BLANK),
                 Arguments.of("건강보험은 있지만 처음 보는 종류", UNFAMILIAR_TYPE, NOT_FOUND,
-                        "200 건강보험 특례 의료급여 없음 기초생활수급 없음", HEALTH_TYPE_UNKNOWN),
+                        "200 건강보험 특례 의료급여 없음 기초생활수급 없음", HEALTH_TYPE_UNSUPPORTED),
                 Arguments.of("건강보험은 있지만 종류가 글자가 아닌 숫자", new Reply(200, "{\"eligible\":true,\"type\":1}"), NOT_FOUND,
                         LOOKUP_FAILED, NOT_CALCULATED),
                 Arguments.of("의료급여는 있지만 종류가 응답에 없고 건강보험은 일반", GENERAL, WITHOUT_TYPE,
-                        "200 건강보험 일반 의료급여 종류 모름 기초생활수급 없음", ASSISTANCE_TYPE_UNKNOWN),
+                        "200 건강보험 일반 의료급여 종류 모름 기초생활수급 없음", ASSISTANCE_TYPE_BLANK),
                 Arguments.of("의료급여는 있지만 처음 보는 종류이고 건강보험은 일반", GENERAL, UNFAMILIAR_TYPE,
-                        "200 건강보험 일반 의료급여 특례 기초생활수급 없음", ASSISTANCE_TYPE_UNKNOWN));
+                        "200 건강보험 일반 의료급여 특례 기초생활수급 없음", ASSISTANCE_TYPE_UNSUPPORTED));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("unknownTypes")
-    @DisplayName("자격은 있지만 종류를 알 수 없으면 금액을 계산하지 않고 수납을 막으며 종류가 확인되면 저장값을 지우지 않아도 정해진 금액을 한 번 받는다")
+    @DisplayName("자격은 있지만 종류를 알 수 없으면 금액을 계산하지 않고 막힌 까닭과 확인할 항목을 알리며 조회 자체가 실패할 때만 잠시 뒤 다시 하라고 하고 종류가 확인되면 정해진 금액을 한 번 받는다")
     void unknownTypeBlocksPaymentInsteadOfFullCharge(String answer, Reply health, Reply assistance, String shownType, String refusal) throws Exception {
         // given
         Long treatment = startedTreatment("바다온");
         assertThat(registerFee(treatment)).isEqualTo(201);
         Long patient = patientOf(treatment);
+        String guide = refusal.equals(NOT_CALCULATED) ? "400 " + BLOCKED : refusal;
         DESK.answer(health, assistance, NOT_FOUND);
 
         // when
@@ -801,7 +825,11 @@ class PaymentQualificationRecoveryMySqlTest {
         assertThat(finishTreatment(treatment)).isEqualTo(200);
         Long payment = awaitPayment(treatment);
         Ledger waiting = ledger(payment);
-        HttpResponse<String> blocked = complete(payment, cashier);
+        List<String> blocked = List.of(answer(complete(payment, cashier)), answer(collectPart(payment)));
+        DESK.fail();
+        List<String> failed = List.of(answer(complete(payment, cashier)), answer(collectPart(payment)));
+        DESK.answer(health, assistance, NOT_FOUND);
+        String blockedAgain = answer(complete(payment, cashier));
         Ledger afterBlocked = ledger(payment);
         DESK.recover();
         List<String> known = List.of(qualification(patient), amount(treatment, patient));
@@ -812,7 +840,9 @@ class PaymentQualificationRecoveryMySqlTest {
         assertThat(shown).containsExactly(shownType, refusal);
         assertThat(stored).isFalse();
         assertThat(waiting).isEqualTo(UNDECIDED);
-        assertAnswer(blocked, 400, BLOCKED);
+        assertThat(blocked).containsExactly(guide, guide);
+        assertThat(failed).containsExactly("400 " + BLOCKED, "400 " + BLOCKED);
+        assertThat(blockedAgain).isEqualTo(guide);
         assertThat(afterBlocked).isEqualTo(UNDECIDED);
         assertThat(known).containsExactly(GENERAL_ONLY, SHARED);
         assertAnswer(recalculated, 409, CHECK_AGAIN);
@@ -1054,6 +1084,164 @@ class PaymentQualificationRecoveryMySqlTest {
         assertAnswer(refused, 400, "이번에 받을 금액은 0원보다 크고 남은 금액 10,000원보다 작아야 합니다. 남은 금액을 모두 받으려면 수납 완료로 처리해 주세요.");
     }
 
+    @Test
+    @DisplayName("금액이 정해지지 않은 수납은 미납이 아니라 금액 미확정으로 세고 정해지면 미수납과 일부 수납과 완납으로 한 건씩만 옮겨 가며 화면 건수와 목록과 일별과 기간별과 상태별 통계가 늘 같다")
+    void undecidedPaymentIsCountedApartAndNeverTwice() throws Exception {
+        // given
+        Counts before = counts();
+        Long payment = undecidedPayment("채다은");
+
+        // when
+        Counts undecided = counts();
+        List<Boolean> listedWhileUndecided = List.of(isListed(payment, UNPAID_ONLY), isListed(payment, UNDECIDED_ONLY));
+        DESK.recover();
+        complete(payment, cashier);
+        Counts decided = counts();
+        List<Boolean> listedAfterDecided = List.of(isListed(payment, UNPAID_ONLY), isListed(payment, UNDECIDED_ONLY));
+        collectPart(payment, checkAmount(payment));
+        Counts partial = counts();
+        complete(payment, cashier, checkAmount(payment));
+        Counts paid = counts();
+
+        // then
+        assertThat(undecided).isEqualTo(before.plus(0, 0, 1, 0));
+        assertThat(decided).isEqualTo(before.plus(1, 0, 0, 0));
+        assertThat(partial).isEqualTo(before.plus(0, 1, 0, 0));
+        assertThat(paid).isEqualTo(before.plus(0, 0, 0, 1));
+        assertThat(listedWhileUndecided).containsExactly(false, true);
+        assertThat(listedAfterDecided).containsExactly(true, false);
+    }
+
+    @Test
+    @DisplayName("상태와 빈 금액이 어떻게 섞여도 금액 미확정을 가르는 기준이 화면 건수와 목록과 일별과 기간별과 상태별 통계에서 같다")
+    void everyMixOfStatusAndEmptyAmountIsCountedTheSame() throws Exception {
+        // given
+        List<Mix> mixes = List.of(
+                new Mix("UNPAID", null, null, 0, 0, 1, 0),
+                new Mix("UNPAID", 10_000L, null, 0, 0, 1, 0),
+                new Mix("UNPAID", null, 0L, 0, 0, 1, 0),
+                new Mix("PARTIAL", null, null, 0, 0, 1, 0),
+                new Mix("PARTIAL", 10_000L, null, 0, 0, 1, 0),
+                new Mix("UNPAID", 0L, 0L, 1, 0, 0, 0),
+                new Mix("PARTIAL", 10_000L, 7_000L, 0, 1, 0, 0),
+                new Mix("PAID", null, null, 0, 0, 0, 1),
+                new Mix("REFUNDED", null, null, 0, 0, 0, 0),
+                new Mix("CANCELLED", null, null, 0, 0, 0, 0));
+        Long payment = undecidedPayment("구본아");
+        change(payment, "CANCELLED", null, null);
+        Counts before = counts();
+
+        // when
+        List<Counts> found = new ArrayList<>();
+        List<Boolean> listedAsPartial = new ArrayList<>();
+        for (Mix mix : mixes) {
+            change(payment, mix.status(), mix.selfPay(), mix.remain());
+            found.add(counts());
+            listedAsPartial.add(isListed(payment, "status=PARTIAL&amountUndecided=true"));
+        }
+
+        // then
+        assertThat(found).isEqualTo(mixes.stream().map(mix -> before.plus(mix.unpaid(), mix.partial(), mix.undecided(), mix.paid())).toList());
+        assertThat(listedAsPartial).containsExactly(false, false, false, true, true, false, false, false, false, false);
+    }
+
+    @Test
+    @DisplayName("금액 미확정 건수와 목록은 다른 병원 직원과 수납 조회 권한이 없는 의사에게 주지 않고 수납을 취소하면 금액 미확정에서 빠져 취소로만 남는다")
+    void countsStayInsideHospitalAndPermission() throws Exception {
+        // given
+        Counts before = counts();
+        Long payment = undecidedPayment("표은솔");
+        String other = token("pay-other-cashier");
+
+        // when
+        JsonNode otherCounts = json.readTree(get("/api/payment/counts", other).body());
+        JsonNode otherList = json.readTree(get("/api/payment?amountUndecided=true", other).body());
+        List<Integer> byDoctor = List.of(get("/api/payment/counts", doctor).statusCode(), get("/api/payment?amountUndecided=true", doctor).statusCode());
+        boolean listed = isListed(payment, UNDECIDED_ONLY);
+        HttpResponse<String> cancelled = post("/api/payment/" + payment + "/cancel", token("pay-admin"), "{\"cancelReason\":\"진료 정정\"}");
+        List<Boolean> listedAfterCancel = List.of(isListed(payment, UNDECIDED_ONLY), isListed(payment, "status=CANCELLED&amountUndecided=true"));
+
+        // then
+        assertThat(otherCounts.toString()).isEqualTo("{\"unpaidCount\":0,\"partialCount\":0,\"amountUndecidedCount\":0}");
+        assertThat(otherList.path("totalElements").asLong(-1)).isZero();
+        assertThat(byDoctor).containsExactly(403, 403);
+        assertThat(listed).isTrue();
+        assertAnswer(cancelled, 200, "결제를 취소했습니다.");
+        assertThat(listedAfterCancel).containsExactly(false, true);
+        assertThat(counts()).isEqualTo(before);
+    }
+
+    private Counts counts() throws Exception {
+        LocalDate today = LocalDate.now();
+        String range = "?startDate=" + today.minusDays(1) + "&endDate=" + today;
+        JsonNode screen = json.readTree(get("/api/payment/counts", cashier).body());
+        JsonNode daily = data("/api/payment/statistics/daily");
+        JsonNode period = data("/api/payment/statistics/period" + range);
+        JsonNode unpaid = data("/api/payment/statistics/unpaid");
+        JsonNode summary = data("/api/payment/analytics/summary" + range);
+        Map<String, JsonNode> byStatus = new HashMap<>();
+        data("/api/payment/analytics/status" + range).forEach(row -> byStatus.put(row.path("paymentStatus").asText(), row));
+
+        Counts listed = new Counts(total(UNPAID_ONLY), total("status=PARTIAL&amountUndecided=false"), total(UNDECIDED_ONLY), total("status=PAID"));
+        assertThat(List.of(screen.path("unpaidCount").asLong(-1), screen.path("partialCount").asLong(-1), screen.path("amountUndecidedCount").asLong(-1)))
+                .as("화면 건수").containsExactly(listed.unpaid(), listed.partial(), listed.undecided());
+        assertThat(statistics(daily)).as("일별 통계").isEqualTo(listed);
+        assertThat(statistics(period)).as("기간별 통계").isEqualTo(listed);
+        assertThat(List.of(unpaid.path("count").asLong(-1), unpaid.path("amountUndecidedCount").asLong(-1)))
+                .as("미납 통계").containsExactly(listed.unpaid() + listed.partial(), listed.undecided());
+        assertThat(new Counts(rows(byStatus, "UNPAID"), rows(byStatus, "PARTIAL"), rows(byStatus, "AMOUNT_UNDECIDED"), rows(byStatus, "PAID")))
+                .as("상태별 분석").isEqualTo(listed);
+        for (String field : List.of("paymentCount", "totalAmount", "unpaidAmount")) {
+            assertThat(byStatus.values().stream().mapToLong(row -> row.path(field).asLong()).sum()).as("분석 합계 " + field)
+                    .isEqualTo(summary.path(field).asLong(-1));
+        }
+        assertThat(byStatus.getOrDefault("AMOUNT_UNDECIDED", MissingNode.getInstance()).path("unpaidAmount").asLong()).isZero();
+        return listed;
+    }
+
+    private static Counts statistics(JsonNode data) {
+        JsonNode states = data.path("statusStatistics");
+        long undecided = data.path("amountUndecidedCount").asLong(-1);
+        long sum = undecided;
+        for (JsonNode count : states) {
+            sum += count.asLong();
+        }
+        assertThat(sum).as("상태별 건수와 금액 미확정의 합").isEqualTo(data.path("count").asLong(-1));
+        return new Counts(states.path("UNPAID").asLong(), states.path("PARTIAL").asLong(), undecided, states.path("PAID").asLong());
+    }
+
+    private static long rows(Map<String, JsonNode> byStatus, String status) {
+        return byStatus.getOrDefault(status, MissingNode.getInstance()).path("paymentCount").asLong();
+    }
+
+    private JsonNode data(String path) throws Exception {
+        HttpResponse<String> response = get(path, cashier);
+        assertThat(response.statusCode()).as(path).isEqualTo(200);
+        return json.readTree(response.body()).path("data");
+    }
+
+    private JsonNode list(String condition) throws Exception {
+        return json.readTree(get("/api/payment?size=500&sort=paymentId,desc&" + condition, cashier).body());
+    }
+
+    private long total(String condition) throws Exception {
+        return list(condition).path("totalElements").asLong(-1);
+    }
+
+    private boolean isListed(Long payment, String condition) throws Exception {
+        for (JsonNode row : list(condition).path("content")) {
+            if (row.path("paymentId").asLong() == payment) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String typeGuide(String qualification, String problem, String supported) {
+        return "400 " + qualification + " 자격은 있지만 " + problem + " 본인부담금을 계산할 수 없고 수납도 할 수 없습니다. 다시 시도해도 풀리지 않습니다. 공단 자격 조회에서 이 환자의 "
+                + qualification + " 종류를 확인한 뒤 환자번호와 함께 시스템 관리자에게 알려 주세요. 종류가 바로잡히면 다시 수납할 수 있습니다. 계산할 수 있는 종류는 " + supported + "입니다.";
+    }
+
     private static String notice(String reason, String selfPay, String remain) {
         return reason + " 본인부담은 " + selfPay + "이고 받을 금액은 " + remain + "입니다. 금액을 확인한 뒤 다시 수납해 주세요.";
     }
@@ -1102,6 +1290,11 @@ class PaymentQualificationRecoveryMySqlTest {
 
     private Long treatmentOf(Long payment) {
         return jdbc.queryForObject("SELECT treatment_id FROM payment WHERE payment_id = ?", Long.class, payment);
+    }
+
+    private void change(Long payment, String status, Long selfPay, Long remain) {
+        assertThat(jdbc.update("UPDATE payment SET payment_status = ?, payment_self_pay = ?, payment_remain_money = ? WHERE payment_id = ?",
+                status, selfPay, remain, payment)).isEqualTo(1);
     }
 
     private Long undecidedPayment(String patientName) throws Exception {

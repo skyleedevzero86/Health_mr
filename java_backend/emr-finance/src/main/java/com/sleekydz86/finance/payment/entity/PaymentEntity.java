@@ -333,6 +333,11 @@ public class PaymentEntity extends BaseEntity {
         return this.paymentStatus == PaymentStatus.REFUNDED;
     }
 
+    public boolean isAmountUndecided() {
+        return (isUnpaid() || isPartial())
+                && (getPaymentSelfPayValue() == null || getPaymentRemainMoneyValue() == null);
+    }
+
     public Long getPaymentTotalAmountValue() {
         return paymentTotalAmount != null ? paymentTotalAmount.getValue() : null;
     }

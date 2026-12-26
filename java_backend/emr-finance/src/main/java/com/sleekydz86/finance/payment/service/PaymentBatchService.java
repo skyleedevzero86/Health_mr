@@ -30,7 +30,7 @@ public class PaymentBatchService {
 
         try {
 
-            List<PaymentEntity> unpaidPayments = paymentRepository.findAll().stream()
+            List<PaymentEntity> openPayments = paymentRepository.findAll().stream()
                     .filter(p -> p.getPaymentStatus() == PaymentStatus.UNPAID ||
                             p.getPaymentStatus() == PaymentStatus.PARTIAL)
                     .filter(p -> {
@@ -42,8 +42,11 @@ public class PaymentBatchService {
                         return false;
                     })
                     .toList();
+            List<PaymentEntity> unpaidPayments = openPayments.stream()
+                    .filter(p -> !p.isAmountUndecided())
+                    .toList();
 
-            log.info("미납 결제 건수: {}", unpaidPayments.size());
+            log.info("미납 결제 건수: {} 금액 미확정 건수: {}", unpaidPayments.size(), openPayments.size() - unpaidPayments.size());
 
 
             for (PaymentEntity payment : unpaidPayments) {

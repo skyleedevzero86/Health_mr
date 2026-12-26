@@ -33,6 +33,8 @@ import java.util.Map;
 public class PaymentAnalyticsStatisticsController {
 
     private static final String SOURCE_TABLE = "analytics_payment_daily";
+    private static final String UNDECIDED_RULE = "본인 부담금이 정해지지 않은 수납은 미수납에 넣지 않고 상태를 AMOUNT_UNDECIDED 로 적어 따로 센다. "
+            + "ClickHouse 자료로 통계를 내는 환경에서는 나누지 못해 미수납에 함께 들어간다";
     private static final String MESSAGE_SUMMARY = "\uACB0\uC81C \uC694\uC57D \uD1B5\uACC4\uB97C \uC870\uD68C\uD588\uC2B5\uB2C8\uB2E4.";
     private static final String MESSAGE_DAILY = "\uC77C\uBCC4 \uACB0\uC81C \uD1B5\uACC4\uB97C \uC870\uD68C\uD588\uC2B5\uB2C8\uB2E4.";
     private static final String MESSAGE_STATUS = "\uACB0\uC81C \uC0C1\uD0DC\uBCC4 \uD1B5\uACC4\uB97C \uC870\uD68C\uD588\uC2B5\uB2C8\uB2E4.";
@@ -99,7 +101,7 @@ public class PaymentAnalyticsStatisticsController {
                 "data", response));
     }
 
-    @Operation(summary = "상태별 수납 통계 조회")
+    @Operation(summary = "상태별 수납 통계 조회", description = UNDECIDED_RULE)
     @GetMapping("/status")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getStatusStatistics(
@@ -164,7 +166,7 @@ public class PaymentAnalyticsStatisticsController {
                 null);
     }
 
-    @Operation(summary = "상태별 수납 통계 엑셀 내려받기")
+    @Operation(summary = "상태별 수납 통계 엑셀 내려받기", description = UNDECIDED_RULE)
     @GetMapping("/export/status")
     @AuthRole({ "STAFF", "ADMIN" })
     public void exportStatusStatistics(

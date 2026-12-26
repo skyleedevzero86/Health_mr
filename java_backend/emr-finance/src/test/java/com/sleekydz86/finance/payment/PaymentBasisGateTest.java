@@ -5,6 +5,7 @@ import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.finance.common.valueobject.Money;
 import com.sleekydz86.finance.payment.entity.RecalculationIssueStatus;
 import com.sleekydz86.finance.payment.exception.PaymentAmountCheckException;
+import com.sleekydz86.finance.payment.exception.QualificationTypeException;
 import com.sleekydz86.finance.payment.repository.PaymentRecalculationIssueRepository;
 import com.sleekydz86.finance.payment.repository.PaymentRecalculationIssueRepository.QualificationWait;
 import com.sleekydz86.finance.payment.service.PaymentBasisGate;
@@ -75,6 +76,19 @@ class PaymentBasisGateTest {
         // when & then
         assertRefused("자격 정보를 확인하지 못해 아직 수납할 수 없습니다. 잠시 뒤 다시 시도해 주세요.");
         verify(recalculation).recalculate(5L);
+    }
+
+    @Test
+    @DisplayName("자격은 있지만 종류를 알 수 없어 막히면 잠시 뒤 다시 시도하라고 하지 않고 막힌 까닭을 그대로 말한다")
+    void unknownTypeTellsReasonInsteadOfRetry() {
+        // given
+        String reason = new QualificationTypeException("건강보험", null, "일반과 의원과 약국").getMessage();
+        found(wait(PaymentStatus.UNPAID, RecalculationIssueStatus.PENDING, 0, 0));
+        when(recalculation.recalculate(5L)).thenReturn(Optional.of(reason));
+
+        // when & then
+        assertRefused(reason);
+        assertThat(reason).contains("종류가 비어 있어", "다시 시도해도 풀리지 않습니다", "시스템 관리자에게").doesNotContain("잠시 뒤");
     }
 
     @ParameterizedTest(name = "{0} 확인 기록 {1}")

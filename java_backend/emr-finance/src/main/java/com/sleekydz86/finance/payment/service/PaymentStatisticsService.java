@@ -2,6 +2,7 @@ package com.sleekydz86.finance.payment.service;
 
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.finance.payment.dto.DailyPaymentStatistics;
+import com.sleekydz86.finance.payment.dto.OpenPaymentCounts;
 import com.sleekydz86.finance.payment.dto.PeriodPaymentStatistics;
 import com.sleekydz86.finance.payment.dto.UnpaidPaymentStatistics;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
@@ -51,7 +52,7 @@ public class PaymentStatisticsService {
                 ));
 
         Map<PaymentStatus, Long> statusStatistics = payments.stream()
-                .filter(p -> p.getPaymentStatus() != null)
+                .filter(p -> p.getPaymentStatus() != null && !p.isAmountUndecided())
                 .collect(Collectors.groupingBy(
                         PaymentEntity::getPaymentStatus,
                         Collectors.counting()
@@ -64,6 +65,7 @@ public class PaymentStatisticsService {
                 .paidAmount(paidAmount)
                 .methodStatistics(methodStatistics)
                 .statusStatistics(statusStatistics)
+                .amountUndecidedCount(countUndecided(payments))
                 .build();
     }
 
@@ -91,7 +93,7 @@ public class PaymentStatisticsService {
 
 
         Map<PaymentStatus, Long> statusStatistics = payments.stream()
-                .filter(p -> p.getPaymentStatus() != null)
+                .filter(p -> p.getPaymentStatus() != null && !p.isAmountUndecided())
                 .collect(Collectors.groupingBy(
                         PaymentEntity::getPaymentStatus,
                         Collectors.counting()
@@ -113,15 +115,20 @@ public class PaymentStatisticsService {
                 .paidAmount(paidAmount)
                 .methodStatistics(methodStatistics)
                 .statusStatistics(statusStatistics)
+                .amountUndecidedCount(countUndecided(payments))
                 .patientStatistics(patientStatistics)
                 .build();
     }
 
     public UnpaidPaymentStatistics getUnpaidStatistics() {
-        List<PaymentEntity> unpaidPayments =
+        List<PaymentEntity> openPayments =
                 paymentRepository.findByStatusAndInttCd(PaymentStatus.UNPAID, TenantContext.requireTenantId());
 
-        unpaidPayments.addAll(paymentRepository.findByStatusAndInttCd(PaymentStatus.PARTIAL, TenantContext.requireTenantId()));
+        openPayments.addAll(paymentRepository.findByStatusAndInttCd(PaymentStatus.PARTIAL, TenantContext.requireTenantId()));
+
+        List<PaymentEntity> unpaidPayments = openPayments.stream()
+                .filter(p -> !p.isAmountUndecided())
+                .toList();
 
         long count = unpaidPayments.size();
         long totalUnpaidAmount = unpaidPayments.stream()
@@ -138,9 +145,18 @@ public class PaymentStatisticsService {
 
         return UnpaidPaymentStatistics.builder()
                 .count(count)
+                .amountUndecidedCount(countUndecided(openPayments))
                 .totalUnpaidAmount(totalUnpaidAmount)
                 .patientStatistics(patientStatistics)
                 .build();
+    }
+
+    public OpenPaymentCounts getOpenPaymentCounts() {
+        return paymentRepository.countOpenByInttCd(TenantContext.requireTenantId());
+    }
+
+    private static long countUndecided(List<PaymentEntity> payments) {
+        return payments.stream().filter(PaymentEntity::isAmountUndecided).count();
     }
 }
 

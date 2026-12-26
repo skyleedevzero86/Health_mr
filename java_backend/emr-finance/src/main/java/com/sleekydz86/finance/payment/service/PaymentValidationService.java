@@ -55,7 +55,8 @@ public class PaymentValidationService {
         Long selfPay = payment.getPaymentSelfPayValue();
         Long remainMoney = payment.getPaymentRemainMoneyValue();
         if (selfPay == null || remainMoney == null) {
-            throw new BusinessException("본인부담금이 아직 정해지지 않아 수납할 수 없습니다. 잠시 뒤 다시 시도해 주세요.");
+            throw new BusinessException("본인부담금이 정해지지 않아 수납할 수 없습니다. 자격 확인을 기다리는 기록이 없어 다시 시도해도 풀리지 않습니다. "
+                    + "수납 번호를 시스템 관리자에게 알려 주세요.");
         }
         if (selfPay.equals(confirmedSelfPay) && remainMoney.equals(confirmedRemainMoney)) {
             return;

@@ -31,49 +31,49 @@ public class PaymentRecalculationService {
     private final EntityManager entityManager;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
-    public void recalculate(Long treatmentId) {
+    public Optional<String> recalculate(Long treatmentId) {
         PaymentEntity payment = paymentRepository.findByTreatmentEntity_TreatmentId(treatmentId).orElse(null);
         if (payment == null || !isOpenToRecalculation(payment)) {
-            return;
+            return Optional.empty();
         }
         if (payment.getInttCd() == null || payment.getInttCd().equals(TenantContext.getTenantId())) {
-            apply(payment, treatmentId);
-            return;
+            return apply(payment, treatmentId);
         }
         TenantContext.clear();
         TenantContext.setTenantIds(List.of(payment.getInttCd()));
         TenantContext.setTenantId(payment.getInttCd());
         try {
-            apply(payment, treatmentId);
+            return apply(payment, treatmentId);
         } finally {
             TenantContext.clear();
         }
     }
 
-    private void apply(PaymentEntity payment, Long treatmentId) {
+    private Optional<String> apply(PaymentEntity payment, Long treatmentId) {
         boolean undecided = !payment.hasCalculationBasis() && canStillDecideBasis(payment);
-        Optional<PaymentCalculationService.Rates> late = undecided
+        PaymentCalculationService.RateLookup lookup = undecided
                 ? paymentCalculationService.tryVerifiedRates(payment.getPatientEntity())
-                : Optional.empty();
+                : PaymentCalculationService.RateLookup.UNCONFIRMED;
+        Optional<PaymentCalculationService.Rates> late = lookup.rates();
 
         entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
         if (!isOpenToRecalculation(payment)) {
-            return;
+            return Optional.empty();
         }
         if (undecided && late.isEmpty() && !payment.hasCalculationBasis()) {
             issueService.record(payment, RecalculationIssueReason.QUALIFICATION_FAILED);
-            return;
+            return lookup.typeProblem();
         }
         if (payment.isAmountCheckRequired()) {
             issueService.record(payment, RecalculationIssueReason.AMOUNT_CHECK_REQUIRED);
-            return;
+            return Optional.empty();
         }
         if (late.isPresent() && canStillDecideBasis(payment)) {
             payment.recordCalculationBasis(late.get().selfPayRate(), late.get().discountRate());
         }
         if (!payment.hasCalculationBasis()) {
             issueService.record(payment, RecalculationIssueReason.BASIS_UNKNOWN);
-            return;
+            return Optional.empty();
         }
 
         PaymentCalculationResult result = paymentCalculationService.calculate(
@@ -94,6 +94,7 @@ public class PaymentRecalculationService {
         issueService.resolve(payment.getPaymentId());
         paymentService.afterRecalculation(payment, completed);
         log.info("결제 금액 재계산 완료: PaymentId={}, TreatmentId={}", payment.getPaymentId(), treatmentId);
+        return Optional.empty();
     }
 
     private boolean canStillDecideBasis(PaymentEntity payment) {

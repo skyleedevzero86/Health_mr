@@ -44,14 +44,25 @@ public class MySqlPaymentStatisticsRepository {
 
     private static final String PAYMENT_STATUS_SQL = """
             SELECT
-                payment_status,
-                SUM(payment_count) AS payment_count,
-                SUM(total_amount) AS total_amount,
-                SUM(unpaid_amount) AS unpaid_amount
-            FROM analytics_payment_daily
-            WHERE metric_date BETWEEN :startDate AND :endDate
-              AND intt_cd = :inttCd
-            GROUP BY payment_status
+                s.payment_status,
+                COUNT(*) AS payment_count,
+                COALESCE(SUM(s.total_amount), 0) AS total_amount,
+                COALESCE(SUM(s.unpaid_amount), 0) AS unpaid_amount
+            FROM (
+                SELECT
+                    CASE
+                        WHEN p.payment_status IN ('UNPAID', 'PARTIAL')
+                         AND (p.payment_self_pay IS NULL OR p.payment_remain_money IS NULL) THEN 'AMOUNT_UNDECIDED'
+                        ELSE p.payment_status
+                    END AS payment_status,
+                    p.payment_total_amount AS total_amount,
+                    CASE WHEN p.payment_status IN ('UNPAID', 'PARTIAL') THEN p.payment_remain_money ELSE 0 END AS unpaid_amount
+                FROM payment p
+                WHERE p.payment_date >= :startDate
+                  AND p.payment_date < DATE_ADD(:endDate, INTERVAL 1 DAY)
+                  AND p.intt_cd = :inttCd
+            ) s
+            GROUP BY s.payment_status
             ORDER BY total_amount DESC, payment_status ASC
             """;
 

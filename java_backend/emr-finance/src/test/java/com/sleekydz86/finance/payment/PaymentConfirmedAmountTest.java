@@ -95,7 +95,8 @@ class PaymentConfirmedAmountTest {
 
         // when & then
         assertThatThrownBy(() -> validation.validateConfirmedAmount(payment, selfPay, remain)).isInstanceOf(BusinessException.class)
-                .hasMessage("본인부담금이 아직 정해지지 않아 수납할 수 없습니다. 잠시 뒤 다시 시도해 주세요.");
+                .hasMessage("본인부담금이 정해지지 않아 수납할 수 없습니다. 자격 확인을 기다리는 기록이 없어 다시 시도해도 풀리지 않습니다. "
+                        + "수납 번호를 시스템 관리자에게 알려 주세요.");
     }
 
     @ParameterizedTest(name = "이번에 받을 금액 {0}")

@@ -3691,7 +3691,7 @@ class CrossInstitutionAccessMySqlTest {
         });
 
         // then
-        assertThat(delegated.get(true).size() + delegated.get(false).size()).isEqualTo(44);
+        assertThat(delegated.get(true).size() + delegated.get(false).size()).isEqualTo(45);
         assertThat(delegated.get(false)).isNotEmpty();
         delegated.forEach((read, methods) -> assertThat(methods).allSatisfy(method -> {
             var rule = method.getMethodAnnotation(com.sleekydz86.core.common.annotation.AuthRole.class);

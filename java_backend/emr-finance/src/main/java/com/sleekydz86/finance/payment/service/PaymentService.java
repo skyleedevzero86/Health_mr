@@ -94,7 +94,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         }
         PatientEntity patient = patientService.getPatientInInstitution(patientNo);
 
-        Optional<PaymentCalculationService.Rates> basis = paymentCalculationService.tryVerifiedRates(patient);
+        Optional<PaymentCalculationService.Rates> basis = paymentCalculationService.tryVerifiedRates(patient).rates();
         Long totalAmount = paymentCalculationService.currentTotal(treatment.getTreatmentId());
         Optional<PaymentCalculationResult> decided = basis.map(rates -> paymentCalculationService.calculate(totalAmount, rates));
 
@@ -177,6 +177,16 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     public Page<PaymentResponse> readPaymentsByStatus(Long userId, PaymentStatus status, Pageable pageable, String reason) {
         Page<PaymentResponse> payments = getPaymentsByStatus(status, pageable);
         auditService.logRead(userId, "Payment", "status:" + status, reason);
+        return payments;
+    }
+
+    @Transactional
+    public Page<PaymentResponse> readOpenPayments(Long userId, PaymentStatus status, boolean amountUndecided, Pageable pageable, String reason) {
+        List<PaymentStatus> statuses = status != null ? List.of(status) : List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL);
+        Page<PaymentResponse> payments = paymentRepository
+                .findOpenByAmountUndecided(statuses, TenantContext.requireTenantId(), amountUndecided, pageable)
+                .map(PaymentResponse::from);
+        auditService.logRead(userId, "Payment", "status:" + statuses + " amount-undecided:" + amountUndecided, reason);
         return payments;
     }
 

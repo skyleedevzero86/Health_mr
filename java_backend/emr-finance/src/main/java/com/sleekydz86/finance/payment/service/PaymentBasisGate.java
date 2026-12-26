@@ -16,6 +16,8 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class PaymentBasisGate {
 
+    private static final String LOOKUP_FAILED = "자격 정보를 확인하지 못해 아직 수납할 수 없습니다. 잠시 뒤 다시 시도해 주세요.";
+
     private final PaymentRecalculationIssueRepository issueRepository;
     private final PaymentRecalculationService recalculationService;
 
@@ -30,10 +32,10 @@ public class PaymentBasisGate {
         if (!isPending(wait)) {
             return;
         }
-        recalculationService.recalculate(wait.getTreatmentId());
+        Optional<String> typeProblem = recalculationService.recalculate(wait.getTreatmentId());
         QualificationWait decided = findWait(paymentId).orElse(wait);
         if (isPending(decided)) {
-            throw new BusinessException("자격 정보를 확인하지 못해 아직 수납할 수 없습니다. 잠시 뒤 다시 시도해 주세요.");
+            throw new BusinessException(typeProblem.orElse(LOOKUP_FAILED));
         }
         throw new PaymentAmountCheckException("자격을 확인해 금액을 다시 계산했습니다.", decided.getPaymentStatus(),
                 decided.getTotalAmount(), decided.getSelfPay(), decided.getCurrentMoney(), decided.getRemainMoney());

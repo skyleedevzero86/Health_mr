@@ -8,6 +8,7 @@ import com.sleekydz86.finance.contract.entity.ContractRelayEntity;
 import com.sleekydz86.finance.contract.repository.ContractRelayRepository;
 import com.sleekydz86.finance.medicalfee.repository.MedicalFeeRepository;
 import com.sleekydz86.finance.payment.dto.PaymentCalculationResult;
+import com.sleekydz86.finance.payment.exception.QualificationTypeException;
 import com.sleekydz86.finance.qualification.dto.AllQualificationsResponse;
 import com.sleekydz86.finance.qualification.service.QualificationService;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,10 @@ public class PaymentCalculationService {
     public record Rates(double selfPayRate, long discountRate) {
     }
 
+    public record RateLookup(Optional<Rates> rates, Optional<String> typeProblem) {
+        static final RateLookup UNCONFIRMED = new RateLookup(Optional.empty(), Optional.empty());
+    }
+
     public PaymentCalculationResult calculatePaymentAmount(TreatmentEntity treatment, PatientEntity patient) {
         AllQualificationsResponse qualifications = qualificationService.getAllQualifications(patient.getPatientNoValue())
                 .onErrorMap(error -> new BusinessException(QUALIFICATION_UNKNOWN, error))
@@ -50,12 +55,15 @@ public class PaymentCalculationService {
                 findContractDiscountRate(patient.getPatientNoValue()));
     }
 
-    public Optional<Rates> tryVerifiedRates(PatientEntity patient) {
+    public RateLookup tryVerifiedRates(PatientEntity patient) {
         try {
-            return Optional.of(verifiedRates(patient));
+            return new RateLookup(Optional.of(verifiedRates(patient)), Optional.empty());
+        } catch (QualificationTypeException exception) {
+            log.warn("자격은 있지만 종류를 알 수 없어 금액을 정하지 못했습니다");
+            return new RateLookup(Optional.empty(), Optional.of(exception.getMessage()));
         } catch (RuntimeException exception) {
             log.warn("자격 정보를 확인하지 못했습니다", exception);
-            return Optional.empty();
+            return RateLookup.UNCONFIRMED;
         }
     }
 
@@ -99,7 +107,7 @@ public class PaymentCalculationService {
             } else if ("2종".equals(type)) {
                 return 0.05;
             }
-            throw new BusinessException("의료급여 종류를 확인할 수 없어 금액을 계산할 수 없습니다.");
+            throw new QualificationTypeException("의료급여", type, "1종과 2종");
         }
 
         if (qualifications.getHealthInsurance() != null &&
@@ -112,7 +120,7 @@ public class PaymentCalculationService {
             } else if ("약국".equals(type)) {
                 return 0.5;
             }
-            throw new BusinessException("건강보험 종류를 확인할 수 없어 금액을 계산할 수 없습니다.");
+            throw new QualificationTypeException("건강보험", type, "일반과 의원과 약국");
         }
 
         return 1.0;
