@@ -4,6 +4,7 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
+import com.sleekydz86.core.security.jwt.CustomErrorResponse;
 import com.sleekydz86.finance.payment.dto.DailyPaymentStatistics;
 import com.sleekydz86.finance.payment.dto.PaymentCalculationResult;
 import com.sleekydz86.finance.payment.dto.PaymentCancelRequest;
@@ -16,6 +17,7 @@ import com.sleekydz86.finance.payment.dto.PaymentUpdateRequest;
 import com.sleekydz86.finance.payment.dto.PeriodPaymentStatistics;
 import com.sleekydz86.finance.payment.dto.UnpaidPaymentStatistics;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
+import com.sleekydz86.finance.payment.exception.PaymentAmountCheckException;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.payment.service.PaymentRegistrationService;
 import com.sleekydz86.finance.payment.service.PaymentService;
@@ -27,6 +29,7 @@ import com.sleekydz86.finance.type.PaymentStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -35,6 +38,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -59,6 +63,11 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class PaymentController {
 
+    private static final String AMOUNT_CHECK_RULE = "직원이 화면에서 확인한 본인부담금을 confirmedSelfPay 에 미수 잔액을 confirmedRemainMoney 에 담는다. "
+            + "수납 직전의 금액과 둘 다 같아야 돈을 받는다. 보내지 않거나 하나라도 다르면 받은 기록을 남기지 않고 409 와 오류 코드 "
+            + PaymentAmountCheckException.CODE + " 로 답하며 details 에 지금 금액을 담는다. 직원이 새 금액을 확인한 뒤 그 금액으로 다시 요청해야 한다. "
+            + "자격을 확인하지 못해 금액이 비어 있던 수납은 자격을 먼저 다시 확인한다. 확인하지 못하면 400 으로 막고 확인되면 금액만 정한 뒤 409 로 새 금액을 알린다";
+
     private final PaymentService paymentService;
     private final PaymentStatisticsService paymentStatisticsService;
     private final ExcelExportService excelExportService;
@@ -68,7 +77,7 @@ public class PaymentController {
     private final PaymentBasisGate paymentBasisGate;
 
     @Operation(summary = "수납 등록",
-            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다")
+            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다. 자격이나 금액을 정하는 자격의 종류를 확인하지 못하면 본인 부담금과 보험 부담금과 남은 금액을 비워 두고 등록하며 확인될 때까지 수납할 수 없다")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_REGISTER"})
@@ -82,7 +91,8 @@ public class PaymentController {
                 "data", response));
     }
 
-    @Operation(summary = "수납 상세 조회")
+    @Operation(summary = "수납 상세 조회",
+            description = "본인 부담금과 보험 부담금과 남은 금액이 비어 있으면 자격을 아직 확인하지 못한 수납이다")
     @GetMapping("/{paymentId}")
     @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> getPayment(
@@ -95,7 +105,8 @@ public class PaymentController {
                 "data", response));
     }
 
-    @Operation(summary = "수납 목록 조회")
+    @Operation(summary = "수납 목록 조회",
+            description = "본인 부담금과 보험 부담금과 남은 금액이 비어 있으면 자격을 아직 확인하지 못한 수납이다")
     @GetMapping
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Page<PaymentResponse>> getAllPayments(
@@ -194,7 +205,8 @@ public class PaymentController {
     }
 
     @Operation(summary = "수납 입력",
-            description = "받은 금액과 결제 수단을 적는다. 원무도 CASH_COLLECT 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
+            description = "이번에 받을 금액과 결제 수단을 적는다. 이번에 받을 금액은 0원보다 크고 미수 잔액보다 작아야 한다. 원무도 CASH_COLLECT 권한이 있어야 한다. 시스템 관리자는 없어도 된다. "
+                    + AMOUNT_CHECK_RULE)
     @PutMapping("/{paymentId}")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "CASH_COLLECT"})
     public ResponseEntity<Map<String, Object>> updatePayment(
@@ -210,7 +222,7 @@ public class PaymentController {
     }
 
     @Operation(summary = "수납 완료",
-            description = "원무도 PAYMENT_COMPLETE 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
+            description = "원무도 PAYMENT_COMPLETE 권한이 있어야 한다. 시스템 관리자는 없어도 된다. " + AMOUNT_CHECK_RULE)
     @PostMapping("/{paymentId}/complete")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_COMPLETE"})
     public ResponseEntity<Map<String, Object>> completePayment(
@@ -224,6 +236,12 @@ public class PaymentController {
         return ResponseEntity.ok(Map.of(
                 "message", message,
                 "data", response));
+    }
+
+    @ExceptionHandler(PaymentAmountCheckException.class)
+    public ResponseEntity<CustomErrorResponse> askToCheckAmount(PaymentAmountCheckException notice, HttpServletRequest request) {
+        return ResponseEntity.status(notice.getHttpStatus()).body(CustomErrorResponse.of(notice.getHttpStatus(), notice.getMessage(),
+                PaymentAmountCheckException.CODE, request.getRequestURI(), notice.getAmounts()));
     }
 
     @Operation(summary = "수납 취소",
@@ -257,7 +275,8 @@ public class PaymentController {
                 "data", response));
     }
 
-    @Operation(summary = "받을 금액 계산")
+    @Operation(summary = "받을 금액 계산",
+            description = "하루 안에 확인해 저장한 자격이 있으면 그 값을 쓰고 없으면 새로 조회한다. 자격을 확인하지 못하거나 자격은 있는데 금액을 정하는 종류가 비어 있거나 모르는 값이면 전액 본인 부담으로 계산하지 않고 400 으로 답한다")
     @GetMapping("/calculate")
     @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})
     public ResponseEntity<Map<String, Object>> calculatePaymentAmount(
@@ -295,7 +314,8 @@ public class PaymentController {
                 "data", statistics));
     }
 
-    @Operation(summary = "미납 통계 조회")
+    @Operation(summary = "미납 통계 조회",
+            description = "본인 부담금이 정해지지 않은 수납은 건수에는 들어가지만 미납 금액에는 더하지 않는다")
     @GetMapping("/statistics/unpaid")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getUnpaidStatistics() {
@@ -305,7 +325,8 @@ public class PaymentController {
                 "data", statistics));
     }
 
-    @Operation(summary = "수납 목록 엑셀 내려받기")
+    @Operation(summary = "수납 목록 엑셀 내려받기",
+            description = "본인 부담금이 정해지지 않은 수납은 금액을 0 이 아니라 빈칸으로 적는다")
     @GetMapping("/export")
     @AuthRole({ "STAFF", "ADMIN" })
     public void exportPayments(
@@ -342,10 +363,10 @@ public class PaymentController {
                     row.put("진료ID", payment.getTreatmentEntity() != null ? payment.getTreatmentEntity().getTreatmentId() : "");
                     row.put("결제상태", payment.getPaymentStatus() != null ? payment.getPaymentStatus().name() : "");
                     row.put("총금액", payment.getPaymentTotalAmount() != null ? payment.getPaymentTotalAmount() : 0);
-                    row.put("본인부담금", payment.getPaymentSelfPay() != null ? payment.getPaymentSelfPay() : 0);
-                    row.put("보험금", payment.getPaymentInsuranceMoney() != null ? payment.getPaymentInsuranceMoney() : 0);
+                    row.put("본인부담금", payment.getPaymentSelfPay() != null ? payment.getPaymentSelfPay() : "");
+                    row.put("보험금", payment.getPaymentInsuranceMoney() != null ? payment.getPaymentInsuranceMoney() : "");
                     row.put("현재수납금", payment.getPaymentCurrentMoney() != null ? payment.getPaymentCurrentMoney() : 0);
-                    row.put("잔여수납금", payment.getPaymentRemainMoney() != null ? payment.getPaymentRemainMoney() : 0);
+                    row.put("잔여수납금", payment.getPaymentRemainMoney() != null ? payment.getPaymentRemainMoney() : "");
                     row.put("결제수단", payment.getPaymentMethod() != null ? payment.getPaymentMethod().name() : "");
                     row.put("결제일시", payment.getPaymentDate() != null ? payment.getPaymentDate().toString() : "");
                     return row;

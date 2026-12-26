@@ -518,6 +518,8 @@ class AiOutageAndDataQualityMySqlIntegrationTest {
         request.setPaymentMethod(PaymentMethod.CARD);
         request.setApprovalNumber("approval");
         request.setCardCompany("test-card");
+        request.setConfirmedSelfPay(10000L);
+        request.setConfirmedRemainMoney(10000L);
         return request;
     }
 

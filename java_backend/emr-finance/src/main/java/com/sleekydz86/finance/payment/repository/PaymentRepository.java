@@ -114,7 +114,8 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
             + "p.paymentDate = :paidAt, p.approvalDate = :paidAt, "
             + "p.paymentCurrentMoney.value = p.paymentSelfPay.value, "
             + "p.paymentRemainMoney.value = 0, p.receivedChecked = true, p.completionNotifiedAt = coalesce(p.completionNotifiedAt, :paidAt) "
-            + "where p.paymentId = :paymentId and p.inttCd = :inttCd and p.paymentStatus in :openStatuses")
+            + "where p.paymentId = :paymentId and p.inttCd = :inttCd and p.paymentStatus in :openStatuses "
+            + "and p.paymentSelfPay.value = :confirmedSelfPay and p.paymentRemainMoney.value = :confirmedRemainMoney")
     int markPaidIfOpen(
             @Param("paymentId") Long paymentId,
             @Param("paidStatus") PaymentStatus paidStatus,
@@ -123,7 +124,9 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
             @Param("cardCompany") String cardCompany,
             @Param("paidAt") LocalDateTime paidAt,
             @Param("openStatuses") List<PaymentStatus> openStatuses,
-            @Param("inttCd") String inttCd);
+            @Param("inttCd") String inttCd,
+            @Param("confirmedSelfPay") Long confirmedSelfPay,
+            @Param("confirmedRemainMoney") Long confirmedRemainMoney);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update Payment p set p.paymentStatus = :cancelledStatus, p.cancelReason = :reason "

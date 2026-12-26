@@ -5551,7 +5551,7 @@ class CrossInstitutionAccessMySqlTest {
                 server.createContext("/", exchange -> {
                     stub.hits.computeIfAbsent(exchange.getRequestURI().getPath(), key -> new AtomicInteger()).incrementAndGet();
                     exchange.getRequestBody().readAllBytes();
-                    byte[] reply = "{\"status\":\"SYNTHETIC\"}".getBytes(StandardCharsets.UTF_8);
+                    byte[] reply = "{\"eligible\":false}".getBytes(StandardCharsets.UTF_8);
                     exchange.getResponseHeaders().add("Content-Type", "application/json");
                     exchange.sendResponseHeaders(200, reply.length);
                     try (OutputStream out = exchange.getResponseBody()) {

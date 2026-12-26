@@ -81,7 +81,7 @@ class PaymentUpdateAfterCommitTest {
         when(paymentRepository.save(payment)).thenReturn(payment);
 
         // when
-        PaymentResponse response = service.updatePayment(1L, new PaymentUpdateRequest(3000L, PaymentMethod.CARD));
+        PaymentResponse response = service.updatePayment(1L, new PaymentUpdateRequest(3000L, PaymentMethod.CARD, 10000L, 10000L));
 
         // then
         assertThat(response).isNotNull();
@@ -100,7 +100,7 @@ class PaymentUpdateAfterCommitTest {
         when(redisTemplate.delete(anyString())).thenThrow(new DataAccessResourceFailureException("redis down"));
 
         // when
-        PaymentResponse response = service.updatePayment(1L, new PaymentUpdateRequest(3000L, PaymentMethod.CARD));
+        PaymentResponse response = service.updatePayment(1L, new PaymentUpdateRequest(3000L, PaymentMethod.CARD, 10000L, 10000L));
         commit();
 
         // then
@@ -118,7 +118,7 @@ class PaymentUpdateAfterCommitTest {
         when(paymentRepository.save(payment)).thenReturn(payment);
 
         // when
-        service.updatePayment(1L, new PaymentUpdateRequest(3000L, PaymentMethod.CARD));
+        service.updatePayment(1L, new PaymentUpdateRequest(3000L, PaymentMethod.CARD, 10000L, 10000L));
 
         // then
         verify(redisTemplate).delete("payment:T001:1");

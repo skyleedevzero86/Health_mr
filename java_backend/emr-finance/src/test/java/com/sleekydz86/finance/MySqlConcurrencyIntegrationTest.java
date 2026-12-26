@@ -61,6 +61,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.sleekydz86.finance.payment.dto.PaymentRegisterRequest;
@@ -270,7 +272,7 @@ class MySqlConcurrencyIntegrationTest {
         template.executeWithoutResult(status -> {
             updatedAndStatusInsideTransaction[0] = paymentRepository.markPaidIfOpen(
                     paymentId, PaymentStatus.PAID, com.sleekydz86.finance.type.PaymentMethod.CARD, "other", "card",
-                    LocalDateTime.now(), List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL), "T002");
+                    LocalDateTime.now(), List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL), "T002", 10000L, 10000L);
             updatedAndStatusInsideTransaction[1] = paymentRepository.findById(paymentId)
                     .map(found -> found.getPaymentStatus() == PaymentStatus.PAID ? 1 : 0).orElse(-1);
             status.setRollbackOnly();
@@ -280,6 +282,26 @@ class MySqlConcurrencyIntegrationTest {
         // then
         assertThat(updatedAndStatusInsideTransaction[0]).isZero();
         assertThat(updatedAndStatusInsideTransaction[1]).isZero();
+        assertThat(paymentRepository.findDetailByIdAndInttCd(paymentId, TEST_INSTITUTION).orElseThrow().getPaymentStatus())
+                .isEqualTo(PaymentStatus.UNPAID);
+    }
+
+    @ParameterizedTest(name = "확인한 본인부담 {0} 확인한 미수 잔액 {1}")
+    @CsvSource({"9999, 10000", "10000, 9999", ", 10000", "10000, ", ", "})
+    @DisplayName("확인한 금액이 없거나 다르면 같은 기관에서 갱신 문장을 직접 실행해도 갱신 건수가 0 이다")
+    void markPaidUpdateStatementNeedsConfirmedAmount(Long confirmedSelfPay, Long confirmedRemainMoney) {
+        // given
+        Fixture fixture = createFixture();
+        Long paymentId = savePayment(fixture.treatment(), fixture.patient(), PaymentStatus.UNPAID, 0L, 10000L).getPaymentId();
+        var template = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+
+        // when
+        Integer updated = template.execute(status -> paymentRepository.markPaidIfOpen(
+                paymentId, PaymentStatus.PAID, PaymentMethod.CASH, null, null, LocalDateTime.now(),
+                List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL), TEST_INSTITUTION, confirmedSelfPay, confirmedRemainMoney));
+
+        // then
+        assertThat(updated).isZero();
         assertThat(paymentRepository.findDetailByIdAndInttCd(paymentId, TEST_INSTITUTION).orElseThrow().getPaymentStatus())
                 .isEqualTo(PaymentStatus.UNPAID);
     }
@@ -733,7 +755,7 @@ class MySqlConcurrencyIntegrationTest {
                 Future<PaymentResponse> partial = executor.submit(() -> {
                     ready.countDown();
                     start.await();
-                    return paymentService.updatePayment(paymentId, new PaymentUpdateRequest(3000L, PaymentMethod.CARD));
+                    return paymentService.updatePayment(paymentId, new PaymentUpdateRequest(3000L, PaymentMethod.CARD, 10000L, 10000L));
                 });
                 Future<PaymentResponse> cancel = executor.submit(() -> cancelTogether(paymentId, ready, start));
                 ready.await();
@@ -832,8 +854,12 @@ class MySqlConcurrencyIntegrationTest {
                 .paymentDate(LocalDateTime.now())
                 .build());
 
+        PaymentCompleteRequest request = completeRequest();
+        request.setConfirmedSelfPay(3000L);
+        request.setConfirmedRemainMoney(3000L);
+
         // when
-        PaymentResponse paid = paymentService.completePayment(payment.getPaymentId(), completeRequest());
+        PaymentResponse paid = paymentService.completePayment(payment.getPaymentId(), request);
 
         // then
         assertThat(paid.getPaymentCurrentMoney()).isEqualTo(3000L);
@@ -899,6 +925,8 @@ class MySqlConcurrencyIntegrationTest {
         request.setPaymentMethod(PaymentMethod.CARD);
         request.setApprovalNumber("approval");
         request.setCardCompany("test-card");
+        request.setConfirmedSelfPay(10000L);
+        request.setConfirmedRemainMoney(10000L);
         return request;
     }
 

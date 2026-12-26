@@ -2,6 +2,7 @@ package com.sleekydz86.finance.qualification.service;
 
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.domain.patient.service.PatientService;
 import com.sleekydz86.finance.qualification.dto.AllQualificationsResponse;
@@ -17,8 +18,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 @Slf4j
@@ -28,8 +31,11 @@ public class QualificationService {
     private final PatientService patientService;
     private final RedisTemplate<String, Object> redisTemplate;
     private final AuditService auditService;
-    private static final String CACHE_PREFIX_QUALIFICATION = "qualification:patient:";
+    private static final String CACHE_PREFIX_QUALIFICATION = "qualification:confirmed:";
     private static final long CACHE_TTL_DAYS = 1;
+    private static final Duration LOOKUP_TIMEOUT = Duration.ofSeconds(10);
+    private static final Set<String> HEALTH_INSURANCE_TYPES = Set.of("일반", "의원", "약국");
+    private static final Set<String> MEDICAL_ASSISTANCE_TYPES = Set.of("1종", "2종");
     private WebClient webClient;
 
     public QualificationService(
@@ -90,6 +96,7 @@ public class QualificationService {
                 })
                 .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {
                 })
+                .switchIfEmpty(emptyAnswer())
                 .map(this::mapToHealthInsuranceResponse);
     }
 
@@ -111,6 +118,7 @@ public class QualificationService {
                 })
                 .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {
                 })
+                .switchIfEmpty(emptyAnswer())
                 .map(this::mapToMedicalAssistanceResponse);
     }
 
@@ -132,6 +140,7 @@ public class QualificationService {
                 })
                 .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {
                 })
+                .switchIfEmpty(emptyAnswer())
                 .map(this::mapToBasicLivelihoodResponse);
     }
 
@@ -145,21 +154,14 @@ public class QualificationService {
             return Mono.just(cached);
         }
 
-        return Mono.zip(
-                        getHealthInsuranceInfo(patientNo).onErrorReturn(new HealthInsuranceResponse(false, null, null, null)),
-                        getMedicalAssistanceInfo(patientNo).onErrorReturn(new MedicalAssistanceResponse(false, null, null)),
-                        getBasicLivelihoodInfo(patientNo).onErrorReturn(new BasicLivelihoodResponse(false, null, null)))
-                .map(tuple -> {
-                    AllQualificationsResponse response = new AllQualificationsResponse();
-                    response.setPatientNo(patientNo);
-                    response.setHealthInsurance(tuple.getT1());
-                    response.setMedicalAssistance(tuple.getT2());
-                    response.setBasicLivelihood(tuple.getT3());
-
+        return getVerifiedQualifications(patientNo)
+                .doOnNext(response -> {
+                    if (!hasKnownTypes(response)) {
+                        log.warn("자격은 있지만 종류를 알 수 없어 저장하지 않습니다");
+                        return;
+                    }
                     redisTemplate.opsForValue().set(cacheKey, response, CACHE_TTL_DAYS, TimeUnit.DAYS);
                     log.debug("자격 정보 캐시 저장: PatientNo={}", patientNo);
-
-                    return response;
                 });
     }
 
@@ -178,12 +180,31 @@ public class QualificationService {
                     response.setMedicalAssistance(tuple.getT2());
                     response.setBasicLivelihood(tuple.getT3());
                     return response;
-                });
+                })
+                .timeout(LOOKUP_TIMEOUT);
+    }
+
+    private static boolean hasKnownTypes(AllQualificationsResponse response) {
+        HealthInsuranceResponse health = response.getHealthInsurance();
+        MedicalAssistanceResponse assistance = response.getMedicalAssistance();
+        return (!health.getEligible() || HEALTH_INSURANCE_TYPES.contains(String.valueOf(health.getType())))
+                && (!assistance.getEligible() || MEDICAL_ASSISTANCE_TYPES.contains(String.valueOf(assistance.getType())));
+    }
+
+    private static <T> Mono<T> emptyAnswer() {
+        return Mono.error(() -> new BusinessException("자격 조회 응답에 내용이 없습니다."));
+    }
+
+    private static boolean eligibleOf(Map<String, Object> answer) {
+        if (answer.get("eligible") instanceof Boolean eligible) {
+            return eligible;
+        }
+        throw new BusinessException("자격 조회 응답에 자격 여부가 없습니다.");
     }
 
     private HealthInsuranceResponse mapToHealthInsuranceResponse(Map<String, Object> map) {
         HealthInsuranceResponse response = new HealthInsuranceResponse();
-        response.setEligible((Boolean) map.getOrDefault("eligible", false));
+        response.setEligible(eligibleOf(map));
         response.setType((String) map.get("type"));
         response.setInsuranceNumber((String) map.get("insuranceNumber"));
         response.setInsuranceCompany((String) map.get("insuranceCompany"));
@@ -192,7 +213,7 @@ public class QualificationService {
 
     private MedicalAssistanceResponse mapToMedicalAssistanceResponse(Map<String, Object> map) {
         MedicalAssistanceResponse response = new MedicalAssistanceResponse();
-        response.setEligible((Boolean) map.getOrDefault("eligible", false));
+        response.setEligible(eligibleOf(map));
         response.setType((String) map.get("type"));
         response.setAssistanceNumber((String) map.get("assistanceNumber"));
         return response;
@@ -200,7 +221,7 @@ public class QualificationService {
 
     private BasicLivelihoodResponse mapToBasicLivelihoodResponse(Map<String, Object> map) {
         BasicLivelihoodResponse response = new BasicLivelihoodResponse();
-        response.setEligible((Boolean) map.getOrDefault("eligible", false));
+        response.setEligible(eligibleOf(map));
         response.setType((String) map.get("type"));
         response.setRecipientNumber((String) map.get("recipientNumber"));
         return response;

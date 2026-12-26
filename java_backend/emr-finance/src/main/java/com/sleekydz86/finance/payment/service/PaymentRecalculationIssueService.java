@@ -48,9 +48,8 @@ public class PaymentRecalculationIssueService {
 
     @Transactional(readOnly = true)
     public boolean isWaitingForQualification(Long paymentId) {
-        return issueRepository.findByPaymentId(paymentId)
-                .filter(issue -> issue.getStatus() == RecalculationIssueStatus.PENDING)
-                .filter(issue -> issue.getReason() == RecalculationIssueReason.QUALIFICATION_FAILED)
+        return issueRepository.findQualificationWait(paymentId)
+                .filter(wait -> wait.getStatus() == RecalculationIssueStatus.PENDING)
                 .isPresent();
     }
 }

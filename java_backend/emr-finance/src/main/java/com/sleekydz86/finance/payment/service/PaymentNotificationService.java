@@ -57,6 +57,11 @@ public class PaymentNotificationService {
                 return;
             }
 
+            if (payment.getPaymentRemainMoneyValue() == null) {
+                log.info("본인부담금이 정해지지 않아 미납 알림을 발송하지 않습니다. PaymentId={}", payment.getPaymentId());
+                return;
+            }
+
             String patientEmail = patient.getPatientEmailValue();
             if (patientEmail != null && !patientEmail.isEmpty()) {
                 String subject = "미납 안내";
@@ -71,7 +76,7 @@ public class PaymentNotificationService {
                                 "감사합니다.",
                         patient.getPatientName(),
                         payment.getPaymentTotalAmountValue() != null ? payment.getPaymentTotalAmountValue() : 0L,
-                        payment.getPaymentRemainMoneyValue() != null ? payment.getPaymentRemainMoneyValue() : 0L,
+                        payment.getPaymentRemainMoneyValue(),
                         payment.getPaymentDate() != null ? payment.getPaymentDate().toString() : ""
                 );
 

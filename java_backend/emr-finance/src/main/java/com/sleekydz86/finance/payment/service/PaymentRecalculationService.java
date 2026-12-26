@@ -51,17 +51,17 @@ public class PaymentRecalculationService {
     }
 
     private void apply(PaymentEntity payment, Long treatmentId) {
-        Optional<PaymentCalculationService.Rates> late = Optional.empty();
-        if (!payment.hasCalculationBasis() && canStillDecideBasis(payment)) {
-            late = paymentCalculationService.tryVerifiedRates(payment.getPatientEntity());
-            if (late.isEmpty()) {
-                issueService.record(payment, RecalculationIssueReason.QUALIFICATION_FAILED);
-                return;
-            }
-        }
+        boolean undecided = !payment.hasCalculationBasis() && canStillDecideBasis(payment);
+        Optional<PaymentCalculationService.Rates> late = undecided
+                ? paymentCalculationService.tryVerifiedRates(payment.getPatientEntity())
+                : Optional.empty();
 
         entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
         if (!isOpenToRecalculation(payment)) {
+            return;
+        }
+        if (undecided && late.isEmpty() && !payment.hasCalculationBasis()) {
+            issueService.record(payment, RecalculationIssueReason.QUALIFICATION_FAILED);
             return;
         }
         if (payment.isAmountCheckRequired()) {

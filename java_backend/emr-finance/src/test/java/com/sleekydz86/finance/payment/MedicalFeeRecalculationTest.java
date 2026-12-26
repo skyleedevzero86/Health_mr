@@ -105,4 +105,20 @@ class MedicalFeeRecalculationTest {
         assertThat(issue.getReason()).isEqualTo(RecalculationIssueReason.QUALIFICATION_FAILED);
         assertThat(issue.getFailureCount()).isEqualTo(2);
     }
+
+    @Test
+    @DisplayName("금액이 늦게 정해진 뒤에 난 처리 오류도 자격을 늦게 확인한 수납이라는 사실을 지우지 않고 다시 계산할 대상으로 남긴다")
+    void processingFailureAfterLateDecisionKeepsQualificationWait() {
+        // given
+        var issue = new com.sleekydz86.finance.payment.entity.PaymentRecalculationIssueEntity(
+                "T001", 3L, 9L, RecalculationIssueReason.QUALIFICATION_FAILED);
+        issue.resolve();
+
+        // when
+        issue.fail(RecalculationIssueReason.PROCESSING_FAILED);
+
+        // then
+        assertThat(issue.getReason()).isEqualTo(RecalculationIssueReason.QUALIFICATION_FAILED);
+        assertThat(issue.getStatus()).isEqualTo(com.sleekydz86.finance.payment.entity.RecalculationIssueStatus.PENDING);
+    }
 }

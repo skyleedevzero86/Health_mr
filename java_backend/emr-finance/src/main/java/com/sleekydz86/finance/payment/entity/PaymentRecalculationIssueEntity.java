@@ -66,8 +66,7 @@ public class PaymentRecalculationIssueEntity {
     }
 
     public void fail(RecalculationIssueReason reason) {
-        boolean keepsQualificationWait = this.status == RecalculationIssueStatus.PENDING
-                && this.reason == RecalculationIssueReason.QUALIFICATION_FAILED
+        boolean keepsQualificationWait = this.reason == RecalculationIssueReason.QUALIFICATION_FAILED
                 && reason == RecalculationIssueReason.PROCESSING_FAILED;
         this.reason = keepsQualificationWait ? this.reason : reason;
         this.status = RecalculationIssueStatus.PENDING;

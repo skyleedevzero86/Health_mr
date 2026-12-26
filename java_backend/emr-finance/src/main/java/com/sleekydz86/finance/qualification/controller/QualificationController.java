@@ -19,7 +19,8 @@ public class QualificationController {
 
     private final QualificationService qualificationService;
 
-    @Operation(summary = "환자의 보험 자격 전체 조회")
+    @Operation(summary = "환자의 보험 자격 전체 조회",
+            description = "건강보험과 의료급여와 기초생활수급을 모두 확인해야 답한다. 하나라도 조회에 실패하거나 응답에 자격 여부가 없으면 자격 없음으로 답하지 않고 400 조회 실패로 답하며 저장하지 않는다. eligible 이 false 면 조회 서버가 자격이 없다고 답했거나 404 로 답한 것이다. 자격은 있는데 건강보험이나 의료급여의 종류가 비어 있거나 모르는 값이면 받은 그대로 답하지만 저장하지 않는다. 확인된 결과는 하루 동안 저장해 다시 쓴다")
     @GetMapping("/patient/{patientNo}")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public Mono<ResponseEntity<Map<String, Object>>> getAllQualifications(

@@ -1,6 +1,7 @@
 package com.sleekydz86.finance.payment.dto;
 
 import com.sleekydz86.finance.type.PaymentMethod;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -19,4 +20,10 @@ public class PaymentCompleteRequest {
     private String approvalNumber;
 
     private String cardCompany;
+
+    @Schema(description = "직원이 화면에서 확인한 본인부담금")
+    private Long confirmedSelfPay;
+
+    @Schema(description = "직원이 화면에서 확인한 미수 잔액")
+    private Long confirmedRemainMoney;
 }

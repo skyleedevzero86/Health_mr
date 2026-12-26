@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.payment.service;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.finance.contract.entity.ContractEntity;
@@ -23,6 +24,8 @@ import java.util.Optional;
 @Transactional(readOnly = true)
 public class PaymentCalculationService {
 
+    private static final String QUALIFICATION_UNKNOWN = "자격 정보를 확인하지 못해 금액을 계산할 수 없습니다. 잠시 뒤 다시 시도해 주세요.";
+
     private final MedicalFeeRepository medicalFeeRepository;
     private final QualificationService qualificationService;
     private final ContractRelayRepository contractRelayRepository;
@@ -32,6 +35,7 @@ public class PaymentCalculationService {
 
     public PaymentCalculationResult calculatePaymentAmount(TreatmentEntity treatment, PatientEntity patient) {
         AllQualificationsResponse qualifications = qualificationService.getAllQualifications(patient.getPatientNoValue())
+                .onErrorMap(error -> new BusinessException(QUALIFICATION_UNKNOWN, error))
                 .block();
         Rates rates = new Rates(calculateSelfPayRate(qualifications),
                 findContractDiscountRate(patient.getPatientNoValue()));
@@ -79,7 +83,7 @@ public class PaymentCalculationService {
 
     private double calculateSelfPayRate(AllQualificationsResponse qualifications) {
         if (qualifications == null) {
-            return 1.0;
+            throw new BusinessException(QUALIFICATION_UNKNOWN);
         }
 
         if (qualifications.getBasicLivelihood() != null &&
@@ -95,6 +99,7 @@ public class PaymentCalculationService {
             } else if ("2종".equals(type)) {
                 return 0.05;
             }
+            throw new BusinessException("의료급여 종류를 확인할 수 없어 금액을 계산할 수 없습니다.");
         }
 
         if (qualifications.getHealthInsurance() != null &&
@@ -107,6 +112,7 @@ public class PaymentCalculationService {
             } else if ("약국".equals(type)) {
                 return 0.5;
             }
+            throw new BusinessException("건강보험 종류를 확인할 수 없어 금액을 계산할 수 없습니다.");
         }
 
         return 1.0;

@@ -41,6 +41,8 @@ import com.sleekydz86.finance.payment.dto.PaymentRegisterRequest;
 import com.sleekydz86.finance.payment.dto.PaymentResponse;
 import com.sleekydz86.finance.payment.listener.TreatmentCompletedEventListener;
 import com.sleekydz86.finance.payment.service.PaymentService;
+import com.sleekydz86.finance.qualification.dto.AllQualificationsResponse;
+import com.sleekydz86.finance.qualification.service.QualificationService;
 import com.sleekydz86.finance.type.PaymentMethod;
 import com.sleekydz86.finance.type.PaymentStatus;
 import org.junit.jupiter.api.DisplayName;
@@ -53,6 +55,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
+import reactor.core.publisher.Mono;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -81,6 +84,9 @@ abstract class VisitFlowScenarios {
 
     @MockitoBean
     private TreatmentCompletedEventListener treatmentCompletedEventListener;
+
+    @MockitoBean
+    private QualificationService qualificationService;
 
     @Autowired
     private PatientRepository patientRepository;
@@ -117,6 +123,7 @@ abstract class VisitFlowScenarios {
     void checkInThroughPaymentSucceeds() {
         // given
         stubInfrastructure();
+        when(qualificationService.getVerifiedQualifications(anyLong())).thenReturn(Mono.just(new AllQualificationsResponse()));
         PatientEntity patient = savePatient("흐름환자");
         UserEntity doctor = saveDoctor("flowdoc");
         DepartmentEntity department = saveDepartment("FLW", "흐름과");
@@ -152,6 +159,8 @@ abstract class VisitFlowScenarios {
         PaymentResponse loadedPayment = paymentService.getPaymentByTreatmentId(treatment.getTreatmentId());
         PaymentCompleteRequest completeRequest = new PaymentCompleteRequest();
         completeRequest.setPaymentMethod(PaymentMethod.CASH);
+        completeRequest.setConfirmedSelfPay(loadedPayment.getPaymentSelfPay());
+        completeRequest.setConfirmedRemainMoney(loadedPayment.getPaymentRemainMoney());
         PaymentResponse paid = paymentService.completePayment(loadedPayment.getPaymentId(), completeRequest);
 
         Number storedPatientNo = (Number) entityManager.createNativeQuery(
@@ -172,6 +181,7 @@ abstract class VisitFlowScenarios {
         assertThat(payment.getTreatmentId()).isEqualTo(treatment.getTreatmentId());
         assertThat(loadedPayment.getPaymentId()).isEqualTo(payment.getPaymentId());
         assertThat(loadedPayment.getPatientNo()).isEqualTo(patient.getPatientNoValue());
+        assertThat(loadedPayment.getPaymentSelfPay()).isNotNull();
         assertThat(paid.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
     }
 

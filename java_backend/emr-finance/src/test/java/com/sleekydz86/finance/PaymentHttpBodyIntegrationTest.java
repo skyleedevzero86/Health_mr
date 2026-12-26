@@ -164,15 +164,17 @@ class PaymentHttpBodyIntegrationTest {
     }
 
     @Test
-    @DisplayName("완료 요청에 결제 수단을 담아 보내면 200이고 수납이 완료된다")
+    @DisplayName("완료 요청에 결제 수단과 확인한 금액을 담아 보내면 200이고 수납이 완료된다")
     void completeWithBodyMarksPaid() throws Exception {
         // given
         PaymentResponse unpaid = createUnpaidPayment("완료본문환자", "cmpdoc1");
+        String body = "{\"paymentMethod\":\"CASH\",\"confirmedSelfPay\":" + unpaid.getPaymentSelfPay()
+                + ",\"confirmedRemainMoney\":" + unpaid.getPaymentRemainMoney() + "}";
 
         // when
         MvcResult result = mockMvc.perform(post("/api/payment/" + unpaid.getPaymentId() + "/complete")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"paymentMethod\":\"CASH\"}"))
+                        .content(body))
                 .andReturn();
 
         // then

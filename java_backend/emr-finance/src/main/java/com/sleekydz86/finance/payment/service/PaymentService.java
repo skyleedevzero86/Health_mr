@@ -95,21 +95,19 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         PatientEntity patient = patientService.getPatientInInstitution(patientNo);
 
         Optional<PaymentCalculationService.Rates> basis = paymentCalculationService.tryVerifiedRates(patient);
-        PaymentCalculationResult calculationResult = basis.isPresent()
-                ? paymentCalculationService.calculate(
-                        paymentCalculationService.currentTotal(treatment.getTreatmentId()), basis.get())
-                : paymentCalculationService.calculatePaymentAmount(treatment, patient);
+        Long totalAmount = paymentCalculationService.currentTotal(treatment.getTreatmentId());
+        Optional<PaymentCalculationResult> decided = basis.map(rates -> paymentCalculationService.calculate(totalAmount, rates));
 
         PaymentEntity payment = PaymentEntity.builder()
                 .treatmentEntity(treatment)
                 .patientEntity(patient)
                 .paymentStatus(PaymentStatus.UNPAID)
-                .paymentTotalAmount(Money.of(calculationResult.getTotalAmount()))
-                .paymentSelfPay(Money.of(calculationResult.getSelfPay()))
-                .paymentInsuranceMoney(Money.of(calculationResult.getInsuranceMoney()))
+                .paymentTotalAmount(Money.of(totalAmount))
+                .paymentSelfPay(decided.map(result -> Money.of(result.getSelfPay())).orElse(null))
+                .paymentInsuranceMoney(decided.map(result -> Money.of(result.getInsuranceMoney())).orElse(null))
                 .paymentCurrentMoney(Money.zero())
                 .paymentAmount(Money.zero())
-                .paymentRemainMoney(Money.of(calculationResult.getSelfPay()))
+                .paymentRemainMoney(decided.map(result -> Money.of(result.getSelfPay())).orElse(null))
                 .paymentMethod(request.getPaymentMethod())
                 .paymentDate(LocalDateTime.now())
                 .build();
@@ -305,9 +303,11 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         PaymentEntity payment = getPaymentForStatusChange(paymentId);
 
         paymentValidationService.validateNotPaid(payment);
+        paymentValidationService.validateConfirmedAmount(payment, request.getConfirmedSelfPay(), request.getConfirmedRemainMoney());
 
         paymentValidationService.validatePaymentAmount(request.getPaymentAmount(),
                 payment.getPaymentTotalAmountValue());
+        paymentValidationService.validatePartialAmount(payment, request.getPaymentAmount());
 
         keepEarlierHistory(payment);
         payment.partialPay(Money.of(request.getPaymentAmount()));
@@ -344,6 +344,9 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     public PaymentResponse completePayment(Long paymentId, PaymentCompleteRequest request) {
         String institution = TenantContext.requireTenantId();
         PaymentEntity before = paymentRepository.findByIdAndInttCdForUpdate(paymentId, institution).orElse(null);
+        if (before != null) {
+            paymentValidationService.validateConfirmedAmount(before, request.getConfirmedSelfPay(), request.getConfirmedRemainMoney());
+        }
         Long receivedBefore = before != null ? before.getPaymentCurrentMoneyValue() : null;
         boolean notifiedBefore = before != null && before.getCompletionNotifiedAt() != null;
         if (before != null && before.getPaymentStatus() != PaymentStatus.PAID) {
@@ -357,7 +360,9 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 request.getCardCompany(),
                 LocalDateTime.now(),
                 List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL),
-                institution);
+                institution,
+                request.getConfirmedSelfPay(),
+                request.getConfirmedRemainMoney());
 
         PaymentEntity saved = paymentRepository.findDetailByIdAndInttCd(paymentId, institution)
                 .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
@@ -366,6 +371,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             if (saved.getPaymentStatus() == PaymentStatus.PAID) {
                 return PaymentResponse.from(saved, true);
             }
+            paymentValidationService.validateConfirmedAmount(saved, request.getConfirmedSelfPay(), request.getConfirmedRemainMoney());
             throw new BusinessException("취소되거나 환불된 결제는 완료할 수 없습니다.");
         }
 
