@@ -11,7 +11,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from common.config import load_settings
 from common.db_clickhouse import create_clickhouse_client
-from common.db_mysql import create_mysql_engine, fetch_rows
+from common.db_mysql import create_mysql_engine, day_range, fetch_rows
 from common.logger import get_logger
 from common.read_audit_validation import find_read_audit_mismatches
 
@@ -82,14 +82,57 @@ WHERE metric_date = %(target_date)s
 """
 
 
+MYSQL_INSTITUTION_SQL = """
+SELECT t.intt_cd AS intt_cd FROM treatments t WHERE t.treatment_date >= :start AND t.treatment_date < :end
+UNION
+SELECT p.intt_cd FROM payment p WHERE p.payment_date >= :start AND p.payment_date < :end
+"""
+
+CLICKHOUSE_INSTITUTION_SQL = """
+SELECT intt_cd FROM analytics_treatment_daily WHERE metric_date = %(target_date)s
+UNION DISTINCT
+SELECT intt_cd FROM analytics_payment_daily WHERE metric_date = %(target_date)s
+"""
+
+
 def default_target_date() -> str:
     return (date.today() - timedelta(days=1)).isoformat()
+
+
+TREATMENT_KEYS = ("total_count", "visit_patient_count", "unique_patient_count", "total_fee")
+PAYMENT_KEYS = ("payment_count", "total_amount", "unpaid_amount")
+
+
+def find_institutions(engine, ch_client, target_date: str) -> tuple[list[str], bool]:
+    found = {row["intt_cd"] or "" for row in fetch_rows(engine, MYSQL_INSTITUTION_SQL, day_range(target_date))}
+    stored = ch_client.query(CLICKHOUSE_INSTITUTION_SQL, parameters={"target_date": target_date})
+    found.update(row[0] or "" for row in stored.result_rows)
+    return sorted(found - {""}), "" in found
+
+
+def find_institution_mismatches(engine, ch_client, target_date: str, institution: str) -> tuple[list[str], dict]:
+    params = {"target_date": target_date, "intt_cd": institution}
+    mysql_t = fetch_rows(engine, MYSQL_TREATMENT_SQL, params)[0]
+    mysql_p = fetch_rows(engine, MYSQL_PAYMENT_SQL, params)[0]
+    ch_t = dict(zip(TREATMENT_KEYS, ch_client.query(CLICKHOUSE_TREATMENT_SQL, parameters=params).first_row))
+    ch_p = dict(zip(PAYMENT_KEYS, ch_client.query(CLICKHOUSE_PAYMENT_SQL, parameters=params).first_row))
+    mismatches = []
+    for name, keys, source, stored in (
+        ("treatment", TREATMENT_KEYS, mysql_t, ch_t),
+        ("payment", PAYMENT_KEYS, mysql_p, ch_p),
+    ):
+        for key in keys:
+            mysql_val = int(source[key] or 0)
+            ch_val = int(stored[key] or 0)
+            if mysql_val != ch_val:
+                mismatches.append(f"  [{institution}] {name}.{key}: MySQL={mysql_val}, ClickHouse={ch_val}")
+    return mismatches, {**mysql_t, **mysql_p}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="MySQL-ClickHouse 데이터 정합성 검증")
     parser.add_argument("--target-date", default=default_target_date(), help="검증 대상 날짜(YYYY-MM-DD)")
-    parser.add_argument("--institution", required=True, help="기관 코드. 기관별로 나누어 검증한다")
+    parser.add_argument("--institution", help="기관 코드. 비워 두면 그날 자료가 있는 모든 기관을 기관마다 검증한다")
     args = parser.parse_args()
 
     settings = load_settings()
@@ -98,68 +141,44 @@ def main() -> None:
     logger.info("데이터 정합성 검증 시작: %s", args.target_date)
 
     engine = create_mysql_engine(settings)
-    mysql_treatment = fetch_rows(engine, MYSQL_TREATMENT_SQL, {"target_date": args.target_date, "intt_cd": args.institution})
-    mysql_payment = fetch_rows(engine, MYSQL_PAYMENT_SQL, {"target_date": args.target_date, "intt_cd": args.institution})
-    mysql_t = mysql_treatment[0] if mysql_treatment else {
-        "total_count": 0,
-        "visit_patient_count": 0,
-        "unique_patient_count": 0,
-        "total_fee": 0,
-    }
-    mysql_p = mysql_payment[0] if mysql_payment else {"payment_count": 0, "total_amount": 0, "unpaid_amount": 0}
-
-    mysql_read_audit = fetch_rows(engine, MYSQL_READ_AUDIT_SQL, {"target_date": args.target_date})
-    mysql_r = mysql_read_audit[0] if mysql_read_audit else {"read_count": 0, "user_count": 0}
-
     ch_client = create_clickhouse_client(settings)
-    ch_t_result = ch_client.query(CLICKHOUSE_TREATMENT_SQL, parameters={"target_date": args.target_date, "intt_cd": args.institution})
-    ch_p_result = ch_client.query(CLICKHOUSE_PAYMENT_SQL, parameters={"target_date": args.target_date, "intt_cd": args.institution})
-    ch_t_row = ch_t_result.first_row if ch_t_result.row_count > 0 else (0, 0, 0, 0)
-    ch_p_row = ch_p_result.first_row if ch_p_result.row_count > 0 else (0, 0, 0)
-    ch_r_result = ch_client.query(CLICKHOUSE_READ_AUDIT_SQL, parameters={"target_date": args.target_date})
-    ch_r_row = ch_r_result.first_row if ch_r_result.row_count > 0 else (0, 0)
-    ch_r = {"read_count": ch_r_row[0] or 0, "user_count": ch_r_row[1] or 0}
-    ch_t = {
-        "total_count": ch_t_row[0] or 0,
-        "visit_patient_count": ch_t_row[1] or 0,
-        "unique_patient_count": ch_t_row[2] or 0,
-        "total_fee": ch_t_row[3] or 0,
-    }
-    ch_p = {
-        "payment_count": ch_p_row[0] or 0,
-        "total_amount": ch_p_row[1] or 0,
-        "unpaid_amount": ch_p_row[2] or 0,
-    }
+
+    missing_code = False
+    if args.institution:
+        institutions = [args.institution]
+    else:
+        institutions, missing_code = find_institutions(engine, ch_client, args.target_date)
+    if missing_code:
+        logger.warning("기관 코드가 없는 자료가 있습니다. 어느 기관 통계에도 들어가지 않습니다: %s", args.target_date)
 
     mismatches = []
-    for key in ("total_count", "visit_patient_count", "unique_patient_count", "total_fee"):
-        mysql_val = int(mysql_t[key] or 0)
-        ch_val = int(ch_t[key] or 0)
-        if mysql_val != ch_val:
-            mismatches.append(f"  treatment.{key}: MySQL={mysql_val}, ClickHouse={ch_val}")
-    for key in ("payment_count", "total_amount", "unpaid_amount"):
-        mysql_val = int(mysql_p[key] or 0)
-        ch_val = int(ch_p[key] or 0)
-        if mysql_val != ch_val:
-            mismatches.append(f"  payment.{key}: MySQL={mysql_val}, ClickHouse={ch_val}")
+    for institution in institutions:
+        found, totals = find_institution_mismatches(engine, ch_client, args.target_date, institution)
+        mismatches.extend(found)
+        logger.info(
+            "기관별 대조: %s 기관=%s (진료=%s, 연환자=%s, 실환자=%s, 진료비=%s, 결제=%s, 결제액=%s, 미수=%s, 불일치=%s)",
+            args.target_date,
+            institution,
+            totals["total_count"],
+            totals["visit_patient_count"],
+            totals["unique_patient_count"],
+            totals["total_fee"],
+            totals["payment_count"],
+            totals["total_amount"],
+            totals["unpaid_amount"],
+            len(found),
+        )
 
-    mismatches.extend(find_read_audit_mismatches(mysql_r, ch_r))
+    mysql_r = fetch_rows(engine, MYSQL_READ_AUDIT_SQL, {"target_date": args.target_date})[0]
+    ch_r_row = ch_client.query(CLICKHOUSE_READ_AUDIT_SQL, parameters={"target_date": args.target_date}).first_row
+    mismatches.extend(find_read_audit_mismatches(mysql_r, {"read_count": ch_r_row[0], "user_count": ch_r_row[1]}))
 
     if mismatches:
         logger.warning("정합성 불일치 발견 (%s):\n%s", args.target_date, "\n".join(mismatches))
         sys.exit(1)
 
     logger.info(
-        "정합성 검증 통과: %s (진료=%s, 연환자=%s, 실환자=%s, 진료비=%s, 결제=%s, 결제액=%s, 미수=%s, 조회=%s)",
-        args.target_date,
-        mysql_t["total_count"],
-        mysql_t["visit_patient_count"],
-        mysql_t["unique_patient_count"],
-        mysql_t["total_fee"],
-        mysql_p["payment_count"],
-        mysql_p["total_amount"],
-        mysql_p["unpaid_amount"],
-        mysql_r["read_count"],
+        "정합성 검증 통과: %s (기관=%s, 조회=%s)", args.target_date, len(institutions), mysql_r["read_count"]
     )
 
 

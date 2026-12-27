@@ -12,18 +12,27 @@ import com.sleekydz86.support.attendance.dto.StaffStatusResponse;
 import com.sleekydz86.support.attendance.service.StaffAvailability;
 import com.sleekydz86.support.attendance.service.StaffStatusService;
 import com.sleekydz86.support.doctorboard.dto.DoctorBoardResponse;
+import com.sleekydz86.support.examination.entity.ExaminationEntity;
+import com.sleekydz86.support.examination.entity.ExaminationScheduleEntity;
 import com.sleekydz86.support.examination.journal.repository.ExaminationResultRepository;
+import com.sleekydz86.support.examination.journal.repository.ExaminationScheduleRepository;
+import com.sleekydz86.support.examination.repository.ExaminationJournalRepository;
+import com.sleekydz86.support.examination.repository.ExaminationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +43,9 @@ public class DoctorBoardService {
     private final VisitSummaryService visitSummaryService;
     private final TreatmentRepository treatmentRepository;
     private final ExaminationResultRepository examinationResultRepository;
+    private final ExaminationRepository examinationRepository;
+    private final ExaminationScheduleRepository examinationScheduleRepository;
+    private final ExaminationJournalRepository examinationJournalRepository;
 
     public DoctorBoardResponse getBoard(Long requesterId) {
         String institution = TenantContext.requireTenantId();
@@ -64,7 +76,85 @@ public class DoctorBoardService {
                     doctor.getDepartment() == null ? null : doctor.getDepartment().getName(),
                     StaffAvailability.NEEDS_CHECK, left, withResult));
         });
-        return new DoctorBoardResponse(visitSummaryService.todayByDepartment(), doctors);
+        return new DoctorBoardResponse(visitSummaryService.todayByDepartment(), doctors, toExams(institution, today));
+    }
+
+    private List<DoctorBoardResponse.Exam> toExams(String institution, LocalDate today) {
+        List<ExaminationScheduleEntity> schedules = examinationScheduleRepository.findForBoard(institution, today);
+        List<Long> treatmentIds = schedules.stream()
+                .map(schedule -> schedule.getTreatmentEntity().getTreatmentId())
+                .distinct()
+                .toList();
+        Set<ExamKey> performed = treatmentIds.isEmpty() ? Set.of()
+                : examinationJournalRepository.findForBoard(institution, treatmentIds).stream()
+                        .filter(journal -> isOnOrAfter(dateOf(journal.getExaminationTime(), journal.getCreatedDate()), today))
+                        .map(journal -> new ExamKey(journal.getTreatmentEntity().getTreatmentId(),
+                                journal.getExaminationEntity().getExaminationId()))
+                        .collect(Collectors.toSet());
+        Set<ExamKey> reported = treatmentIds.isEmpty() ? Set.of()
+                : examinationResultRepository.findForBoard(institution, treatmentIds).stream()
+                        .filter(result -> isOnOrAfter(result.getExaminationDate() != null ? result.getExaminationDate()
+                                : dateOf(null, result.getCreatedDate()), today))
+                        .map(result -> new ExamKey(result.getTreatmentEntity().getTreatmentId(),
+                                result.getExaminationEntity().getExaminationId()))
+                        .collect(Collectors.toSet());
+        Map<ExamKey, ExaminationScheduleEntity> open = schedules.stream()
+                .filter(schedule -> !reported.contains(keyOf(schedule)))
+                .collect(Collectors.toMap(DoctorBoardService::keyOf, schedule -> schedule,
+                        (first, duplicate) -> first, java.util.LinkedHashMap::new));
+        Map<String, List<ExaminationEntity>> items = Stream.concat(
+                        examinationRepository.findAllByInttCd(institution).stream(),
+                        schedules.stream().map(ExaminationScheduleEntity::getExaminationEntity))
+                .collect(Collectors.groupingBy(DoctorBoardService::typeOf, TreeMap::new, Collectors.toList()));
+        return items.entrySet().stream()
+                .map(entry -> {
+                    List<ExaminationScheduleEntity> ofType = open.values().stream()
+                            .filter(schedule -> typeOf(schedule.getExaminationEntity()).equals(entry.getKey()))
+                            .toList();
+                    return new DoctorBoardResponse.Exam(entry.getKey(),
+                            entry.getValue().stream()
+                                    .map(ExaminationEntity::getExaminationLocation)
+                                    .filter(Objects::nonNull)
+                                    .filter(location -> !location.isBlank())
+                                    .distinct()
+                                    .toList(),
+                            ofType.stream()
+                                    .filter(schedule -> !performed.contains(keyOf(schedule)))
+                                    .map(DoctorBoardService::toExamPatient)
+                                    .toList(),
+                            ofType.stream()
+                                    .filter(schedule -> performed.contains(keyOf(schedule)))
+                                    .map(DoctorBoardService::toExamPatient)
+                                    .toList());
+                })
+                .toList();
+    }
+
+    private record ExamKey(Long treatmentId, Long examinationId) {
+    }
+
+    private static ExamKey keyOf(ExaminationScheduleEntity schedule) {
+        return new ExamKey(schedule.getTreatmentEntity().getTreatmentId(),
+                schedule.getExaminationEntity().getExaminationId());
+    }
+
+    private static LocalDate dateOf(LocalDateTime recorded, LocalDateTime created) {
+        LocalDateTime when = recorded != null ? recorded : created;
+        return when == null ? null : when.toLocalDate();
+    }
+
+    private static boolean isOnOrAfter(LocalDate date, LocalDate day) {
+        return date != null && !date.isBefore(day);
+    }
+
+    private static String typeOf(ExaminationEntity item) {
+        String type = item.getExaminationType();
+        return type == null || type.isBlank() ? "종류 없음" : type.strip();
+    }
+
+    private static DoctorBoardResponse.ExamPatient toExamPatient(ExaminationScheduleEntity schedule) {
+        return new DoctorBoardResponse.ExamPatient(schedule.getExaminationScheduleId(),
+                DataMaskingUtil.maskName(schedule.getPatientEntity().getPatientName()));
     }
 
     private static DoctorBoardResponse.Doctor toResponse(Long doctorId, String doctorName, String departmentName,

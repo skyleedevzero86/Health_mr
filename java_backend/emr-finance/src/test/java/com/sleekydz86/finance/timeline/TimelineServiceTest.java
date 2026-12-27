@@ -20,6 +20,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import java.time.LocalDateTime;
+import com.sleekydz86.emrclinical.checkin.entity.CheckInEntity;
+import com.sleekydz86.finance.type.PaymentStatus;
+import com.sleekydz86.finance.payment.entity.PaymentEntity;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -194,5 +198,40 @@ class TimelineServiceTest {
         // then
         assertEquals(100, cappedSize);
         assertEquals(0, normalizedPage);
+    }
+
+    @Test
+    @DisplayName("수납 이력에는 금액 미확정 여부를 담고 상태 코드는 그대로 두며 다른 업무는 거짓이다")
+    void paymentEventsCarryAmountUndecidedAndKeepStatusWhileOthersStayFalse() {
+        // given
+        asRole(RoleType.STAFF);
+        PaymentEntity undecided = payment(11L, LocalDateTime.of(2026, 12, 20, 12, 0), true);
+        PaymentEntity unpaid = payment(12L, LocalDateTime.of(2026, 12, 20, 11, 0), false);
+        CheckInEntity checkIn = mock(CheckInEntity.class);
+        when(checkIn.getCheckInDate()).thenReturn(LocalDateTime.of(2026, 12, 20, 9, 0));
+        when(checkIn.getCheckInId()).thenReturn(5L);
+        when(paymentRepository.findByPatientNoAndInttCd(anyLong(), anyString(), any()))
+                .thenReturn(new PageImpl<>(List.of(undecided, unpaid)));
+        when(checkInRepository.findByPatientNoAndInttCd(anyLong(), anyString())).thenReturn(List.of(checkIn));
+
+        // when
+        TimelinePage page = service.getTimeline(1L, 100L, null, null, null, 0, 20);
+
+        // then
+        assertEquals(List.of("11", "12", "5"), page.items().stream().map(TimelineEvent::refId).toList());
+        assertEquals(List.of(true, false, false), page.items().stream().map(TimelineEvent::amountUndecided).toList());
+        assertEquals(List.of("UNPAID", "UNPAID"), page.items().stream()
+                .filter(event -> event.type() == TimelineType.PAYMENT)
+                .map(TimelineEvent::status)
+                .toList());
+    }
+
+    private PaymentEntity payment(Long paymentId, LocalDateTime paidOn, boolean amountUndecided) {
+        PaymentEntity payment = mock(PaymentEntity.class);
+        when(payment.getPaymentId()).thenReturn(paymentId);
+        when(payment.getPaymentDate()).thenReturn(paidOn);
+        when(payment.getPaymentStatus()).thenReturn(PaymentStatus.UNPAID);
+        when(payment.isAmountUndecided()).thenReturn(amountUndecided);
+        return payment;
     }
 }

@@ -29,6 +29,8 @@ dependencies {
 
     api("org.apache.poi:poi:5.2.5")
     api("org.apache.poi:poi-ooxml:5.2.5")
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
+    implementation("kr.dogfoot:hwplib:1.1.11")
 
     api("org.apache.commons:commons-lang3:3.14.0")
     api("commons-io:commons-io:2.15.1")
@@ -60,5 +62,6 @@ dependencies {
 
     testFixturesImplementation(platform("org.testcontainers:testcontainers-bom:1.21.2"))
     testFixturesImplementation("org.testcontainers:mysql")
+    testFixturesImplementation("org.testcontainers:clickhouse")
     testFixturesImplementation("org.junit.jupiter:junit-jupiter-api")
 }

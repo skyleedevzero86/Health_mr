@@ -11,15 +11,19 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.append(str(PROJECT_ROOT))
 
 from common.config import load_settings
-from common.db_mysql import create_mysql_engine, fetch_rows
+from common.db_mysql import create_mysql_engine, day_range, fetch_rows
 from common.logger import get_logger
 
 
 EXTRACT_SQL = """
 SELECT
     COALESCE(p.intt_cd, '') AS intt_cd,
-    DATE(COALESCE(p.payment_date, p.createdDate)) AS metric_date,
-    COALESCE(p.payment_status, 'UNKNOWN') AS payment_status,
+    DATE(p.payment_date) AS metric_date,
+    CASE
+        WHEN p.payment_status IN ('UNPAID', 'PARTIAL')
+         AND (p.payment_self_pay IS NULL OR p.payment_remain_money IS NULL) THEN 'AMOUNT_UNDECIDED'
+        ELSE p.payment_status
+    END AS payment_status,
     CAST(COUNT(*) AS UNSIGNED) AS payment_count,
     CAST(COALESCE(SUM(COALESCE(p.payment_total_amount, 0)), 0) AS UNSIGNED) AS total_amount,
     CAST(
@@ -33,11 +37,18 @@ SELECT
             0
         ) AS UNSIGNED
     ) AS unpaid_amount
-FROM `Payment` p
-WHERE COALESCE(p.payment_date, p.createdDate) IS NOT NULL
-  AND DATE(COALESCE(p.payment_date, p.createdDate)) = :target_date
-GROUP BY COALESCE(p.intt_cd, ''), DATE(COALESCE(p.payment_date, p.createdDate)), COALESCE(p.payment_status, 'UNKNOWN')
-ORDER BY intt_cd, payment_status
+FROM payment p
+WHERE p.payment_date >= :start
+  AND p.payment_date < :end
+GROUP BY
+    COALESCE(p.intt_cd, ''),
+    DATE(p.payment_date),
+    CASE
+        WHEN p.payment_status IN ('UNPAID', 'PARTIAL')
+         AND (p.payment_self_pay IS NULL OR p.payment_remain_money IS NULL) THEN 'AMOUNT_UNDECIDED'
+        ELSE p.payment_status
+    END
+ORDER BY metric_date, intt_cd, payment_status
 """
 
 
@@ -60,7 +71,7 @@ def main() -> None:
     engine = create_mysql_engine(settings)
 
     logger.info("결제 분석 데이터 추출 시작: %s", args.target_date)
-    rows = fetch_rows(engine, EXTRACT_SQL, {"target_date": args.target_date})
+    rows = fetch_rows(engine, EXTRACT_SQL, day_range(args.target_date))
 
     output_file = settings.data_dir / "exports" / f"payment_daily_{args.target_date}.json"
     save_payload(output_file, rows)

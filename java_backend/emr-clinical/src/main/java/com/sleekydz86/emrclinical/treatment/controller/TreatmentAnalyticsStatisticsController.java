@@ -5,6 +5,7 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
 import com.sleekydz86.emrclinical.treatment.statistics.analytics.service.TreatmentAnalyticsStatisticsService;
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsReflection;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseDailyTreatmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentDepartmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentSummaryResponse;
@@ -47,7 +48,7 @@ public class TreatmentAnalyticsStatisticsController {
     private final ExcelExportService excelExportService;
     private final AuditService auditService;
 
-    @Operation(summary = "진료 요약 통계 조회")
+    @Operation(summary = "진료 요약 통계 조회", description = StatisticsReflection.RULE)
     @GetMapping("/summary")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getSummary(
@@ -56,6 +57,7 @@ public class TreatmentAnalyticsStatisticsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
         LocalDate resolvedStartDate = treatmentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = treatmentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = treatmentAnalyticsStatisticsService.reflection();
         ClickHouseTreatmentSummaryResponse response =
                 treatmentAnalyticsStatisticsService.getSummary(startDate, endDate);
 
@@ -71,10 +73,11 @@ public class TreatmentAnalyticsStatisticsController {
 
         return ResponseEntity.ok(Map.of(
                 "message", MESSAGE_SUMMARY,
-                "data", response));
+                "data", response,
+                "reflection", reflection));
     }
 
-    @Operation(summary = "일별 진료 통계 조회")
+    @Operation(summary = "일별 진료 통계 조회", description = StatisticsReflection.RULE)
     @GetMapping("/daily")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
@@ -83,6 +86,7 @@ public class TreatmentAnalyticsStatisticsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
         LocalDate resolvedStartDate = treatmentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = treatmentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = treatmentAnalyticsStatisticsService.reflection();
         List<ClickHouseDailyTreatmentStatisticsResponse> response =
                 treatmentAnalyticsStatisticsService.getDailyStatistics(startDate, endDate);
 
@@ -98,10 +102,11 @@ public class TreatmentAnalyticsStatisticsController {
 
         return ResponseEntity.ok(Map.of(
                 "message", MESSAGE_DAILY,
-                "data", response));
+                "data", response,
+                "reflection", reflection));
     }
 
-    @Operation(summary = "진료과별 진료 통계 조회")
+    @Operation(summary = "진료과별 진료 통계 조회", description = StatisticsReflection.RULE)
     @GetMapping("/departments")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDepartmentStatistics(
@@ -110,6 +115,7 @@ public class TreatmentAnalyticsStatisticsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
         LocalDate resolvedStartDate = treatmentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = treatmentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = treatmentAnalyticsStatisticsService.reflection();
         List<ClickHouseTreatmentDepartmentStatisticsResponse> response =
                 treatmentAnalyticsStatisticsService.getDepartmentStatistics(startDate, endDate);
 
@@ -125,10 +131,11 @@ public class TreatmentAnalyticsStatisticsController {
 
         return ResponseEntity.ok(Map.of(
                 "message", MESSAGE_DEPARTMENT,
-                "data", response));
+                "data", response,
+                "reflection", reflection));
     }
 
-    @Operation(summary = "일별 진료 통계 엑셀 내려받기")
+    @Operation(summary = "일별 진료 통계 엑셀 내려받기", description = StatisticsReflection.RULE)
     @GetMapping("/export/daily")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public void exportDailyStatistics(
@@ -138,6 +145,7 @@ public class TreatmentAnalyticsStatisticsController {
             HttpServletResponse response) throws IOException {
         LocalDate resolvedStartDate = treatmentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = treatmentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = treatmentAnalyticsStatisticsService.reflection();
         List<ClickHouseDailyTreatmentStatisticsResponse> statistics =
                 treatmentAnalyticsStatisticsService.getDailyStatistics(startDate, endDate);
 
@@ -157,6 +165,7 @@ public class TreatmentAnalyticsStatisticsController {
             row.put(HEADER_TOTAL_MEDICAL_FEE, statistic.getTotalMedicalFee());
             data.add(row);
         }
+        data.add(Map.of(HEADER_DATE, reflection.text()));
 
         String fileName = buildFilename("treatment_analytics_daily", resolvedStartDate, resolvedEndDate);
         excelExportService.exportToExcel(headers, data, fileName, response);
@@ -172,7 +181,7 @@ public class TreatmentAnalyticsStatisticsController {
                 null);
     }
 
-    @Operation(summary = "진료과별 진료 통계 엑셀 내려받기")
+    @Operation(summary = "진료과별 진료 통계 엑셀 내려받기", description = StatisticsReflection.RULE)
     @GetMapping("/export/departments")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public void exportDepartmentStatistics(
@@ -182,6 +191,7 @@ public class TreatmentAnalyticsStatisticsController {
             HttpServletResponse response) throws IOException {
         LocalDate resolvedStartDate = treatmentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = treatmentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = treatmentAnalyticsStatisticsService.reflection();
         List<ClickHouseTreatmentDepartmentStatisticsResponse> statistics =
                 treatmentAnalyticsStatisticsService.getDepartmentStatistics(startDate, endDate);
 
@@ -201,6 +211,7 @@ public class TreatmentAnalyticsStatisticsController {
             row.put(HEADER_TOTAL_MEDICAL_FEE, statistic.getTotalMedicalFee());
             data.add(row);
         }
+        data.add(Map.of(HEADER_DEPARTMENT, reflection.text()));
 
         String fileName = buildFilename("treatment_analytics_departments", resolvedStartDate, resolvedEndDate);
         excelExportService.exportToExcel(headers, data, fileName, response);

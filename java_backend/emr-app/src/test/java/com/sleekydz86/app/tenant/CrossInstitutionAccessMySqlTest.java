@@ -1,5 +1,7 @@
 package com.sleekydz86.app.tenant;
 
+import com.sleekydz86.core.testsupport.ClickHouseTarget;
+import com.sleekydz86.core.testsupport.EnabledOnClickHouseTarget;
 import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
@@ -11,6 +13,11 @@ import com.sleekydz86.app.EmrApplication;
 import com.sleekydz86.care.document.storage.DocumentObjectStorage;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sun.net.httpserver.HttpServer;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellRangeAddress;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +33,7 @@ import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -34,6 +42,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import javax.sql.DataSource;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
@@ -43,12 +52,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -81,6 +92,8 @@ class CrossInstitutionAccessMySqlTest {
 
     static final RedisTarget REDIS = RedisTarget.of("redis:7-alpine");
 
+    static final ClickHouseTarget CLICKHOUSE = ClickHouseTarget.of("clickhouse/clickhouse-server:24.8");
+
     static final ExternalQualificationStub QUALIFICATION = ExternalQualificationStub.start();
 
     @DynamicPropertySource
@@ -93,6 +106,9 @@ class CrossInstitutionAccessMySqlTest {
         registry.add("spring.jpa.properties.hibernate.dialect", () -> "org.hibernate.dialect.MySQLDialect");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
         registry.add("qualification.mock-api-url", QUALIFICATION::baseUrl);
+        registry.add("CLICKHOUSE_URL", CLICKHOUSE::getJdbcUrl);
+        registry.add("CLICKHOUSE_USER", CLICKHOUSE::getUsername);
+        registry.add("CLICKHOUSE_PASSWORD", CLICKHOUSE::getPassword);
     }
 
     @TestConfiguration
@@ -182,7 +198,7 @@ class CrossInstitutionAccessMySqlTest {
     @AfterEach
     void clear() {
         REDIS.clear(redis.getRequiredConnectionFactory());
-        for (String table : List.of("examination_result", "examination_journal", "blood_bank", "examination_schedule", "examination", "equipment", "audit_log", "contract_relay", "contract", "ai_review_item", "finance_permission_grant", "survey_manager_grant",
+        for (String table : List.of("payment", "examination_result", "examination_journal", "blood_bank", "examination_schedule", "examination", "equipment", "audit_log", "contract_relay", "contract", "ai_review_item", "finance_permission_grant", "survey_manager_grant",
                 "finance_permission_denial", "message", "attendance", "doctor_treatment", "leave_history", "`leave`", "recess", "prescription", "in_treatments", "emergency_treatments", "out_treatments", "treatments", "check_in", "reservation", "patient", "user_institution", "employment_history", "`user`", "institution", "patient_number_counter")) {
             jdbc.update("DELETE FROM " + table);
         }
@@ -690,6 +706,74 @@ class CrossInstitutionAccessMySqlTest {
         for (String path : List.of("/api/prescription/export", "/api/treatment/export")) {
             assertThat(excelRows(path + range, adminOf(HOME))).as(path).isEqualTo(HOME_ROWS + 1);
             assertThat(excelRows(path + range, adminOf(OTHER))).as(path).isEqualTo(OTHER_ROWS + 1);
+        }
+    }
+
+    @Test
+    @DisplayName("진료와 처방 엑셀은 원무 직원이 어떤 조건으로 직접 요청해도 403 이고 정한 역할만 받으며 막힌 요청은 조회 기록을 남기지 않는다")
+    void clinicalExcelIsClosedToReception() throws Exception {
+        // given
+        seedWork();
+        Map<String, String> tokens = tokensByRole();
+        String today = java.time.LocalDate.now().toString();
+        Map<String, List<String>> allowed = new LinkedHashMap<>();
+        for (String condition : List.of("", "?startDate=" + today + "&endDate=" + today, "?patientNo=" + homePatientA, "?doctorId=" + homeDoctor)) {
+            allowed.put("/api/treatment/export" + condition, List.of("DOCTOR", "ADMIN", "NURSE"));
+            allowed.put("/api/prescription/export" + condition, List.of("DOCTOR", "ADMIN", "NURSE", "PHARMACIST"));
+        }
+        List<Integer> others = new ArrayList<>();
+        List<HttpResponse<String>> reception = new ArrayList<>();
+
+        // when
+        for (String path : allowed.keySet()) {
+            reception.add(get(path, tokens.get("STAFF")));
+        }
+        List<String> recorded = jdbc.queryForList("SELECT entity_type FROM audit_log WHERE action_type = 'READ' AND user_id = ?", String.class, homeStaff);
+        Map<String, List<String>> passed = rolesThatPass(allowed.keySet(), tokens, others);
+
+        // then
+        assertThat(reception).hasSize(8).allSatisfy(response -> {
+            assertThat(response.statusCode()).isEqualTo(403);
+            assertThat(response.headers().firstValue("Content-Type").orElse("")).doesNotContain("spreadsheet");
+            assertThat(response.headers().firstValue("Content-Disposition")).isEmpty();
+            assertThat(response.body()).doesNotStartWith("PK").doesNotContain(HOME_NAME_A);
+        });
+        assertThat(recorded).doesNotContain("Treatment", "Prescription");
+        assertThat(passed).isEqualTo(allowed);
+        assertThat(others).containsOnly(403);
+    }
+
+    @Test
+    @DisplayName("허용된 직원이 받은 진료와 처방 엑셀에는 자기 병원 환자만 있고 다른 병원의 환자나 의사를 고르면 404 이며 받은 것만 조회 기록이 남는다")
+    void clinicalExcelHoldsOwnInstitutionOnly() throws Exception {
+        // given
+        seedWork();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        String range = "startDate=" + today.minusDays(1) + "&endDate=" + today;
+        String recorded = "export:date-range:" + today.minusDays(1) + "~" + today;
+        Map<String, String> entities = Map.of("/api/treatment/export?", "Treatment", "/api/prescription/export?", "Prescription");
+        String home = token(homeDoctor, "DOCTOR", HOME);
+        String other = token(otherDoctor, "DOCTOR", OTHER);
+
+        for (Map.Entry<String, String> export : entities.entrySet()) {
+            // when
+            List<List<String>> homeRows = sheetRows(export.getKey() + range, home);
+            List<List<String>> otherRows = sheetRows(export.getKey() + range, other);
+            List<Integer> refused = List.of(get(export.getKey() + "patientNo=" + otherPatient, home).statusCode(),
+                    get(export.getKey() + "doctorId=" + otherDoctor, home).statusCode(),
+                    get(export.getKey() + "patientNo=" + homePatientA, other).statusCode(),
+                    get(export.getKey() + range, token(otherStaff, "STAFF", OTHER)).statusCode(),
+                    get(export.getKey() + range, adminOf(null)).statusCode());
+
+            // then
+            assertThat(homeRows.subList(1, homeRows.size())).as(export.getKey()).hasSize(HOME_ROWS)
+                    .allSatisfy(row -> assertThat(row).contains(String.valueOf(homePatientA), HOME_NAME_A));
+            assertThat(otherRows.subList(1, otherRows.size())).as(export.getKey()).hasSize(OTHER_ROWS)
+                    .allSatisfy(row -> assertThat(row).contains(String.valueOf(otherPatient), OTHER_NAME));
+            assertThat(refused).as(export.getKey()).containsExactly(404, 404, 404, 403, 403);
+            assertThat(readTargets(export.getValue(), homeDoctor)).containsExactly(recorded);
+            assertThat(readTargets(export.getValue(), otherDoctor)).containsExactly(recorded);
+            assertThat(readTargets(export.getValue(), otherStaff)).isEmpty();
         }
     }
 
@@ -3445,6 +3529,825 @@ class CrossInstitutionAccessMySqlTest {
             }
         }
         throw new AssertionError("전광판에 의사가 없습니다.");
+    }
+
+    @Test
+    @DisplayName("전광판 검사 대기는 자기 병원의 오늘 예정만 세고 일지만 있으면 결과 대기이며 결과가 있거나 취소한 진료의 예정은 뺀다")
+    void doctorBoardCountsExaminationWaitingOfOwnInstitutionOnly() throws Exception {
+        // given
+        seedWork();
+        String staff = token(homeStaff, "STAFF", HOME);
+        List<Long> treatments = jdbc.queryForList("SELECT treatment_id FROM treatments WHERE intt_cd = ? ORDER BY treatment_id", Long.class, HOME);
+        Long otherTreatment = jdbc.queryForObject("SELECT MIN(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, OTHER);
+        jdbc.update("UPDATE treatments SET treatment_status = 'CANCELLED' WHERE treatment_id = ?", treatments.get(2));
+        Long ct = examinationItem("흉부 CT", "CT", HOME);
+        Long mri = examinationItem("뇌 MRI", "MRI", HOME);
+        Long otherCt = examinationItem("복부 CT", "CT", OTHER);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        examinationSchedule(ct, homePatientA, treatments.get(0), homeDoctor, today, HOME);
+        examinationSchedule(mri, homePatientA, treatments.get(0), homeDoctor, today, HOME);
+        examinationSchedule(ct, homePatientA, treatments.get(1), homeDoctor, today, HOME);
+        examinationSchedule(ct, homePatientA, treatments.get(2), homeDoctor, today, HOME);
+        examinationSchedule(mri, homePatientA, treatments.get(1), homeDoctor, today.minusDays(1), HOME);
+        examinationSchedule(otherCt, otherPatient, otherTreatment, otherDoctor, today, OTHER);
+        jdbc.update("INSERT INTO equipment (equipment_location, equipment_manufacturer, equipment_name, equipment_product_number, "
+                + "equipment_state, intt_cd, created_date, last_modified_date) VALUES ('1층', '한빛의료', 'CT 장비', 'EQ-1', '정상', ?, NOW(6), NOW(6))", HOME);
+        jdbc.update("INSERT INTO examination_journal (equipment_id, examination_id, patient_no, treatment_id, user_id, examination_time, "
+                + "intt_cd, created_date, last_modified_date) SELECT MAX(equipment_id), ?, ?, ?, ?, NOW(6), ?, NOW(6), NOW(6) FROM equipment",
+                ct, homePatientA, treatments.get(0), homeDoctor, HOME);
+        jdbc.update("INSERT INTO examination_result (examination_id, patient_no, treatment_id, examination_date, examination_result, "
+                + "intt_cd, created_date, last_modified_date) VALUES (?, ?, ?, ?, '정상', ?, NOW(6), NOW(6))",
+                ct, homePatientA, treatments.get(1), today, HOME);
+        jdbc.update("INSERT INTO examination_result (examination_id, patient_no, treatment_id, examination_result, "
+                + "intt_cd, created_date, last_modified_date) VALUES (?, ?, ?, '정상', ?, ?, ?)",
+                mri, homePatientA, treatments.get(0), HOME, today.minusDays(1).atTime(9, 0), today.minusDays(1).atTime(9, 0));
+
+        // when
+        JsonNode ctBefore = examBoardOf(staff, "CT");
+        JsonNode mriBefore = examBoardOf(staff, "MRI");
+        JsonNode otherCtBoard = examBoardOf(token(otherStaff, "STAFF", OTHER), "CT");
+        String body = get("/api/doctor-board", staff).body();
+        jdbc.update("UPDATE examination_journal SET cancelled_at = NOW(6) WHERE examination_id = ?", ct);
+        jdbc.update("UPDATE examination_result SET cancelled_at = NOW(6) WHERE examination_id = ?", ct);
+        JsonNode ctAfterCancel = examBoardOf(staff, "CT");
+
+        // then
+        assertThat(ctBefore.path("waiting")).isEmpty();
+        assertThat(ctBefore.path("resultWaiting")).hasSize(1);
+        assertThat(mriBefore.path("waiting")).hasSize(1);
+        assertThat(mriBefore.path("resultWaiting")).isEmpty();
+        assertThat(otherCtBoard.path("waiting")).hasSize(1);
+        assertThat(body).contains("합*가").doesNotContain(HOME_NAME_A, OTHER_NAME, "흉부 CT", "복부 CT");
+        assertThat(ctAfterCancel.path("waiting")).hasSize(2);
+        assertThat(ctAfterCancel.path("resultWaiting")).isEmpty();
+    }
+
+    private Long examinationItem(String name, String type, String institution) {
+        jdbc.update("INSERT INTO examination (examination_name, examination_type, examination_location, examination_price, intt_cd, "
+                + "created_date, last_modified_date) VALUES (?, ?, '영상의학과', 5000, ?, NOW(6), NOW(6))", name, type, institution);
+        return jdbc.queryForObject("SELECT MAX(examination_id) FROM examination", Long.class);
+    }
+
+    private void examinationSchedule(Long examination, Long patientNo, Long treatment, Long doctor, java.time.LocalDate date,
+                                     String institution) {
+        jdbc.update("INSERT INTO examination_schedule (examination_id, patient_no, treatment_id, user_id, examination_date, intt_cd, "
+                + "created_date, last_modified_date) VALUES (?, ?, ?, ?, ?, ?, NOW(6), NOW(6))",
+                examination, patientNo, treatment, doctor, date, institution);
+    }
+
+    private JsonNode examBoardOf(String token, String type) throws Exception {
+        HttpResponse<String> response = get("/api/doctor-board", token);
+        assertThat(response.statusCode()).isEqualTo(200);
+        for (JsonNode exam : json.readTree(response.body()).path("exams")) {
+            if (exam.path("examinationType").asText().equals(type)) {
+                return exam;
+            }
+        }
+        throw new AssertionError("전광판에 검사 종류가 없습니다.");
+    }
+
+    private static final List<String> EXAMINATION_KINDS = List.of("schedule", "journal", "result", "blood-bank");
+
+    @Test
+    @DisplayName("다른 환자로 적힌 예정과 일지와 결과와 혈액은행 기록이 남아 있어도 전광판은 진료의 환자만 세고 그 기록은 그대로 둔다")
+    void doctorBoardSkipsRecordsOfAnotherPatient() throws Exception {
+        // given
+        seedWork();
+        String staff = token(homeStaff, "STAFF", HOME);
+        Long treatment = jdbc.queryForObject("SELECT MIN(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, HOME);
+        jdbc.update("UPDATE treatments SET treatment_status = 'IN_PROGRESS', treatment_end_time = NULL WHERE treatment_id = ?", treatment);
+        Long mri = examinationItem("뇌 MRI", "MRI", HOME);
+        Long equipment = equipmentItem();
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        examinationSchedule(mri, homePatientB, treatment, homeDoctor, now.toLocalDate(), HOME);
+        JsonNode onlyWrongSchedule = examBoardOf(staff, "MRI");
+        examinationSchedule(mri, homePatientA, treatment, homeDoctor, now.toLocalDate(), HOME);
+        jdbc.update("INSERT INTO examination_journal (equipment_id, examination_id, patient_no, treatment_id, user_id, examination_time, "
+                + "intt_cd, created_date, last_modified_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                equipment, mri, homePatientB, treatment, homeDoctor, now, HOME, now, now);
+        jdbc.update("INSERT INTO examination_result (examination_id, patient_no, treatment_id, examination_date, examination_result, "
+                + "intt_cd, created_date, last_modified_date) VALUES (?, ?, ?, ?, '정상', ?, ?, ?)",
+                mri, homePatientB, treatment, now.toLocalDate(), HOME, now, now);
+        jdbc.update("INSERT INTO blood_bank (examination_id, patient_no, treatment_id, user_id, examination_time, blood_type, "
+                + "intt_cd, created_date, last_modified_date) VALUES (?, ?, ?, ?, ?, 'A', ?, ?, ?)",
+                mri, homePatientB, treatment, homeDoctor, now, HOME, now, now);
+        List<Map<String, Object>> wrongRecords = examinationRecordsOf(homePatientB);
+
+        // when
+        JsonNode waiting = examBoardOf(staff, "MRI");
+        JsonNode doctorWaiting = board(staff);
+        int journal = registerExamination("journal", mri, homePatientA, treatment).statusCode();
+        JsonNode examined = examBoardOf(staff, "MRI");
+        int result = registerExamination("result", mri, homePatientA, treatment).statusCode();
+        JsonNode reported = examBoardOf(staff, "MRI");
+        JsonNode doctorReported = board(staff);
+
+        // then
+        assertThat(onlyWrongSchedule.findValuesAsText("displayName")).isEmpty();
+        assertThat(waiting.path("waiting").findValuesAsText("displayName")).containsExactly("합*가");
+        assertThat(waiting.path("resultWaiting")).isEmpty();
+        assertThat(doctorWaiting.path("inTreatmentCount").asInt()).isEqualTo(1);
+        assertThat(doctorWaiting.path("resultWaiting")).isEmpty();
+        assertThat(List.of(journal, result)).containsOnly(201);
+        assertThat(examined.path("waiting")).isEmpty();
+        assertThat(examined.path("resultWaiting").findValuesAsText("displayName")).containsExactly("합*가");
+        assertThat(reported.findValuesAsText("displayName")).isEmpty();
+        assertThat(doctorReported.path("resultWaiting")).hasSize(1);
+        assertThat(wrongRecords).hasSize(EXAMINATION_KINDS.size());
+        assertThat(examinationRecordsOf(homePatientB)).isEqualTo(wrongRecords);
+    }
+
+    @Test
+    @DisplayName("예정과 일지와 결과와 혈액은행 등록은 환자가 진료의 환자와 다르면 400 이고 저장하지 않으며 다른 병원 것은 전처럼 404 이고 맞으면 저장한다")
+    void examinationRegisterNeedsPatientOfTreatment() throws Exception {
+        // given
+        seedWork();
+        Long treatment = jdbc.queryForObject("SELECT MIN(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, HOME);
+        Long foreignTreatment = jdbc.queryForObject("SELECT MIN(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, OTHER);
+        Long mri = examinationItem("뇌 MRI", "MRI", HOME);
+        equipmentItem();
+        List<HttpResponse<String>> mismatched = new ArrayList<>();
+        List<Integer> foreign = new ArrayList<>();
+        List<Integer> matched = new ArrayList<>();
+
+        // when
+        for (String kind : EXAMINATION_KINDS) {
+            mismatched.add(registerExamination(kind, mri, homePatientB, treatment));
+            foreign.add(registerExamination(kind, mri, otherPatient, treatment).statusCode());
+            foreign.add(registerExamination(kind, mri, homePatientA, foreignTreatment).statusCode());
+        }
+        List<Integer> refusedRows = List.of(examinationRecordsOf(homePatientA).size(), examinationRecordsOf(homePatientB).size(),
+                examinationRecordsOf(otherPatient).size());
+        for (String kind : EXAMINATION_KINDS) {
+            matched.add(registerExamination(kind, mri, homePatientA, treatment).statusCode());
+        }
+
+        // then
+        for (HttpResponse<String> response : mismatched) {
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertThat(json.readTree(response.body()).path("message").asText()).isEqualTo("검사 환자는 진료 환자와 같아야 합니다.");
+            assertThat(response.body()).doesNotContain(HOME_NAME_A, HOME_NAME_B);
+        }
+        assertThat(foreign).hasSize(EXAMINATION_KINDS.size() * 2).containsOnly(404);
+        assertThat(refusedRows).containsOnly(0);
+        assertThat(matched).hasSize(EXAMINATION_KINDS.size()).containsOnly(201);
+        assertThat(examinationRecordsOf(homePatientA)).hasSize(EXAMINATION_KINDS.size());
+        assertThat(examinationRecordsOf(homePatientB)).isEmpty();
+    }
+
+    private Long equipmentItem() {
+        jdbc.update("INSERT INTO equipment (equipment_name, equipment_product_number, equipment_manufacturer, equipment_location, "
+                + "equipment_state, intt_cd, created_date, last_modified_date) VALUES ('MRI 장비', 'EQ-2', '한빛의료', '1층', '정상', ?, NOW(6), NOW(6))", HOME);
+        return jdbc.queryForObject("SELECT MAX(equipment_id) FROM equipment", Long.class);
+    }
+
+    private HttpResponse<String> registerExamination(String kind, Long examination, Long patientNo, Long treatment) throws Exception {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now().withNano(0);
+        Long equipment = jdbc.queryForObject("SELECT MAX(equipment_id) FROM equipment", Long.class);
+        return post("/api/examination/" + kind + "/register", token(homeDoctor, "DOCTOR", HOME), json.writeValueAsString(Map.of(
+                "examinationId", examination, "patientNo", patientNo, "treatmentId", treatment, "userId", homeDoctor,
+                "equipmentId", equipment, "examinationDate", now.toLocalDate().toString(), "examinationTime", now.toString(),
+                "examinationResult", "정상", "bloodType", "A")));
+    }
+
+    private List<Map<String, Object>> examinationRecordsOf(Long patientNo) {
+        List<Map<String, Object>> records = new ArrayList<>();
+        for (String table : List.of("examination_schedule", "examination_journal", "examination_result", "blood_bank")) {
+            records.addAll(jdbc.queryForList("SELECT * FROM " + table + " WHERE patient_no = ?", patientNo));
+        }
+        return records;
+    }
+
+    private static final Map<String, String> LIST_DOCUMENTS = Map.of("check-in", "CheckIn", "reservation", "Reservation",
+            "treatment", "Treatment", "prescription", "Prescription", "payment", "Payment");
+    private static final Set<String> CLINICAL_LISTS = Set.of("treatment", "prescription");
+
+    @Test
+    @DisplayName("접수와 예약과 진료와 처방과 수납 문서는 자기 병원 것만 담고 받을 때마다 조회 기록을 남긴다")
+    void listDocumentsHoldOwnInstitutionOnly() throws Exception {
+        // given
+        seedListDocuments();
+        String today = java.time.LocalDate.now().toString();
+        String range = "/document?format=xlsx&startDate=" + today + "&endDate=" + today;
+        Map<String, List<List<String>>> home = new LinkedHashMap<>();
+        Map<String, List<List<String>>> other = new LinkedHashMap<>();
+        Map<String, List<Integer>> refused = new LinkedHashMap<>();
+
+        // when
+        for (String list : LIST_DOCUMENTS.keySet()) {
+            String reader = listReader(list, homeDoctor, homeStaff, HOME);
+            home.put(list, sheetRows("/api/" + list + range, reader));
+            other.put(list, sheetRows("/api/" + list + range, listReader(list, otherDoctor, otherStaff, OTHER)));
+            refused.put(list, List.of(get("/api/" + list + range + "&patientNo=" + otherPatient, reader).statusCode(),
+                    get("/api/" + list + range, adminOf(null)).statusCode()));
+        }
+
+        // then
+        LIST_DOCUMENTS.forEach((list, entity) -> {
+            assertThat(home.get(list)).as(list).hasSize(HOME_ROWS)
+                    .allSatisfy(row -> assertThat(row).contains(String.valueOf(homePatientA), HOME_NAME_A));
+            assertThat(other.get(list)).as(list).hasSize(OTHER_ROWS)
+                    .allSatisfy(row -> assertThat(row).contains(String.valueOf(otherPatient), OTHER_NAME));
+            assertThat(refused.get(list)).as(list).containsExactly(404, 403);
+            assertThat(readTargets(entity, CLINICAL_LISTS.contains(list) ? homeDoctor : homeStaff)).as(list)
+                    .containsExactly("export:xlsx:date-range:" + today + "~" + today);
+        });
+    }
+
+    private String listReader(String list, Long doctor, Long staff, String institution) {
+        return CLINICAL_LISTS.contains(list) ? token(doctor, "DOCTOR", institution) : token(staff, "STAFF", institution);
+    }
+
+    @Test
+    @DisplayName("수납 문서는 본인 부담금이 정해지지 않은 수납을 금액 미확정으로 적고 그 금액은 빈칸으로 두며 화면과 같은 조건으로 거른다")
+    void paymentDocumentTellsUndecidedAmount() throws Exception {
+        // given
+        seedListDocuments();
+        List<Long> payments = jdbc.queryForList("SELECT payment_id FROM payment WHERE intt_cd = ? ORDER BY payment_id", Long.class, HOME);
+        jdbc.update("UPDATE payment SET payment_status = 'UNPAID', payment_self_pay = NULL, payment_insurance_money = NULL, "
+                + "payment_current_money = 0, payment_remain_money = NULL, payment_method = NULL WHERE payment_id = ?", payments.get(0));
+        jdbc.update("UPDATE payment SET payment_status = 'UNPAID', payment_current_money = 0, payment_remain_money = 3000, "
+                + "payment_method = NULL WHERE payment_id = ?", payments.get(1));
+        String today = java.time.LocalDate.now().toString();
+        String path = "/api/payment/document?format=xlsx&startDate=" + today + "&endDate=" + today;
+        String staff = token(homeStaff, "STAFF", HOME);
+
+        // when
+        List<List<String>> all = sheetRows(path, staff);
+        List<List<String>> unpaid = sheetRows(path + "&status=UNPAID", staff);
+        List<List<String>> undecided = sheetRows(path + "&amountUndecided=true", staff);
+        List<List<String>> decided = sheetRows(path + "&amountUndecided=false", staff);
+        List<List<String>> paid = sheetRows(path + "&status=PAID&amountUndecided=true", staff);
+        List<List<String>> otherPatientOfHome = sheetRows(path + "&patientNo=" + homePatientB, staff);
+
+        // then
+        assertThat(all).extracting(row -> row.get(4)).containsExactly("금액 미확정", "미수납", "수납 완료");
+        assertThat(all.get(0).subList(5, 11)).containsExactly("10,000", "", "", "0", "", "");
+        assertThat(all.get(1).subList(5, 11)).containsExactly("10,000", "3,000", "7,000", "0", "3,000", "");
+        assertThat(all.get(2).subList(5, 11)).containsExactly("10,000", "3,000", "7,000", "3,000", "0", "카드");
+        assertThat(unpaid).extracting(row -> row.get(4)).containsExactly("금액 미확정", "미수납");
+        assertThat(undecided).extracting(row -> row.get(4)).containsExactly("금액 미확정");
+        assertThat(decided).extracting(row -> row.get(4)).containsExactly("미수납");
+        assertThat(paid).extracting(row -> row.get(4)).containsExactly("수납 완료");
+        assertThat(otherPatientOfHome.get(0).get(0)).isEqualTo("조회된 내용이 없습니다.");
+    }
+
+    @Test
+    @DisplayName("목록 문서는 3,000건까지 만들고 하나라도 넘으면 기간을 줄이라고 400 으로 알리며 그때는 조회 기록을 남기지 않는다")
+    void listDocumentStopsOverMaximumRows() throws Exception {
+        // given
+        jdbc.update("INSERT INTO check_in (patient_no, user_id, check_in_date, check_in_status, intt_cd) "
+                + "WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 1000) "
+                + "SELECT ?, ?, NOW(6), 'COMPLETED', ? FROM n CROSS JOIN (SELECT 1 AS k UNION ALL SELECT 2 UNION ALL SELECT 3) m",
+                homePatientA, homeDoctor, HOME);
+        String today = java.time.LocalDate.now().toString();
+        String path = "/api/check-in/document?format=xlsx&startDate=" + today + "&endDate=" + today;
+        String staff = token(homeStaff, "STAFF", HOME);
+
+        // when
+        List<List<String>> full = sheetRows(path, staff);
+        assignedCheckIn(homePatientB, homeDoctor, null, "PENDING");
+        HttpResponse<String> over = get(path, staff);
+        List<List<String>> narrowed = sheetRows(path + "&status=PENDING", staff);
+
+        // then
+        assertThat(full).hasSize(3000);
+        assertThat(over.statusCode()).isEqualTo(400);
+        assertThat(json.readTree(over.body()).path("message").asText())
+                .isEqualTo("한 번에 3,000건까지만 문서로 만들 수 있습니다. 기간을 줄여 주세요.");
+        assertThat(narrowed).hasSize(1);
+        assertThat(readTargets("CheckIn", homeStaff)).containsExactly("export:xlsx:date-range:" + today + "~" + today,
+                "export:xlsx:date-range:" + today + "~" + today + ":status:PENDING");
+    }
+
+    @Test
+    @EnabledOnClickHouseTarget
+    @DisplayName("진료 통계는 자기 병원의 접수만 09시부터 18시까지 시간마다 세고 완료와 미완료와 취소와 평균 시간과 진료과와 의사를 나누며 문서도 같은 값을 담는다")
+    void visitStatisticsCountOwnInstitution() throws Exception {
+        // given
+        Long internal = departmentNamed("STAT-IM", "내과");
+        Long surgery = departmentNamed("STAT-GS", "외과");
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 11, 30);
+        visit(HOME, homePatientA, homeStaff, internal, day.atTime(9, 5), "COMPLETED", homeDoctor, "COMPLETED", 10, 5);
+        visit(HOME, homePatientB, homeDoctor, internal, day.atTime(9, 55), "COMPLETED", homeDoctor, "COMPLETED", 20, 15);
+        visit(HOME, homePatientA, homeDoctor, surgery, day.atTime(9, 30), "PENDING", null, null, null, null);
+        visit(HOME, homePatientA, homeStaff, surgery, day.atTime(10, 0), "COMPLETED", homeDoctor, "CANCELLED", 40, null);
+        visit(HOME, homePatientB, homeStaff, surgery, day.atTime(10, 10), "PENDING", homeDoctor, "IN_PROGRESS", 30, null);
+        visit(HOME, homePatientB, homeStaff, null, day.atTime(17, 59), "CANCELLED", null, null, null, null);
+        visit(HOME, homePatientA, homeStaff, internal, day.atTime(8, 59), "COMPLETED", homeDoctor, "COMPLETED", 1, 1);
+        visit(HOME, homePatientA, homeStaff, internal, day.atTime(18, 0), "COMPLETED", homeDoctor, "COMPLETED", 1, 1);
+        visit(HOME, homePatientA, homeStaff, internal, day.plusDays(1).atStartOfDay(), "COMPLETED", homeDoctor, "COMPLETED", 1, 1);
+        visit(OTHER, otherPatient, otherStaff, internal, day.atTime(9, 10), "COMPLETED", otherDoctor, "COMPLETED", 5, 5);
+        collectStatistics();
+        String path = "/api/treatment/visit-statistics";
+        String daily = "?unit=DAILY&startDate=" + day + "&endDate=" + day;
+        String staff = token(homeStaff, "STAFF", HOME);
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+
+        // when
+        JsonNode hours = json.readTree(get(path + daily, staff).body());
+        JsonNode onlyInternal = json.readTree(get(path + daily + "&department=" + encode("내과"), staff).body());
+        JsonNode month = json.readTree(get(path + "?unit=MONTHLY&startDate=2026-11-01&endDate=2026-11-30", staff).body());
+        JsonNode year = json.readTree(get(path + "?unit=YEARLY&startDate=2026-01-01&endDate=2026-12-31", staff).body());
+        JsonNode week = json.readTree(get(path + "?unit=PERIOD&startDate=2026-11-25&endDate=2026-12-01", staff).body());
+        JsonNode others = json.readTree(get(path + daily, token(otherStaff, "STAFF", OTHER)).body());
+        JsonNode doctors = json.readTree(get(path + "/doctors" + daily, doctor).body());
+        List<List<String>> document = sheetRows(path + "/document" + daily + "&format=xlsx", staff);
+        List<List<String>> doctorDocument = sheetRows(path + "/doctors/document" + daily + "&format=xlsx", doctor);
+        jdbc.update("DELETE FROM treatments");
+        jdbc.update("DELETE FROM check_in");
+        jdbc.update("DELETE FROM department WHERE department_code IN ('STAT-IM', 'STAT-GS')");
+
+        // then
+        assertThat(counts(hours.path("total"))).isEqualTo("합계 6 2 2 2 33.3 20 10");
+        assertThat(hours.path("periods")).hasSize(9);
+        assertThat(counts(hours.path("periods").get(0))).isEqualTo("09:00 ~ 10:00 3 2 1 0 66.7 15 10");
+        assertThat(counts(hours.path("periods").get(1))).isEqualTo("10:00 ~ 11:00 2 0 1 1 0.0 30 null");
+        assertThat(counts(hours.path("periods").get(2))).isEqualTo("11:00 ~ 12:00 0 0 0 0 null null null");
+        assertThat(counts(hours.path("periods").get(8))).isEqualTo("17:00 ~ 18:00 1 0 0 1 0.0 null null");
+        assertThat(hours.path("departments")).extracting(row -> row.path("label").asText() + row.path("received").asInt())
+                .containsExactly("외과3", "내과2", "미지정1");
+        assertThat(hours.path("outsideHours").asInt()).isEqualTo(2);
+        assertThat(counts(onlyInternal.path("total"))).isEqualTo("합계 2 2 0 0 100.0 15 10");
+        assertThat(month.path("total").path("received").asInt()).isEqualTo(8);
+        assertThat(month.path("periods")).hasSize(30);
+        assertThat(month.path("periods").get(29).path("received").asInt()).isEqualTo(8);
+        assertThat(year.path("periods").get(10).path("label").asText()).isEqualTo("11월");
+        assertThat(year.path("periods").get(10).path("received").asInt()).isEqualTo(8);
+        assertThat(week.path("periods")).extracting(row -> row.path("received").asInt()).containsExactly(0, 0, 0, 0, 0, 8, 1);
+        assertThat(others.path("total").path("received").asInt()).isEqualTo(1);
+        assertThat(doctors.path("doctors")).extracting(row -> row.path("label").asText() + " " + row.path("department").asText()
+                + " " + row.path("received").asInt()).containsExactly("repro-home-doctor 외과 3", "repro-home-doctor 내과 2", "담당의 없음 미지정 1");
+        assertThat(document.get(0)).containsExactly("09:00 ~ 10:00", "3", "2", "1", "0", "66.7%", "15분", "10분");
+        assertThat(document.get(9)).containsExactly("합  계", "6", "2", "2", "2", "33.3%", "20분", "10분");
+        assertThat(document.get(10).get(0)).isEqualTo("09:00 ~ 18:00 밖의 접수 2건은 넣지 않았습니다.");
+        assertThat(doctorDocument.get(0)).startsWith("repro-home-doctor", "외과", "3");
+        assertThat(readTargets("VisitStatistics", homeStaff)).containsExactly("export:xlsx:DAILY:" + day + "~" + day);
+        assertThat(readTargets("VisitStatistics", homeDoctor)).containsExactly("doctors:DAILY:" + day + "~" + day,
+                "export:xlsx:doctors:DAILY:" + day + "~" + day);
+    }
+
+    @Test
+    @EnabledOnClickHouseTarget
+    @DisplayName("유형별 통계는 자기 병원 것만 종류마다 정한 때를 기준으로 09시부터 18시까지 세고 취소한 진료와 검사 결과는 빼며 문서도 같은 값을 담는다")
+    void categoryStatisticsCountOwnInstitution() throws Exception {
+        // given
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 11, 30);
+        Long internal = departmentNamed("STAT-IM", "내과");
+        Long surgery = departmentNamed("STAT-GS", "외과");
+        visit(HOME, homePatientA, homeStaff, internal, day.atTime(9, 5), "COMPLETED", homeDoctor, "COMPLETED", 10, 5);
+        visit(HOME, homePatientB, homeStaff, surgery, day.atTime(9, 30), "COMPLETED", homeDoctor, "CANCELLED", 10, null);
+        visit(HOME, homePatientA, homeStaff, internal, day.atTime(10, 0), "PENDING", null, null, null, null);
+        visit(HOME, homePatientA, homeStaff, internal, day.atTime(11, 0), "COMPLETED", homeDoctor, "COMPLETED", 10, 5);
+        visit(HOME, homePatientB, homeStaff, null, day.atTime(8, 0), "CANCELLED", null, null, null, null);
+        visit(OTHER, otherPatient, otherStaff, internal, day.atTime(9, 10), "COMPLETED", otherDoctor, "COMPLETED", 5, 5);
+        jdbc.update("UPDATE treatments SET treatment_type = 'INPATIENT' WHERE treatment_date = ?", day.atTime(11, 0));
+        for (Object[] row : List.of(new Object[]{homePatientA, day.atTime(9, 30), "PENDING", HOME},
+                new Object[]{homePatientA, day.atTime(10, 0), "CONFIRMED", HOME}, new Object[]{homePatientA, day.atTime(10, 30), "COMPLETED", HOME},
+                new Object[]{homePatientB, day.atTime(17, 59), "CANCELLED", HOME}, new Object[]{homePatientB, day.atTime(18, 0), "PENDING", HOME},
+                new Object[]{otherPatient, day.atTime(9, 10), "CONFIRMED", OTHER})) {
+            jdbc.update("INSERT INTO reservation (patient_no, reservation_datetime, reservation_status, intt_cd) VALUES (?, ?, ?, ?)", row);
+        }
+        Long homeTreatment = jdbc.queryForObject("SELECT MIN(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, HOME);
+        Long otherTreatment = jdbc.queryForObject("SELECT MIN(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, OTHER);
+        for (Object[] row : List.of(new Object[]{homeTreatment, homePatientA, homeDoctor, day.atTime(9, 10), "PENDING", HOME},
+                new Object[]{homeTreatment, homePatientA, homeDoctor, day.atTime(9, 20), "DISPENSED", HOME},
+                new Object[]{homeTreatment, homePatientA, homeDoctor, day.atTime(11, 0), "PRESCRIBED", HOME},
+                new Object[]{homeTreatment, homePatientA, homeDoctor, day.atTime(12, 0), "CANCELLED", HOME},
+                new Object[]{otherTreatment, otherPatient, otherDoctor, day.atTime(9, 10), "PENDING", OTHER})) {
+            jdbc.update("INSERT INTO prescription (treatment_id, patient_no, prescription_doc, prescription_date, prescription_status, "
+                    + "prescription_type, intt_cd) VALUES (?, ?, ?, ?, ?, 'OUTPATIENT', ?)", row);
+        }
+        Long mri = examinationItem("뇌 MRI", "MRI", HOME);
+        Long ct = examinationItem("흉부 CT", "CT", HOME);
+        Long otherMri = examinationItem("뇌 MRI", "MRI", OTHER);
+        for (Object[] row : List.of(new Object[]{mri, homePatientA, homeTreatment, day.atTime(9, 30), null, HOME},
+                new Object[]{mri, homePatientA, homeTreatment, day.atTime(10, 15), null, HOME},
+                new Object[]{mri, homePatientA, homeTreatment, day.atTime(10, 20), day.atTime(10, 30), HOME},
+                new Object[]{ct, homePatientA, homeTreatment, day.atTime(18, 0), null, HOME},
+                new Object[]{otherMri, otherPatient, otherTreatment, day.atTime(9, 30), null, OTHER})) {
+            jdbc.update("INSERT INTO examination_result (examination_id, patient_no, treatment_id, created_date, cancelled_at, intt_cd, "
+                    + "examination_result) VALUES (?, ?, ?, ?, ?, ?, '정상')", row);
+        }
+        collectStatistics();
+        String path = "/api/statistics/categories";
+        String daily = "&unit=DAILY&startDate=" + day + "&endDate=" + day;
+        String staff = token(homeStaff, "STAFF", HOME);
+        Map<String, JsonNode> home = new LinkedHashMap<>();
+        Map<String, Integer> other = new LinkedHashMap<>();
+
+        // when
+        for (String category : List.of("DEPARTMENT", "TREATMENT_TYPE", "RESERVATION", "EXAMINATION", "PRESCRIPTION")) {
+            home.put(category, json.readTree(get(path + "?category=" + category + daily, staff).body()));
+            other.put(category, json.readTree(get(path + "?category=" + category + daily, token(otherStaff, "STAFF", OTHER)).body())
+                    .path("total").asInt());
+        }
+        int unselected = get(path + "?category=RESERVATION" + daily, adminOf(null)).statusCode();
+        JsonNode year = json.readTree(get(path + "?category=DEPARTMENT&unit=YEARLY&startDate=2026-01-01&endDate=2026-12-31", staff).body());
+        List<List<String>> sheet = sheetRows(path + "/document?category=RESERVATION" + daily + "&format=xlsx", staff);
+        List<List<String>> document = rowsUnder("시  간", sheet);
+        List<List<String>> yearDocument = rowsUnder("구  분", sheetRows(path + "/document?category=DEPARTMENT&unit=YEARLY&startDate=2026-01-01"
+                + "&endDate=2026-12-31&format=xlsx", staff));
+        jdbc.update("DELETE FROM examination_result");
+        jdbc.update("DELETE FROM prescription");
+        jdbc.update("DELETE FROM treatments");
+        jdbc.update("DELETE FROM check_in");
+        jdbc.update("DELETE FROM department WHERE department_code IN ('STAT-IM', 'STAT-GS')");
+
+        // then
+        assertThat(types(home.get("DEPARTMENT"))).containsExactly("내과 3", "외과 1");
+        assertThat(home.get("DEPARTMENT").path("rows").get(0).path("counts")).extracting(value -> value.asInt()).containsExactly(1, 1);
+        assertThat(types(home.get("TREATMENT_TYPE"))).containsExactly("외래 1", "입원 1", "응급 0");
+        assertThat(types(home.get("RESERVATION"))).containsExactly("대기 중 1", "확인됨 1", "완료 1", "취소 1");
+        assertThat(types(home.get("EXAMINATION"))).containsExactly("MRI 2");
+        assertThat(types(home.get("PRESCRIPTION"))).containsExactly("대기 1", "처방 완료 1", "조제 완료 1", "취소 1");
+        assertThat(home.values()).extracting(body -> body.path("outsideHours").asInt()).containsExactly(1, 0, 1, 1, 0);
+        assertThat(home.values()).allSatisfy(body -> assertThat(body.path("rows")).hasSize(9));
+        assertThat(other.values()).containsOnly(1);
+        assertThat(unselected).isEqualTo(403);
+        assertThat(types(year)).containsExactly("내과 3", "미지정 1", "외과 1");
+        assertThat(year.path("rows").get(10).path("counts")).extracting(value -> value.asInt()).containsExactly(3, 1, 1);
+        assertThat(document.get(0)).containsExactly("09:00 ~ 10:00", "1", "0", "0", "0", "1");
+        assertThat(document.get(9)).containsExactly("합  계", "1", "1", "1", "1", "4");
+        assertThat(document.get(10).get(0)).isEqualTo("예약한 날짜와 시각을 기준으로 오늘까지 셉니다. 09:00 ~ 18:00 밖의 1건은 넣지 않았습니다.");
+        assertThat(sheet.stream().flatMap(List::stream)).anySatisfy(cell -> assertThat(cell)
+                .matches("조회 기간: 2026-11-30 09:00 ~ 18:00 {6}\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}까지 반영"));
+        assertThat(yearDocument.get(0).get(0)).isEqualTo("내과");
+        assertThat(yearDocument.get(0).get(11)).isEqualTo("3");
+        assertThat(yearDocument.get(3)).startsWith("합  계", "0").endsWith("5");
+        assertThat(readTargets("CategoryStatistics", homeStaff)).containsExactly("export:xlsx:RESERVATION:DAILY:" + day + "~" + day,
+                "export:xlsx:DEPARTMENT:YEARLY:2026-01-01~2026-12-31");
+    }
+
+    @Test
+    @EnabledOnClickHouseTarget
+    @DisplayName("병원 업무 보고의 의사 통계는 자기 병원 의사의 첫 출근과 마지막 퇴근과 진료를 담고 원무가 받는 문서에는 들어가지 않는다")
+    void businessReportHoldsDoctorWork() throws Exception {
+        // given
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 11, 30);
+        Long resting = staffOf("report-doctor", "DOCTOR", HOME);
+        visit(HOME, homePatientA, homeStaff, null, day.atTime(9, 5), "COMPLETED", homeDoctor, "COMPLETED", 10, 5);
+        visit(HOME, homePatientB, homeStaff, null, day.atTime(10, 0), "COMPLETED", homeDoctor, "COMPLETED", 20, 75);
+        visit(HOME, homePatientB, homeStaff, null, day.atTime(20, 0), "COMPLETED", homeDoctor, "COMPLETED", 1, 1);
+        visit(OTHER, otherPatient, otherStaff, null, day.atTime(9, 10), "COMPLETED", otherDoctor, "COMPLETED", 5, 5);
+        for (Object[] row : List.of(new Object[]{homeDoctor, "CHECK_IN", day.atTime(8, 43), HOME}, new Object[]{homeDoctor, "CHECK_OUT", day.atTime(12, 0), HOME},
+                new Object[]{homeDoctor, "CHECK_IN", day.atTime(13, 0), HOME}, new Object[]{homeDoctor, "MEAL", day.atTime(17, 0), HOME},
+                new Object[]{homeDoctor, "CHECK_OUT", day.atTime(18, 5), HOME}, new Object[]{homeDoctor, "CHECK_IN", day.atTime(6, 0), OTHER},
+                new Object[]{resting, "CHECK_IN", day.atTime(9, 0), HOME}, new Object[]{homeStaff, "CHECK_IN", day.atTime(8, 0), HOME},
+                new Object[]{otherDoctor, "CHECK_IN", day.atTime(8, 0), OTHER})) {
+            jdbc.update("INSERT INTO attendance (user_id, attendance_type, attendance_time, intt_cd) VALUES (?, ?, ?, ?)", row);
+        }
+        collectStatistics();
+        String path = "/api/statistics/business-report";
+        String daily = "?unit=DAILY&startDate=" + day + "&endDate=" + day;
+        String staff = token(homeStaff, "STAFF", HOME);
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+
+        // when
+        JsonNode plain = json.readTree(get(path + daily, staff).body());
+        JsonNode doctors = json.readTree(get(path + "/doctors" + daily, doctor).body());
+        JsonNode month = json.readTree(get(path + "/doctors?unit=MONTHLY&startDate=2026-11-01&endDate=2026-11-30", doctor).body());
+        List<String> plainDocument = sheetRows(path + "/document" + daily + "&format=xlsx", staff).stream().flatMap(List::stream).toList();
+        List<List<String>> document = sheetRows(path + "/doctors/document" + daily + "&format=xlsx", doctor);
+
+        // then
+        assertThat(counts(plain.path("total"))).isEqualTo("합계 2 2 0 0 100.0 15 40");
+        assertThat(plain.path("outsideHours").asInt()).isEqualTo(1);
+        assertThat(plain.path("doctors").isNull()).isTrue();
+        assertThat(doctors.path("doctors")).extracting(row -> row.path("name").asText() + " | " + row.path("work").asText() + " | "
+                + row.path("completed").asInt() + " | " + row.path("treatmentMinutes").asInt() + " | " + row.path("waitMinutes").asText())
+                .containsExactly("repro-home-doctor | 08:43 ~ 18:05 | 2 | 80 | 15", "report-doctor | 09:00 ~ | 0 | 0 | null");
+        assertThat(month.path("doctors")).extracting(row -> row.path("work").asText() + row.path("completed").asInt())
+                .containsExactly("1일3", "1일0");
+        assertThat(plainDocument).contains("일별 병원 업무 보고", "( 2026년 11월 30일 월요일 )", "1. 진료과별 접수")
+                .doesNotContain("2. 의사 통계", "repro-home-doctor");
+        assertThat(document).anySatisfy(row -> assertThat(row).startsWith("2. 의사 통계"));
+        assertThat(document).anySatisfy(row -> assertThat(row).containsExactly("repro-home-doctor", "08:43 ~ 18:05", "2", "1시간 20분", "15분", ""));
+        assertThat(document).anySatisfy(row -> assertThat(row).containsExactly("report-doctor", "09:00 ~", "0", "0분", "-", ""));
+        assertThat(readTargets("BusinessReport", homeStaff)).containsExactly("export:xlsx:DAILY:" + day + "~" + day);
+        assertThat(readTargets("BusinessReport", homeDoctor)).containsExactly("doctors:DAILY:" + day + "~" + day,
+                "doctors:MONTHLY:2026-11-01~2026-11-30", "export:xlsx:doctors:DAILY:" + day + "~" + day);
+    }
+
+    @Test
+    @DisplayName("문서와 통계는 정한 역할에게만 주고 형식이나 종류나 기간이나 단위나 사유가 틀리면 400 이며 그때는 조회 기록을 남기지 않는다")
+    void documentsFollowRolesAndRefuseWrongRequests() throws Exception {
+        // given
+        Map<String, String> tokens = tokensByRole();
+        String today = java.time.LocalDate.now().toString();
+        String range = "format=pdf&startDate=" + today + "&endDate=" + today;
+        List<String> visits = List.of("STAFF", "DOCTOR", "ADMIN", "NURSE");
+        Map<String, List<String>> allowed = new LinkedHashMap<>();
+        allowed.put("/api/check-in/document?" + range, visits);
+        allowed.put("/api/reservation/document?" + range, visits);
+        allowed.put("/api/treatment/document?" + range, List.of("DOCTOR", "ADMIN", "NURSE"));
+        allowed.put("/api/prescription/document?" + range, List.of("DOCTOR", "ADMIN", "NURSE", "PHARMACIST"));
+        allowed.put("/api/payment/document?" + range, List.of("STAFF", "ADMIN"));
+        List<String> wrong = List.of(
+                "/api/check-in/document?startDate=" + today + "&endDate=" + today,
+                "/api/check-in/document?format=xls&startDate=" + today + "&endDate=" + today,
+                "/api/check-in/document?" + range + "&reason=" + encode("가".repeat(201)),
+                "/api/reservation/document?format=pdf&startDate=2026-12-01&endDate=2026-12-08",
+                "/api/treatment/document?format=pdf",
+                "/api/prescription/document?format=pdf&startDate=2026-12-02&endDate=2026-12-01",
+                "/api/payment/document?format=pdf&startDate=2026-12-01&endDate=2026-12-30",
+                "/api/tasks/statistics/document?format=pdf&startDate=2026-12-01&endDate=2026-12-08",
+                "/api/treatment/visit-statistics?startDate=" + today + "&endDate=" + today,
+                "/api/treatment/visit-statistics?unit=DAILY&startDate=2026-12-01&endDate=2026-12-02",
+                "/api/treatment/visit-statistics/doctors/document?unit=PERIOD&format=pdf&startDate=2026-12-01&endDate=2026-12-08",
+                "/api/statistics/categories?unit=DAILY&startDate=" + today + "&endDate=" + today,
+                "/api/statistics/categories/document?category=PATIENT&unit=DAILY&" + range,
+                "/api/statistics/business-report/document?unit=DAILY&startDate=" + today + "&endDate=" + today,
+                "/api/statistics/business-report?unit=PERIOD&startDate=2026-12-01&endDate=2026-12-08",
+                "/api/tasks/statistics?from=2026-12-02&to=2026-12-01",
+                "/api/treatment/daily-counts",
+                "/api/reservation/change-statistics?startDate=2026-12-01",
+                "/api/reservation/change-statistics?startDate=2026-12-02&endDate=2026-12-01",
+                "/api/treatment/analytics/summary?startDate=2026-12-02&endDate=2026-12-01",
+                "/api/payment/analytics/daily?startDate=2025-01-01&endDate=2026-12-01");
+        List<Integer> others = new ArrayList<>();
+        List<HttpResponse<String>> refused = new ArrayList<>();
+
+        // when
+        for (String path : wrong) {
+            refused.add(get(path, tokens.get("ADMIN")));
+        }
+        int auditsOfRefused = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE user_id = ? AND action_type = 'READ'", Integer.class, admin);
+        Map<String, List<String>> passed = rolesThatPass(allowed.keySet(), tokens, others);
+
+        // then
+        assertThat(refused).extracting(HttpResponse::statusCode).containsOnly(400);
+        for (HttpResponse<String> response : refused) {
+            assertThat(json.readTree(response.body()).path("message").asText()).matches(".*[가-힣].*");
+        }
+        assertThat(auditsOfRefused).isZero();
+        assertThat(passed).isEqualTo(allowed);
+        assertThat(others).containsOnly(403);
+    }
+
+    @Test
+    @EnabledOnClickHouseTarget
+    @DisplayName("통계와 통계 문서는 정한 역할에게만 주고 병원을 고르지 않은 관리자에게는 주지 않는다")
+    void statisticsFollowRoles() throws Exception {
+        // given
+        collectStatistics();
+        Map<String, String> tokens = tokensByRole();
+        String today = java.time.LocalDate.now().toString();
+        String range = "format=pdf&startDate=" + today + "&endDate=" + today;
+        List<String> visits = List.of("STAFF", "DOCTOR", "ADMIN", "NURSE");
+        List<String> statistics = List.of("STAFF", "DOCTOR", "ADMIN");
+        List<String> doctors = List.of("DOCTOR", "ADMIN");
+        List<String> payments = List.of("STAFF", "ADMIN");
+        List<String> everyone = List.copyOf(tokens.keySet());
+        Map<String, List<String>> allowed = new LinkedHashMap<>();
+        allowed.put("/api/tasks/statistics?from=" + today + "&to=" + today, everyone);
+        allowed.put("/api/tasks/statistics/document?" + range, everyone);
+        allowed.put("/api/treatment/daily-counts?date=" + today, visits);
+        allowed.put("/api/reservation/change-statistics?" + range, visits);
+        allowed.put("/api/treatment/visit-statistics?unit=DAILY&" + range, statistics);
+        allowed.put("/api/treatment/visit-statistics/document?unit=DAILY&" + range, statistics);
+        allowed.put("/api/treatment/visit-statistics/doctors?unit=DAILY&" + range, doctors);
+        allowed.put("/api/treatment/visit-statistics/doctors/document?unit=DAILY&" + range, doctors);
+        allowed.put("/api/statistics/categories?category=DEPARTMENT&unit=DAILY&" + range, statistics);
+        allowed.put("/api/statistics/categories/document?category=DEPARTMENT&unit=DAILY&" + range, statistics);
+        allowed.put("/api/statistics/business-report?unit=DAILY&" + range, statistics);
+        allowed.put("/api/statistics/business-report/document?unit=DAILY&" + range, statistics);
+        allowed.put("/api/statistics/business-report/doctors?unit=DAILY&" + range, doctors);
+        allowed.put("/api/statistics/business-report/doctors/document?unit=DAILY&" + range, doctors);
+        for (String path : List.of("summary", "daily", "departments", "export/daily", "export/departments")) {
+            allowed.put("/api/treatment/analytics/" + path + "?" + range, statistics);
+        }
+        for (String path : List.of("summary", "daily", "status", "export/daily", "export/status")) {
+            allowed.put("/api/payment/analytics/" + path + "?" + range, payments);
+        }
+        List<Integer> others = new ArrayList<>();
+        List<Integer> unselected = new ArrayList<>();
+
+        // when
+        Map<String, List<String>> passed = rolesThatPass(allowed.keySet(), tokens, others);
+        for (String path : allowed.keySet()) {
+            unselected.add(get(path, adminOf(null)).statusCode());
+        }
+
+        // then
+        assertThat(passed).isEqualTo(allowed);
+        assertThat(others).containsOnly(403);
+        assertThat(unselected).containsOnly(403);
+    }
+
+    @Test
+    @EnabledOnClickHouseTarget
+    @DisplayName("하루 진료 건수와 예약 변경 통계와 업무 통계와 진료와 수납 분석은 자기 병원 것만 세고 언제까지 모은 자료인지 알린다")
+    void otherStatisticsCountOwnInstitution() throws Exception {
+        // given
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 11, 30);
+        visit(HOME, homePatientA, homeStaff, null, day.atTime(9, 5), "COMPLETED", homeDoctor, "COMPLETED", 10, 5);
+        visit(HOME, homePatientB, homeStaff, null, day.atTime(22, 0), "COMPLETED", homeDoctor, "PENDING", 0, null);
+        visit(HOME, homePatientA, homeStaff, null, day.atTime(10, 0), "COMPLETED", homeDoctor, "CANCELLED", 0, null);
+        visit(HOME, homePatientA, homeStaff, null, day.plusDays(1).atTime(9, 0), "COMPLETED", homeDoctor, "IN_PROGRESS", 0, null);
+        visit(OTHER, otherPatient, otherStaff, null, day.atTime(9, 10), "COMPLETED", otherDoctor, "COMPLETED", 5, 5);
+        for (Object[] row : List.of(new Object[]{homePatientA, day.atTime(9, 0), "CONFIRMED", null, HOME},
+                new Object[]{homePatientA, day.atTime(10, 0), "CONFIRMED", day.atTime(8, 0), HOME},
+                new Object[]{homePatientB, day.atTime(11, 0), "CANCELLED", day.atTime(8, 0), HOME},
+                new Object[]{homePatientB, day.plusMonths(2).atTime(9, 0), "PENDING", null, HOME},
+                new Object[]{otherPatient, day.atTime(9, 0), "CANCELLED", null, OTHER})) {
+            jdbc.update("INSERT INTO reservation (patient_no, reservation_datetime, reservation_status, reservation_change_datetime, intt_cd) "
+                    + "VALUES (?, ?, ?, ?, ?)", row);
+        }
+        for (Object[] row : List.of(new Object[]{HOME, "GENERAL", "OPEN", homeStaff, day.atTime(9, 0), null},
+                new Object[]{HOME, "CALL", "DONE", homeStaff, day.minusDays(3).atTime(9, 0), day.atTime(10, 0)},
+                new Object[]{HOME, "CALL", "OPEN", otherStaff, day.atTime(23, 59), null},
+                new Object[]{OTHER, "GENERAL", "OPEN", otherStaff, day.atTime(9, 0), null})) {
+            jdbc.update("INSERT INTO work_task (intt_cd, task_type, title, priority, status, assignee_user_id, created_by, created_at, "
+                    + "updated_at, completed_at, version) VALUES (?, ?, '확인', 'NORMAL', ?, ?, 1, ?, NOW(6), ?, 0)", row);
+        }
+        for (Object[] row : List.of(new Object[]{"PAID", 10000, 3000, 0, HOME, "COMPLETED"},
+                new Object[]{"UNPAID", 20000, 6000, 6000, HOME, "PENDING"},
+                new Object[]{"UNPAID", 30000, null, null, HOME, "CANCELLED"},
+                new Object[]{"UNPAID", 70000, 7000, 7000, OTHER, "COMPLETED"})) {
+            jdbc.update("INSERT INTO payment (treatment_id, patient_no, payment_status, payment_total_amount, payment_self_pay, "
+                    + "payment_remain_money, payment_date, received_checked, intt_cd) SELECT treatment_id, patient_no, ?, ?, ?, ?, treatment_date, 1, "
+                    + "intt_cd FROM treatments WHERE intt_cd = ? AND treatment_status = ?", row);
+        }
+        collectStatistics();
+        String staff = token(homeStaff, "STAFF", HOME);
+        String range = "?startDate=" + day + "&endDate=" + day;
+
+        // when
+        JsonNode counts = json.readTree(get("/api/treatment/daily-counts?date=" + day, staff).body());
+        JsonNode changes = json.readTree(get("/api/reservation/change-statistics?startDate=" + day + "&endDate=" + day.plusMonths(3), staff).body());
+        JsonNode tasks = json.readTree(get("/api/tasks/statistics?from=" + day.minusDays(3) + "&to=" + day, staff).body());
+        JsonNode treatments = json.readTree(get("/api/treatment/analytics/summary" + range, staff).body());
+        JsonNode departments = json.readTree(get("/api/treatment/analytics/departments" + range, staff).body());
+        JsonNode payments = json.readTree(get("/api/payment/analytics/daily" + range, staff).body());
+        JsonNode statuses = json.readTree(get("/api/payment/analytics/status" + range, staff).body());
+        JsonNode otherPayments = json.readTree(get("/api/payment/analytics/summary" + range, token(otherStaff, "STAFF", OTHER)).body());
+        jdbc.update("DELETE FROM work_task");
+
+        // then
+        assertThat(List.of("totalCount", "pendingCount", "inProgressCount", "completedCount", "cancelledCount"))
+                .extracting(field -> counts.path(field).asInt()).containsExactly(3, 1, 0, 1, 1);
+        assertThat(changes.path("days")).extracting(row -> row.path("date").asText() + " " + row.path("total").asInt() + " "
+                + row.path("changed").asInt() + " " + row.path("cancelled").asInt()).containsExactly("2026-11-30 3 1 1", "2027-01-30 1 0 0");
+        assertThat(List.of(tasks.path("created").asInt(), tasks.path("completed").asInt(), tasks.path("openOfCreated").asInt()))
+                .containsExactly(3, 1, 2);
+        assertThat(tasks.path("byAssignee")).extracting(row -> row.path("name").asText() + " " + row.path("assigned").asInt() + " "
+                + row.path("completed").asInt()).containsExactly("repro-home-staff 2 1", "null 1 0");
+        assertThat(tasks.path("daily")).extracting(row -> row.path("created").asInt()).containsExactly(1, 0, 0, 2);
+        assertThat(List.of("treatmentCount", "uniquePatientCount", "totalMedicalFee"))
+                .extracting(field -> treatments.path("data").path(field).asInt()).containsExactly(3, 2, 60000);
+        assertThat(departments.path("data")).extracting(row -> row.path("departmentName").asText() + " " + row.path("treatmentCount").asInt()
+                + " " + row.path("uniquePatientCount").asInt() + " " + row.path("totalMedicalFee").asInt()).containsExactly("미지정 3 2 60000");
+        assertThat(payments.path("data")).extracting(row -> row.path("metricDate").asText() + " " + row.path("paymentCount").asInt() + " "
+                + row.path("totalAmount").asInt() + " " + row.path("unpaidAmount").asInt()).containsExactly("2026-11-30 3 60000 6000");
+        assertThat(statuses.path("data")).extracting(row -> row.path("paymentStatus").asText() + " " + row.path("paymentCount").asInt() + " "
+                + row.path("unpaidAmount").asInt()).containsExactly("AMOUNT_UNDECIDED 1 0", "UNPAID 1 6000", "PAID 1 0");
+        assertThat(List.of("paymentCount", "totalAmount", "unpaidAmount"))
+                .extracting(field -> otherPayments.path("data").path(field).asInt()).containsExactly(1, 70000, 7000);
+        assertThat(List.of(counts, changes, tasks, treatments, departments, payments, statuses)).allSatisfy(body -> {
+            assertThat(java.time.LocalDateTime.parse(body.path("reflection").path("reflectedAt").asText()))
+                    .isCloseTo(java.time.LocalDateTime.now(), org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MINUTES));
+            assertThat(body.path("reflection").path("delayed").asBoolean()).isFalse();
+        });
+    }
+
+    private Map<String, String> tokensByRole() {
+        Map<String, String> tokens = new LinkedHashMap<>();
+        tokens.put("STAFF", token(homeStaff, "STAFF", HOME));
+        tokens.put("DOCTOR", token(homeDoctor, "DOCTOR", HOME));
+        tokens.put("ADMIN", adminOf(HOME));
+        tokens.put("NURSE", token(staffOf("document-nurse", "NURSE", HOME), "NURSE", HOME));
+        tokens.put("PHARMACIST", token(staffOf("document-pharmacist", "PHARMACIST", HOME), "PHARMACIST", HOME));
+        return tokens;
+    }
+
+    private Map<String, List<String>> rolesThatPass(Iterable<String> paths, Map<String, String> tokens, List<Integer> others) throws Exception {
+        Map<String, List<String>> passed = new LinkedHashMap<>();
+        for (String path : paths) {
+            passed.put(path, new ArrayList<>());
+            for (Map.Entry<String, String> user : tokens.entrySet()) {
+                int status = get(path, user.getValue()).statusCode();
+                if (status == 200) {
+                    passed.get(path).add(user.getKey());
+                } else {
+                    others.add(status);
+                }
+            }
+        }
+        return passed;
+    }
+
+    private void collectStatistics() throws Exception {
+        CLICKHOUSE.clear();
+        Map<String, String> every = Map.of("start", "1970-01-01", "end", "2149-06-06");
+        NamedParameterJdbcTemplate source = new NamedParameterJdbcTemplate(dataSource);
+        JsonNode loader = loaderQueries();
+        for (JsonNode table : loader.path("tables")) {
+            List<Map<String, Object>> rows = source.queryForList(table.path(1).asText(), every);
+            if (!rows.isEmpty()) {
+                List<String> columns = List.copyOf(rows.getFirst().keySet());
+                CLICKHOUSE.jdbc().batchUpdate("INSERT INTO " + table.path(0).asText() + " (" + String.join(", ", columns) + ") VALUES ("
+                        + String.join(", ", java.util.Collections.nCopies(columns.size(), "?")) + ")", rows.stream().map(row -> columns.stream()
+                        .map(row::get).map(value -> value instanceof java.sql.Date date ? date.toString() : value).toArray()).toList());
+            }
+        }
+        for (Map<String, Object> patient : source.queryForList(loader.path("patients").asText(), every)) {
+            CLICKHOUSE.jdbc().update("INSERT INTO analytics_treatment_daily (metric_date, intt_cd, department_name, patient_count, "
+                    + "treatment_count, total_medical_fee, unique_patient_state) SELECT toDate(?), ?, ?, 0, 0, 0, uniqExactState(toString(?))",
+                    patient.get("metric_date").toString(), patient.get("intt_cd"), patient.get("department_name"), patient.get("source_key"));
+        }
+        CLICKHOUSE.jdbc().execute("INSERT INTO etl_job_execution (job_execution_id, job_name, target_date, status, started_at, finished_at) "
+                + "SELECT generateUUIDv4(), 'sync_statistics', today(), 'SUCCESS', now(), now()");
+    }
+
+    private JsonNode loaderQueries() throws Exception {
+        String script = """
+                import ast, json
+                from pathlib import Path
+                from common.statistics_tables import VISIT, CATEGORY, DOCTOR_WORK, TASK
+                def read(job, name):
+                    body = ast.parse(Path('jobs', job + '.py').read_text('utf-8')).body
+                    return next(n.value.value for n in body if isinstance(n, ast.Assign) and n.targets[0].id == name)
+                tables = [(t.name, query) for t in (VISIT, CATEGORY, DOCTOR_WORK, TASK) for query in t.queries]
+                tables.append(('analytics_payment_daily', read('extract_payment_daily', 'EXTRACT_SQL')))
+                tables.append(('analytics_treatment_daily', read('extract_treatment_daily', 'EXTRACT_SQL')))
+                print(json.dumps(dict(tables=tables, patients=read('extract_treatment_daily', 'PATIENT_KEY_SQL'))))
+                """;
+        Process loader = new ProcessBuilder(System.getProperty("os.name").startsWith("Windows") ? "python" : "python3", "-B", "-c", script)
+                .directory(Path.of("..", "pipeline-python").toFile()).redirectErrorStream(true).start();
+        String output = new String(loader.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(loader.waitFor()).as(output).isZero();
+        return json.readTree(output);
+    }
+
+    private void seedListDocuments() {
+        seedWork();
+        jdbc.update("INSERT INTO reservation (patient_no, user_id, reservation_datetime, reservation_status, intt_cd) "
+                + "SELECT patient_no, user_id, check_in_date, 'CONFIRMED', intt_cd FROM check_in");
+        jdbc.update("INSERT INTO payment (treatment_id, patient_no, payment_status, payment_total_amount, payment_self_pay, "
+                + "payment_insurance_money, payment_current_money, payment_remain_money, payment_method, payment_date, received_checked, intt_cd) "
+                + "SELECT treatment_id, patient_no, 'PAID', 10000, 3000, 7000, 3000, 0, 'CARD', NOW(6), 1, intt_cd FROM treatments");
+    }
+
+    private Long departmentNamed(String code, String name) {
+        jdbc.update("INSERT INTO department (department_code, department_name) VALUES (?, ?)", code, name);
+        return jdbc.queryForObject("SELECT id FROM department WHERE department_code = ?", Long.class, code);
+    }
+
+    private void visit(String institution, Long patientNo, Long receiver, Long department, java.time.LocalDateTime at, String status,
+                       Long doctor, String treatmentStatus, Integer waitMinutes, Integer treatmentMinutes) {
+        jdbc.update("INSERT INTO check_in (patient_no, user_id, department_id, check_in_date, check_in_status, intt_cd) VALUES (?, ?, ?, ?, ?, ?)",
+                patientNo, receiver, department, at, status, institution);
+        if (treatmentStatus == null) {
+            return;
+        }
+        java.time.LocalDateTime start = at.plusMinutes(waitMinutes);
+        jdbc.update("INSERT INTO treatments (check_in_id, patient_no, treatment_doc, treatment_type, treatment_status, treatment_date, "
+                + "treatment_start_time, treatment_end_time, intt_cd) SELECT MAX(check_in_id), ?, ?, 'OUTPATIENT', ?, ?, ?, ?, ? FROM check_in",
+                patientNo, doctor, treatmentStatus, at, start, treatmentMinutes == null ? null : start.plusMinutes(treatmentMinutes), institution);
+    }
+
+    private static String counts(JsonNode row) {
+        List<String> values = new ArrayList<>();
+        for (String field : List.of("label", "received", "completed", "unfinished", "cancelled", "completionRate", "waitMinutes", "treatmentMinutes")) {
+            values.add(row.path(field).asText());
+        }
+        return String.join(" ", values);
+    }
+
+    private static List<String> types(JsonNode body) {
+        List<String> types = new ArrayList<>();
+        body.path("types").forEach(type -> types.add(type.path("name").asText() + " " + type.path("total").asInt()));
+        return types;
+    }
+
+    private List<String> readTargets(String entity, Long userId) {
+        return jdbc.queryForList("SELECT entity_id FROM audit_log WHERE action_type = 'READ' AND entity_type = ? AND user_id = ? ORDER BY id",
+                String.class, entity, userId);
+    }
+
+    private static List<List<String>> rowsUnder(String heading, List<List<String>> rows) {
+        List<String> firstCells = rows.stream().map(row -> row.isEmpty() ? "" : row.get(0)).toList();
+        assertThat(firstCells).contains(heading);
+        return rows.subList(firstCells.indexOf(heading) + 1, rows.size());
+    }
+
+    private List<List<String>> sheetRows(String path, String token) throws Exception {
+        HttpResponse<byte[]> response = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path))
+                .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(response.statusCode()).as(path).isEqualTo(200);
+        DataFormatter formatter = new DataFormatter();
+        List<List<String>> rows = new ArrayList<>();
+        try (Workbook workbook = WorkbookFactory.create(new ByteArrayInputStream(response.body()))) {
+            Sheet sheet = workbook.getSheetAt(0);
+            CellRangeAddress repeated = sheet.getRepeatingRows();
+            for (int i = repeated == null ? 0 : repeated.getLastRow() + 1; i <= sheet.getLastRowNum(); i++) {
+                List<String> cells = new ArrayList<>();
+                sheet.getRow(i).forEach(cell -> cells.add(formatter.formatCellValue(cell)));
+                rows.add(cells);
+            }
+        }
+        return rows;
     }
 
     @Test

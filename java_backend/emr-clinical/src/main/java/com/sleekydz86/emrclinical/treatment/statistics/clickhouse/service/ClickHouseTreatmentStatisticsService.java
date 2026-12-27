@@ -4,23 +4,21 @@ import com.sleekydz86.core.common.exception.ErrorCode;
 import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.emrclinical.config.TreatmentClickHouseStatisticsProperties;
 import com.sleekydz86.emrclinical.treatment.statistics.analytics.service.TreatmentAnalyticsStatisticsService;
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsDatabase;
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsReflection;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseDailyTreatmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentDepartmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentSummaryResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.repository.ClickHouseTreatmentStatisticsRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
-@Profile("clickhouse")
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class ClickHouseTreatmentStatisticsService implements TreatmentAnalyticsStatisticsService {
 
     private static final String INVALID_RANGE_MESSAGE =
@@ -32,6 +30,7 @@ public class ClickHouseTreatmentStatisticsService implements TreatmentAnalyticsS
 
     private final ClickHouseTreatmentStatisticsRepository clickHouseTreatmentStatisticsRepository;
     private final TreatmentClickHouseStatisticsProperties clickHouseStatisticsProperties;
+    private final StatisticsDatabase database;
 
     @Override
     public String getSourceDatabase() {
@@ -41,6 +40,11 @@ public class ClickHouseTreatmentStatisticsService implements TreatmentAnalyticsS
     @Override
     public String getAuditActionType() {
         return "CLICKHOUSE_USAGE";
+    }
+
+    @Override
+    public StatisticsReflection reflection() {
+        return database.reflection();
     }
 
     @Override

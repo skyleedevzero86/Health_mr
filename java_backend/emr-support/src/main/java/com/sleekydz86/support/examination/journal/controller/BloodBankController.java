@@ -26,7 +26,8 @@ public class BloodBankController {
 
     private final BloodBankService bloodBankService;
 
-    @Operation(summary = "혈액 정보 등록")
+    @Operation(summary = "혈액 정보 등록",
+            description = "환자가 진료의 환자와 다르면 400 으로 거절하고 저장하지 않는다")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })

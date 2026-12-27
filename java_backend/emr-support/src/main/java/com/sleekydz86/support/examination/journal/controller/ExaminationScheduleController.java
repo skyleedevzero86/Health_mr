@@ -27,7 +27,8 @@ public class ExaminationScheduleController {
 
     private final ExaminationScheduleService scheduleService;
 
-    @Operation(summary = "검사 예약 등록")
+    @Operation(summary = "검사 예약 등록",
+            description = "환자가 진료의 환자와 다르면 400 으로 거절하고 저장하지 않는다")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})

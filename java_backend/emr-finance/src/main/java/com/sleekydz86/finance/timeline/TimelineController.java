@@ -23,7 +23,7 @@ public class TimelineController {
 
     private final TimelineService timelineService;
 
-    @Operation(summary = "환자의 진료 이력을 시간순으로 조회")
+    @Operation(summary = "환자의 진료 이력을 시간순으로 조회", description = "역할이 볼 수 있는 업무만 모은다. 수납은 금액이 아직 정해지지 않았는지를 함께 보낸다")
     @GetMapping
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "PHARMACIST", "MEDICAL_RECORDS"})
     public TimelinePage timeline(@AuthUser Long userId, @PathVariable Long patientNo,

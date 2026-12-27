@@ -1,23 +1,20 @@
 package com.sleekydz86.finance.payment.statistics.clickhouse.repository;
 
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsDatabase;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHouseDailyPaymentStatisticsResponse;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHousePaymentStatusStatisticsResponse;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHousePaymentSummaryResponse;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.context.annotation.Profile;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 
 @Repository
-@Profile("clickhouse")
+@RequiredArgsConstructor
 public class ClickHousePaymentStatisticsRepository {
 
     private static final String PAYMENT_SUMMARY_SQL = """
@@ -56,48 +53,38 @@ public class ClickHousePaymentStatisticsRepository {
             ORDER BY total_amount DESC, payment_status ASC
             """;
 
-    private final NamedParameterJdbcTemplate clickhouseNamedParameterJdbcTemplate;
-
-    public ClickHousePaymentStatisticsRepository(
-            @Qualifier("paymentClickhouseNamedParameterJdbcTemplate")
-            NamedParameterJdbcTemplate clickhouseNamedParameterJdbcTemplate) {
-        this.clickhouseNamedParameterJdbcTemplate = clickhouseNamedParameterJdbcTemplate;
-    }
+    private final StatisticsDatabase database;
 
     public ClickHousePaymentSummaryResponse getSummary(LocalDate startDate, LocalDate endDate) {
-        return clickhouseNamedParameterJdbcTemplate.queryForObject(
+        return database.query(
                 PAYMENT_SUMMARY_SQL,
-                createDateParams(startDate, endDate),
+                startDate,
+                endDate,
                 (rs, rowNum) -> ClickHousePaymentSummaryResponse.builder()
                         .paymentCount(getLong(rs, "payment_count"))
                         .totalAmount(getLong(rs, "total_amount"))
                         .unpaidAmount(getLong(rs, "unpaid_amount"))
-                        .build());
+                        .build()).getFirst();
     }
 
     public List<ClickHouseDailyPaymentStatisticsResponse> getDailyStatistics(
             LocalDate startDate,
             LocalDate endDate) {
-        return clickhouseNamedParameterJdbcTemplate.query(
+        return database.query(
                 PAYMENT_DAILY_SQL,
-                createDateParams(startDate, endDate),
+                startDate,
+                endDate,
                 paymentDailyRowMapper());
     }
 
     public List<ClickHousePaymentStatusStatisticsResponse> getStatusStatistics(
             LocalDate startDate,
             LocalDate endDate) {
-        return clickhouseNamedParameterJdbcTemplate.query(
+        return database.query(
                 PAYMENT_STATUS_SQL,
-                createDateParams(startDate, endDate),
+                startDate,
+                endDate,
                 paymentStatusRowMapper());
-    }
-
-    private MapSqlParameterSource createDateParams(LocalDate startDate, LocalDate endDate) {
-        return new MapSqlParameterSource()
-                .addValue("startDate", Date.valueOf(startDate))
-                .addValue("endDate", Date.valueOf(endDate))
-                .addValue("inttCd", com.sleekydz86.core.tenant.TenantContext.requireTenantId());
     }
 
     private RowMapper<ClickHouseDailyPaymentStatisticsResponse> paymentDailyRowMapper() {

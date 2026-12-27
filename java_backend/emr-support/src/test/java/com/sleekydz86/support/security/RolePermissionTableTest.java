@@ -7,6 +7,8 @@ import com.sleekydz86.core.common.interceptor.AuthInterceptor;
 import com.sleekydz86.domain.user.controller.UserController;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.service.UserService;
+import com.sleekydz86.emrclinical.prescription.controller.PrescriptionController;
+import com.sleekydz86.emrclinical.treatment.controller.TreatmentController;
 import com.sleekydz86.support.disability.controller.DisabilityController;
 import com.sleekydz86.support.doctortreatment.controller.DoctorTreatmentController;
 import com.sleekydz86.support.equipment.controller.EquipmentController;
@@ -59,17 +61,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 class RolePermissionTableTest {
 
-    private static final Map<String, Class<?>> CONTROLLERS = Map.of(
-            "ExaminationJournal", ExaminationJournalController.class,
-            "ExaminationSchedule", ExaminationScheduleController.class,
-            "Disability", DisabilityController.class,
-            "DoctorTreatment", DoctorTreatmentController.class,
-            "Examination", ExaminationController.class,
-            "Equipment", EquipmentController.class,
-            "EquipmentJournal", EquipmentJournalController.class,
-            "Holiday", HolidayController.class,
-            "Recess", RecessController.class,
-            "User", UserController.class
+    private static final Map<String, Class<?>> CONTROLLERS = Map.ofEntries(
+            Map.entry("ExaminationJournal", ExaminationJournalController.class),
+            Map.entry("ExaminationSchedule", ExaminationScheduleController.class),
+            Map.entry("Disability", DisabilityController.class),
+            Map.entry("DoctorTreatment", DoctorTreatmentController.class),
+            Map.entry("Examination", ExaminationController.class),
+            Map.entry("Equipment", EquipmentController.class),
+            Map.entry("EquipmentJournal", EquipmentJournalController.class),
+            Map.entry("Holiday", HolidayController.class),
+            Map.entry("Recess", RecessController.class),
+            Map.entry("User", UserController.class),
+            Map.entry("Treatment", TreatmentController.class),
+            Map.entry("Prescription", PrescriptionController.class)
     );
 
     private final AuthInterceptor authInterceptor = new AuthInterceptor();
@@ -108,7 +112,13 @@ class RolePermissionTableTest {
             "User,getUserById,PHARMACIST,true", "User,getUserById,WAIT,false",
             "User,getUsersByRole,STAFF,true", "User,getUsersByRole,PHARMACIST,false",
             "User,changeDepartment,ADMIN,true", "User,changeDepartment,STAFF,true",
-            "User,changeDepartment,NURSE,false", "User,deleteUser,STAFF,false"
+            "User,changeDepartment,NURSE,false", "User,deleteUser,STAFF,false",
+            "Treatment,exportTreatmentsToExcel,DOCTOR,true", "Treatment,exportTreatmentsToExcel,NURSE,true",
+            "Treatment,exportTreatmentsToExcel,ADMIN,true", "Treatment,exportTreatmentsToExcel,STAFF,false",
+            "Treatment,exportTreatmentsToExcel,PHARMACIST,false",
+            "Prescription,exportPrescriptionsToExcel,DOCTOR,true", "Prescription,exportPrescriptionsToExcel,NURSE,true",
+            "Prescription,exportPrescriptionsToExcel,PHARMACIST,true", "Prescription,exportPrescriptionsToExcel,ADMIN,true",
+            "Prescription,exportPrescriptionsToExcel,STAFF,false"
     })
     @DisplayName("역할별 허용 여부가 권한 표와 같다")
     void rolesFollowPermissionTable(String controller, String method, String role, boolean allowed) throws Exception {

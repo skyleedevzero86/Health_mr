@@ -4,6 +4,7 @@ import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsReflection;
 import com.sleekydz86.finance.payment.statistics.analytics.service.PaymentAnalyticsStatisticsService;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHouseDailyPaymentStatisticsResponse;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHousePaymentStatusStatisticsResponse;
@@ -34,7 +35,7 @@ public class PaymentAnalyticsStatisticsController {
 
     private static final String SOURCE_TABLE = "analytics_payment_daily";
     private static final String UNDECIDED_RULE = "본인 부담금이 정해지지 않은 수납은 미수납에 넣지 않고 상태를 AMOUNT_UNDECIDED 로 적어 따로 센다. "
-            + "ClickHouse 자료로 통계를 내는 환경에서는 나누지 못해 미수납에 함께 들어간다";
+            + StatisticsReflection.RULE;
     private static final String MESSAGE_SUMMARY = "\uACB0\uC81C \uC694\uC57D \uD1B5\uACC4\uB97C \uC870\uD68C\uD588\uC2B5\uB2C8\uB2E4.";
     private static final String MESSAGE_DAILY = "\uC77C\uBCC4 \uACB0\uC81C \uD1B5\uACC4\uB97C \uC870\uD68C\uD588\uC2B5\uB2C8\uB2E4.";
     private static final String MESSAGE_STATUS = "\uACB0\uC81C \uC0C1\uD0DC\uBCC4 \uD1B5\uACC4\uB97C \uC870\uD68C\uD588\uC2B5\uB2C8\uB2E4.";
@@ -48,7 +49,7 @@ public class PaymentAnalyticsStatisticsController {
     private final ExcelExportService excelExportService;
     private final AuditService auditService;
 
-    @Operation(summary = "수납 요약 통계 조회")
+    @Operation(summary = "수납 요약 통계 조회", description = StatisticsReflection.RULE)
     @GetMapping("/summary")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getSummary(
@@ -57,6 +58,7 @@ public class PaymentAnalyticsStatisticsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
         LocalDate resolvedStartDate = paymentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = paymentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = paymentAnalyticsStatisticsService.reflection();
         ClickHousePaymentSummaryResponse response = paymentAnalyticsStatisticsService.getSummary(startDate, endDate);
 
         auditService.logAudit(
@@ -71,10 +73,11 @@ public class PaymentAnalyticsStatisticsController {
 
         return ResponseEntity.ok(Map.of(
                 "message", MESSAGE_SUMMARY,
-                "data", response));
+                "data", response,
+                "reflection", reflection));
     }
 
-    @Operation(summary = "일별 수납 통계 조회")
+    @Operation(summary = "일별 수납 통계 조회", description = StatisticsReflection.RULE)
     @GetMapping("/daily")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
@@ -83,6 +86,7 @@ public class PaymentAnalyticsStatisticsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
         LocalDate resolvedStartDate = paymentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = paymentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = paymentAnalyticsStatisticsService.reflection();
         List<ClickHouseDailyPaymentStatisticsResponse> response =
                 paymentAnalyticsStatisticsService.getDailyStatistics(startDate, endDate);
 
@@ -98,7 +102,8 @@ public class PaymentAnalyticsStatisticsController {
 
         return ResponseEntity.ok(Map.of(
                 "message", MESSAGE_DAILY,
-                "data", response));
+                "data", response,
+                "reflection", reflection));
     }
 
     @Operation(summary = "상태별 수납 통계 조회", description = UNDECIDED_RULE)
@@ -110,6 +115,7 @@ public class PaymentAnalyticsStatisticsController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
         LocalDate resolvedStartDate = paymentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = paymentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = paymentAnalyticsStatisticsService.reflection();
         List<ClickHousePaymentStatusStatisticsResponse> response =
                 paymentAnalyticsStatisticsService.getStatusStatistics(startDate, endDate);
 
@@ -125,10 +131,11 @@ public class PaymentAnalyticsStatisticsController {
 
         return ResponseEntity.ok(Map.of(
                 "message", MESSAGE_STATUS,
-                "data", response));
+                "data", response,
+                "reflection", reflection));
     }
 
-    @Operation(summary = "일별 수납 통계 엑셀 내려받기")
+    @Operation(summary = "일별 수납 통계 엑셀 내려받기", description = StatisticsReflection.RULE)
     @GetMapping("/export/daily")
     @AuthRole({ "STAFF", "ADMIN" })
     public void exportDailyStatistics(
@@ -138,6 +145,7 @@ public class PaymentAnalyticsStatisticsController {
             HttpServletResponse response) throws IOException {
         LocalDate resolvedStartDate = paymentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = paymentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = paymentAnalyticsStatisticsService.reflection();
         List<ClickHouseDailyPaymentStatisticsResponse> statistics =
                 paymentAnalyticsStatisticsService.getDailyStatistics(startDate, endDate);
 
@@ -151,6 +159,7 @@ public class PaymentAnalyticsStatisticsController {
             row.put(HEADER_UNPAID_AMOUNT, statistic.getUnpaidAmount());
             data.add(row);
         }
+        data.add(Map.of(HEADER_DATE, reflection.text()));
 
         String fileName = buildFilename("payment_analytics_daily", resolvedStartDate, resolvedEndDate);
         excelExportService.exportToExcel(headers, data, fileName, response);
@@ -176,6 +185,7 @@ public class PaymentAnalyticsStatisticsController {
             HttpServletResponse response) throws IOException {
         LocalDate resolvedStartDate = paymentAnalyticsStatisticsService.resolveStartDate(startDate, endDate);
         LocalDate resolvedEndDate = paymentAnalyticsStatisticsService.resolveEndDate(startDate, endDate);
+        StatisticsReflection reflection = paymentAnalyticsStatisticsService.reflection();
         List<ClickHousePaymentStatusStatisticsResponse> statistics =
                 paymentAnalyticsStatisticsService.getStatusStatistics(startDate, endDate);
 
@@ -189,6 +199,7 @@ public class PaymentAnalyticsStatisticsController {
             row.put(HEADER_UNPAID_AMOUNT, statistic.getUnpaidAmount());
             data.add(row);
         }
+        data.add(Map.of(HEADER_PAYMENT_STATUS, reflection.text()));
 
         String fileName = buildFilename("payment_analytics_status", resolvedStartDate, resolvedEndDate);
         excelExportService.exportToExcel(headers, data, fileName, response);

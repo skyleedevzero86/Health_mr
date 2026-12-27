@@ -268,9 +268,10 @@ public class PrescriptionController {
         return ResponseEntity.ok(statistics);
     }
 
-    @Operation(summary = "처방 목록 엑셀 내려받기")
+    @Operation(summary = "처방 목록 엑셀 내려받기",
+            description = "의사와 간호사와 약사와 관리자만 받고 원무 직원은 받지 못한다. 고른 병원의 처방만 담고 누가 받았는지 조회 기록을 남긴다")
     @GetMapping("/export")
-    @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public void exportPrescriptionsToExcel(
             @AuthUser Long userId,
             @RequestParam(value = "reason", required = false) String reason,

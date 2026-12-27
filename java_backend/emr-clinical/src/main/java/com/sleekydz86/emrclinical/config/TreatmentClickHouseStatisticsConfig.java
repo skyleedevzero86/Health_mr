@@ -17,7 +17,7 @@ import javax.sql.DataSource;
 @EnableConfigurationProperties(TreatmentClickHouseStatisticsProperties.class)
 public class TreatmentClickHouseStatisticsConfig {
 
-    @Bean(name = "treatmentClickhouseDataSource")
+    @Bean(name = "treatmentClickhouseDataSource", defaultCandidate = false)
     @ConfigurationProperties(prefix = "treatment.clickhouse-statistics.datasource")
     public DataSource treatmentClickhouseDataSource() {
         return DataSourceBuilder.create()
@@ -25,7 +25,7 @@ public class TreatmentClickHouseStatisticsConfig {
                 .build();
     }
 
-    @Bean(name = "treatmentClickhouseNamedParameterJdbcTemplate")
+    @Bean(name = "treatmentClickhouseNamedParameterJdbcTemplate", defaultCandidate = false)
     public NamedParameterJdbcTemplate treatmentClickhouseNamedParameterJdbcTemplate(
             @Qualifier("treatmentClickhouseDataSource") DataSource treatmentClickhouseDataSource) {
         return new NamedParameterJdbcTemplate(treatmentClickhouseDataSource);

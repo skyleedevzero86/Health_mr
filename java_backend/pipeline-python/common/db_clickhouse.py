@@ -19,11 +19,16 @@ def create_clickhouse_client(settings: PipelineSettings):
     )
 
 
-def insert_rows(client, table_name: str, rows: Sequence[dict[str, Any]]) -> int:
+def insert_rows(
+    client,
+    table_name: str,
+    rows: Sequence[dict[str, Any]],
+    settings: dict[str, Any] | None = None,
+) -> int:
     if not rows:
         return 0
 
     column_names = list(rows[0].keys())
     data = [[row.get(column_name) for column_name in column_names] for row in rows]
-    client.insert(table=table_name, data=data, column_names=column_names)
+    client.insert(table=table_name, data=data, column_names=column_names, settings=settings)
     return len(rows)

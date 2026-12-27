@@ -29,9 +29,15 @@ public interface ExaminationResultRepository extends BaseRepository<ExaminationR
     List<ExaminationResultEntity> findByExaminationNormal(Boolean normal);
 
     @Query("SELECT DISTINCT r.treatmentEntity.treatmentId FROM Examination_Result r "
-            + "WHERE r.inttCd = :inttCd AND r.treatmentEntity.treatmentId IN :treatmentIds")
+            + "WHERE r.inttCd = :inttCd AND r.treatmentEntity.treatmentId IN :treatmentIds "
+            + "AND r.patientEntity.patientNo.value = r.treatmentEntity.patientEntity.patientNo.value")
     List<Long> findTreatmentIdsWithResult(@Param("inttCd") String inttCd,
                                           @Param("treatmentIds") java.util.Collection<Long> treatmentIds);
+
+    @Query("SELECT r FROM Examination_Result r WHERE r.inttCd = :inttCd AND r.treatmentEntity.treatmentId IN :treatmentIds "
+            + "AND r.patientEntity.patientNo.value = r.treatmentEntity.patientEntity.patientNo.value")
+    List<ExaminationResultEntity> findForBoard(@Param("inttCd") String inttCd,
+                                               @Param("treatmentIds") java.util.Collection<Long> treatmentIds);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM Examination_Result r WHERE r.examinationResultId = :id")

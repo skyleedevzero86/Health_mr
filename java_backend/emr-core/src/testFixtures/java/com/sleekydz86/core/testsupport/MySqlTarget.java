@@ -46,9 +46,10 @@ public final class MySqlTarget implements TestTarget {
     }
 
     static boolean available() {
-        if (direct()) {
-            return true;
-        }
+        return direct() || containerReady();
+    }
+
+    static boolean containerReady() {
         if (!containerAllowed()) {
             return false;
         }

@@ -1,23 +1,20 @@
 package com.sleekydz86.emrclinical.treatment.statistics.clickhouse.repository;
 
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsDatabase;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseDailyTreatmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentDepartmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentSummaryResponse;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.context.annotation.Profile;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.RowMapper;
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.List;
 
 @Repository
-@Profile("clickhouse")
+@RequiredArgsConstructor
 public class ClickHouseTreatmentStatisticsRepository {
 
     private static final String TREATMENT_SUMMARY_SQL = """
@@ -59,49 +56,39 @@ public class ClickHouseTreatmentStatisticsRepository {
             ORDER BY total_medical_fee DESC, department_name ASC
             """;
 
-    private final NamedParameterJdbcTemplate clickhouseNamedParameterJdbcTemplate;
-
-    public ClickHouseTreatmentStatisticsRepository(
-            @Qualifier("treatmentClickhouseNamedParameterJdbcTemplate")
-            NamedParameterJdbcTemplate clickhouseNamedParameterJdbcTemplate) {
-        this.clickhouseNamedParameterJdbcTemplate = clickhouseNamedParameterJdbcTemplate;
-    }
+    private final StatisticsDatabase database;
 
     public ClickHouseTreatmentSummaryResponse getSummary(LocalDate startDate, LocalDate endDate) {
-        return clickhouseNamedParameterJdbcTemplate.queryForObject(
+        return database.query(
                 TREATMENT_SUMMARY_SQL,
-                createDateParams(startDate, endDate),
+                startDate,
+                endDate,
                 (rs, rowNum) -> ClickHouseTreatmentSummaryResponse.builder()
                         .visitPatientCount(getLong(rs, "visit_patient_count"))
                         .uniquePatientCount(getLong(rs, "unique_patient_count"))
                         .treatmentCount(getLong(rs, "treatment_count"))
                         .totalMedicalFee(getLong(rs, "total_medical_fee"))
-                        .build());
+                        .build()).getFirst();
     }
 
     public List<ClickHouseDailyTreatmentStatisticsResponse> getDailyStatistics(
             LocalDate startDate,
             LocalDate endDate) {
-        return clickhouseNamedParameterJdbcTemplate.query(
+        return database.query(
                 TREATMENT_DAILY_SQL,
-                createDateParams(startDate, endDate),
+                startDate,
+                endDate,
                 treatmentDailyRowMapper());
     }
 
     public List<ClickHouseTreatmentDepartmentStatisticsResponse> getDepartmentStatistics(
             LocalDate startDate,
             LocalDate endDate) {
-        return clickhouseNamedParameterJdbcTemplate.query(
+        return database.query(
                 TREATMENT_DEPARTMENT_SQL,
-                createDateParams(startDate, endDate),
+                startDate,
+                endDate,
                 treatmentDepartmentRowMapper());
-    }
-
-    private MapSqlParameterSource createDateParams(LocalDate startDate, LocalDate endDate) {
-        return new MapSqlParameterSource()
-                .addValue("startDate", Date.valueOf(startDate))
-                .addValue("endDate", Date.valueOf(endDate))
-                .addValue("inttCd", com.sleekydz86.core.tenant.TenantContext.requireTenantId());
     }
 
     private RowMapper<ClickHouseDailyTreatmentStatisticsResponse> treatmentDailyRowMapper() {

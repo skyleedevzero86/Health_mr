@@ -1,0 +1,406 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import logging
+import sys
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from uuid import uuid4
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.append(str(PROJECT_ROOT))
+
+from sqlalchemy import text
+
+from common.config import load_settings
+from common.db_clickhouse import create_clickhouse_client, insert_rows
+from common.db_mysql import create_mysql_engine, read_rows
+from common.logger import get_logger
+from common.metrics import JobMetrics
+from common.statistics_tables import (
+    CATEGORY,
+    DOCTOR_WORK,
+    FIRST_DAY,
+    LABEL_QUERIES,
+    LAST_DAY,
+    TASK,
+    VISIT,
+    DayCount,
+    StatisticsTable,
+)
+from jobs import extract_payment_daily, extract_treatment_daily
+from jobs.load_clickhouse import (
+    ANY_PARTITION_COUNT,
+    insert_treatment_unique_rows,
+    patient_digest,
+    record_job_error,
+    record_job_execution,
+)
+
+JOB_NAME = "sync_statistics"
+FULL_JOB_NAME = "sync_statistics_all"
+KOREA = timezone(timedelta(hours=9))
+ONE_DAY = timedelta(days=1)
+RECENT_DAYS = 31
+SPAN_DAYS = 400
+GAP_DAYS = 7
+CLOCK_MARGIN = timedelta(minutes=10)
+FULL_HOUR = 3
+MESSAGE_LENGTH = 500
+
+TREATMENT = StatisticsTable(
+    name="analytics_treatment_daily",
+    columns=(
+        "metric_date",
+        "intt_cd",
+        "department_name",
+        "patient_count",
+        "treatment_count",
+        "total_medical_fee",
+        "patient_digest",
+    ),
+    numbers=frozenset({"patient_count", "treatment_count", "total_medical_fee"}),
+    queries=(extract_treatment_daily.EXTRACT_SQL,),
+    days=(("treatments", "treatment_date"),),
+    touched=(
+        "SELECT DISTINCT DATE(t.treatment_date) FROM treatments t "
+        "WHERE t.last_modified_date >= :since AND t.treatment_date < :recent",
+        "SELECT DISTINCT DATE(t.treatment_date) FROM payment p JOIN treatments t ON t.treatment_id = p.treatment_id "
+        "WHERE (p.last_modified_date >= :since OR p.payment_date >= :since) AND t.treatment_date < :recent",
+    ),
+)
+
+PAYMENT = StatisticsTable(
+    name="analytics_payment_daily",
+    columns=("metric_date", "intt_cd", "payment_status", "payment_count", "total_amount", "unpaid_amount"),
+    numbers=frozenset({"payment_count", "total_amount", "unpaid_amount"}),
+    queries=(extract_payment_daily.EXTRACT_SQL,),
+    days=(("payment", "payment_date"),),
+    touched=(
+        "SELECT DISTINCT DATE(p.payment_date) FROM payment p "
+        "WHERE p.last_modified_date >= :since AND p.payment_date < :recent",
+    ),
+    counted=(
+        DayCount(
+            source=(
+                "SELECT DATE(p.payment_date), IF(p.payment_status IN ('UNPAID', 'PARTIAL'), 'OPEN', p.payment_status), "
+                "COUNT(*) FROM payment p WHERE p.payment_date >= :first AND p.payment_date < :recent "
+                "GROUP BY DATE(p.payment_date), IF(p.payment_status IN ('UNPAID', 'PARTIAL'), 'OPEN', p.payment_status)"
+            ),
+            stored=(
+                "SELECT metric_date, if(payment_status IN ('UNPAID', 'PARTIAL', 'AMOUNT_UNDECIDED'), 'OPEN', "
+                "payment_status) AS state, sum(payment_count) FROM analytics_payment_daily "
+                "WHERE metric_date < %(recent)s GROUP BY metric_date, state"
+            ),
+        ),
+    ),
+)
+
+TABLES = (VISIT, CATEGORY, DOCTOR_WORK, TASK, TREATMENT, PAYMENT)
+
+
+@dataclass
+class Outcome:
+    full: bool
+    source_count: int = 0
+    loaded_count: int = 0
+    changed_days: int = 0
+    missing_code: int = 0
+
+
+def require_same_name(kind: str, requested: str, actual: str) -> None:
+    if requested != actual:
+        raise SystemExit(f"{kind} 데이터베이스가 요청과 달라 시작하지 않습니다. 요청={requested}, 실제={actual}")
+
+
+def first_line(error: BaseException) -> str:
+    lines = str(error).strip().splitlines()
+    return f"{type(error).__name__}: {lines[0] if lines else ''}"[:MESSAGE_LENGTH]
+
+
+def latest_full_boundary(now: datetime) -> datetime:
+    local = now.astimezone(KOREA)
+    boundary = local.replace(hour=FULL_HOUR, minute=0, second=0, microsecond=0)
+    return boundary if local >= boundary else boundary - ONE_DAY
+
+
+def needs_full(last_full: datetime | None, last_labels: str, now: datetime, labels: str) -> bool:
+    return last_full is None or last_full < latest_full_boundary(now) or last_labels != labels
+
+
+def group_days(days: Iterable[date]) -> list[tuple[date, date]]:
+    groups: list[tuple[date, date]] = []
+    for day in sorted(set(days)):
+        if groups and (day - groups[-1][1]).days <= GAP_DAYS and (day - groups[-1][0]).days < SPAN_DAYS:
+            groups[-1] = (groups[-1][0], day)
+        else:
+            groups.append((day, day))
+    return groups
+
+
+def row_key(table: StatisticsTable, row: dict) -> tuple:
+    return tuple(row[column] for column in table.columns)
+
+
+def normalize(table: StatisticsTable, row: dict) -> dict:
+    result = dict(row)
+    metric_date = result["metric_date"]
+    result["metric_date"] = date.fromisoformat(metric_date) if isinstance(metric_date, str) else metric_date
+    for column in table.columns[1:]:
+        value = result.get(column)
+        if value is not None:
+            result[column] = int(value) if column in table.numbers else str(value)
+    return result
+
+
+def different_days(
+    table: StatisticsTable, source: dict[date, list[dict]], stored: dict[date, Counter]
+) -> list[date]:
+    days = sorted(source.keys() | stored.keys())
+    return [day for day in days if Counter(row_key(table, row) for row in source.get(day, [])) != stored.get(day)]
+
+
+def read_source(connection, table: StatisticsTable, first: date, last: date, secret: str) -> dict[date, list[dict]]:
+    params = {"start": first, "end": last + ONE_DAY}
+    rows = [row for query in table.queries for row in read_rows(connection, query, params)]
+    if table is TREATMENT:
+        patients = read_rows(connection, extract_treatment_daily.PATIENT_KEY_SQL, params)
+        rows = extract_treatment_daily.build_export_rows(rows, patients, secret)
+        for row in rows:
+            row["patient_digest"] = patient_digest(row["patient_key_hashes"])
+    days: dict[date, list[dict]] = defaultdict(list)
+    for row in rows:
+        converted = normalize(table, row)
+        days[converted["metric_date"]].append(converted)
+    return dict(days)
+
+
+def read_stored(client, table: StatisticsTable, first: date, last: date) -> dict[date, Counter]:
+    columns = ", ".join(table.stored.get(column, column) for column in table.columns)
+    result = client.query(
+        f"SELECT {columns} FROM {table.name} WHERE metric_date BETWEEN %(first)s AND %(last)s",
+        parameters={"first": first, "last": last},
+    )
+    days: dict[date, Counter] = defaultdict(Counter)
+    for row in result.result_rows:
+        days[row[0]][tuple(row)] += 1
+    return dict(days)
+
+
+def drop_temporary(client, name: str) -> None:
+    try:
+        client.command(f"DROP TABLE IF EXISTS {name}")
+    except Exception as error:
+        logging.getLogger(JOB_NAME).warning("임시 표를 지우지 못해 다음 실행에서 지웁니다: %s", first_line(error))
+
+
+def replace_days(client, table: StatisticsTable, days: list[date], source: dict[date, list[dict]]) -> int:
+    rows = [row for day in days for row in source.get(day, [])]
+    temporary = f"{table.name}_sync_{uuid4().hex}"
+    try:
+        if rows:
+            client.command(f"CREATE TABLE {temporary} AS {table.name}")
+            if table is TREATMENT:
+                insert_treatment_unique_rows(client, temporary, rows)
+            else:
+                values = [{column: row[column] for column in table.columns} for row in rows]
+                insert_rows(client, temporary, values, ANY_PARTITION_COUNT)
+        for day in days:
+            action = f"REPLACE PARTITION '{day}' FROM {temporary}" if day in source else f"DROP PARTITION '{day}'"
+            client.command(f"ALTER TABLE {table.name} {action}")
+        return len(rows)
+    finally:
+        drop_temporary(client, temporary)
+
+
+def sync_table(connection, client, table: StatisticsTable, first: date, last: date, secret: str, outcome: Outcome) -> None:
+    source = read_source(connection, table, first, last, secret)
+    days = different_days(table, source, read_stored(client, table, first, last))
+    outcome.source_count += sum(len(rows) for rows in source.values())
+    outcome.missing_code += sum(1 for rows in source.values() for row in rows if row["intt_cd"] == "")
+    if days:
+        outcome.loaded_count += replace_days(client, table, days, source)
+        outcome.changed_days += len(days)
+
+
+def read_labels(connection, secret: str) -> str:
+    rows = [row for query in LABEL_QUERIES for row in read_rows(connection, query)]
+    lines = [f"{row['kind']} {row['code']} {row['label']}" for row in rows]
+    lines.append(extract_treatment_daily.hash_patient_key("labels", secret))
+    return hashlib.sha256("\n".join(sorted(lines)).encode("utf-8")).hexdigest()
+
+
+def read_last_success(client, job_name: str) -> tuple[datetime | None, str]:
+    row = client.query(
+        "SELECT toUnixTimestamp(max(started_at)), argMax(input_file, started_at) FROM etl_job_execution "
+        "WHERE job_name = %(job_name)s AND status = 'SUCCESS'",
+        parameters={"job_name": job_name},
+    ).first_row
+    seconds = int(row[0] or 0)
+    return (datetime.fromtimestamp(seconds, timezone.utc), row[1]) if seconds else (None, "")
+
+
+def read_days(connection, query: str, params: dict) -> set[date]:
+    return {row[0] for row in connection.execute(text(query), params) if row[0] is not None}
+
+
+def all_days(connection, client) -> set[date]:
+    params = {"first": FIRST_DAY, "end": LAST_DAY + ONE_DAY}
+    days: set[date] = set()
+    for table, column in sorted({basis for item in TABLES for basis in item.days}):
+        days |= read_days(
+            connection, f"SELECT DISTINCT DATE({column}) FROM {table} WHERE {column} >= :first AND {column} < :end", params
+        )
+    for item in TABLES:
+        days |= {row[0] for row in client.query(f"SELECT DISTINCT metric_date FROM {item.name}").result_rows}
+    return days
+
+
+def counted_days(connection, client, count: DayCount, recent: date) -> set[date]:
+    source = {
+        (row[0], str(row[1])): int(row[2])
+        for row in connection.execute(text(count.source), {"first": FIRST_DAY, "recent": recent})
+    }
+    stored = {
+        (row[0], str(row[1])): int(row[2])
+        for row in client.query(count.stored, parameters={"recent": recent}).result_rows
+    }
+    return {key[0] for key in source.keys() | stored.keys() if source.get(key, 0) != stored.get(key, 0)}
+
+
+def older_days(connection, client, table: StatisticsTable, since: datetime, recent: date) -> set[date]:
+    params = {"since": since.astimezone(KOREA).replace(tzinfo=None), "recent": recent}
+    days: set[date] = set()
+    for query in table.touched:
+        days |= read_days(connection, query, params)
+    for count in table.counted:
+        days |= counted_days(connection, client, count, recent)
+    return {day for day in days if FIRST_DAY <= day < recent}
+
+
+def drop_leftovers(client) -> None:
+    names = client.query(
+        "SELECT name FROM system.tables WHERE database = currentDatabase() "
+        "AND match(name, '^analytics_[a-z_]+_sync_[0-9a-f]{32}(_raw)?$')"
+    ).result_rows
+    for (name,) in names:
+        client.command(f"DROP TABLE IF EXISTS {name}")
+
+
+def synchronize(connection, client, secret: str, now: datetime, full_requested: bool) -> tuple[Outcome, str]:
+    labels = read_labels(connection, secret)
+    last_success, _ = read_last_success(client, JOB_NAME)
+    last_full, last_labels = read_last_success(client, FULL_JOB_NAME)
+    full = full_requested or last_success is None or needs_full(last_full, last_labels, now, labels)
+    outcome = Outcome(full=full)
+    if full:
+        for first, last in reversed(group_days(all_days(connection, client))):
+            for table in TABLES:
+                sync_table(connection, client, table, first, last, secret, outcome)
+        return outcome, labels
+    recent = now.astimezone(KOREA).date() - timedelta(days=RECENT_DAYS - 1)
+    for table in TABLES:
+        sync_table(connection, client, table, recent, LAST_DAY, secret, outcome)
+        for first, last in group_days(older_days(connection, client, table, last_success - CLOCK_MARGIN, recent)):
+            sync_table(connection, client, table, first, last, secret, outcome)
+    return outcome, labels
+
+
+def record_success(client, metrics: JobMetrics, outcome: Outcome, source_database: str, labels: str) -> None:
+    metrics.source_count = outcome.source_count
+    metrics.mark_success(outcome.loaded_count)
+    if outcome.full:
+        metrics.job_name = FULL_JOB_NAME
+        record_job_execution(client, str(uuid4()), metrics, labels)
+        metrics.job_name = JOB_NAME
+    record_job_execution(client, str(uuid4()), metrics, source_database)
+
+
+def record_failure(client, metrics: JobMetrics, source_database: str, message: str) -> None:
+    execution_id = str(uuid4())
+    metrics.mark_failed(message)
+    record_job_execution(client, execution_id, metrics, source_database)
+    record_job_error(client, execution_id, metrics.job_name, source_database, message)
+
+
+def run(connection, client, secret: str, source_database: str, full_requested: bool, logger) -> int:
+    metrics = JobMetrics(job_name=JOB_NAME, target_date=datetime.now(KOREA).date().isoformat())
+    try:
+        drop_leftovers(client)
+        metrics.started_at = datetime.now(timezone.utc)
+        connection.execute(text("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+        connection.execute(text("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"))
+        outcome, labels = synchronize(connection, client, secret, metrics.started_at, full_requested)
+        record_success(client, metrics, outcome, source_database, labels)
+    except Exception as error:
+        message = first_line(error)
+        logger.error("통계 적재 실패: %s", message)
+        try:
+            record_failure(client, metrics, source_database, message)
+        except Exception as record_error:
+            logger.error("실패 기록을 남기지 못했습니다: %s", first_line(record_error))
+        return 1
+    finally:
+        connection.execute(text("ROLLBACK"))
+    if outcome.missing_code:
+        logger.warning("병원 코드가 없는 집계 %s줄은 어느 병원 통계에도 들어가지 않습니다", outcome.missing_code)
+    logger.info(
+        "통계 적재 완료: 범위=%s, 바꾼 날짜=%s, 읽은 집계=%s, 바꾼 집계=%s, 걸린 시간=%sms",
+        "전체" if outcome.full else f"최근 {RECENT_DAYS}일과 바뀐 지난 날짜",
+        outcome.changed_days,
+        outcome.source_count,
+        outcome.loaded_count,
+        metrics.elapsed_ms(),
+    )
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="MySQL 원본에서 통계를 다시 세어 달라진 날짜만 ClickHouse 에 반영합니다.")
+    parser.add_argument("--source-database", required=True, help="읽을 MySQL 데이터베이스 이름")
+    parser.add_argument("--target-database", required=True, help="쓸 ClickHouse 데이터베이스 이름")
+    parser.add_argument("--full", action="store_true", help="전체 기간을 다시 대조합니다")
+    parser.add_argument("--check-only", action="store_true", help="접속한 데이터베이스만 확인하고 끝냅니다")
+    args = parser.parse_args()
+
+    settings = load_settings()
+    require_same_name("설정된 원본", args.source_database, settings.mysql.database)
+    require_same_name("설정된 적재 대상", args.target_database, settings.clickhouse.database)
+    secret = extract_treatment_daily.load_patient_key_secret()
+    logger = get_logger(JOB_NAME, settings)
+    client = None
+    try:
+        client = create_clickhouse_client(settings)
+        require_same_name("접속한 적재 대상", args.target_database, client.query("SELECT currentDatabase()").first_row[0])
+        with create_mysql_engine(settings).connect() as connection:
+            require_same_name("접속한 원본", args.source_database, connection.execute(text("SELECT DATABASE()")).scalar())
+            if args.check_only:
+                logger.info("접속 확인: 원본=%s, 적재 대상=%s", args.source_database, args.target_database)
+                return 0
+            lock = {"name": f"{JOB_NAME}:{args.target_database}"[:64]}
+            if connection.execute(text("SELECT GET_LOCK(:name, 0)"), lock).scalar() != 1:
+                logger.info("앞의 적재가 아직 끝나지 않아 이번 차례는 건너뜁니다")
+                return 0
+            try:
+                return run(connection, client, secret, args.source_database, args.full, logger)
+            finally:
+                connection.execute(text("SELECT RELEASE_LOCK(:name)"), lock)
+    except Exception as error:
+        message = first_line(error)
+        logger.error("통계 적재를 시작하지 못했습니다: %s", message)
+        if client is not None:
+            try:
+                metrics = JobMetrics(job_name=JOB_NAME, target_date=datetime.now(KOREA).date().isoformat())
+                record_failure(client, metrics, args.source_database, message)
+            except Exception as record_error:
+                logger.error("실패 기록을 남기지 못했습니다: %s", first_line(record_error))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

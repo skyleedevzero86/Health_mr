@@ -43,6 +43,7 @@ public class ExaminationResultService {
         PatientEntity patient = TenantGuard.requireOwned(patientRepository.findByPatientNo(request.getPatientNo()).orElse(null), "환자 정보를 찾을 수 없습니다.");
 
         TreatmentEntity treatment = TenantGuard.requireOwned(treatmentRepository.findById(request.getTreatmentId()).orElse(null), "진료 정보를 찾을 수 없습니다.");
+        ExaminationPatientGuard.requireSamePatient(treatmentRepository, treatment, patient);
 
         ExaminationResultEntity result = ExaminationResultEntity.builder()
                 .examinationEntity(examination)

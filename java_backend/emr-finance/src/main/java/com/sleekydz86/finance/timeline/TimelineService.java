@@ -80,14 +80,14 @@ public class TimelineService {
                     .limit(SOURCE_LIMIT)
                     .forEach(c -> all.add(new TimelineEvent(TimelineType.CHECKIN, TimelineType.CHECKIN.getLabel(), c.getCheckInDate(),
                             "접수" + (c.getDepartmentEntity() != null ? " " + c.getDepartmentEntity().getName() : ""),
-                            c.getCheckInStatus() == null ? null : c.getCheckInStatus().name(), String.valueOf(c.getCheckInId()))));
+                            c.getCheckInStatus() == null ? null : c.getCheckInStatus().name(), String.valueOf(c.getCheckInId()), false)));
         }
         if (types.contains(TimelineType.RESERVATION)) {
             var rows = historyQuery.reservations(patientNo, institution,
                     PageRequest.of(0, SOURCE_LIMIT, Sort.by(Sort.Direction.DESC, "reservationDate")));
             truncated |= rows.getTotalElements() > SOURCE_LIMIT;
             rows.forEach(r -> all.add(new TimelineEvent(TimelineType.RESERVATION, TimelineType.RESERVATION.getLabel(), r.getReservationDate(),
-                    "예약", r.getReservationStatus() == null ? null : r.getReservationStatus().name(), String.valueOf(r.getReservationId()))));
+                    "예약", r.getReservationStatus() == null ? null : r.getReservationStatus().name(), String.valueOf(r.getReservationId()), false)));
         }
         if (types.contains(TimelineType.TREATMENT)) {
             var rows = historyQuery.treatments(patientNo, institution,
@@ -95,28 +95,29 @@ public class TimelineService {
             truncated |= rows.getTotalElements() > SOURCE_LIMIT;
             rows.forEach(t -> all.add(new TimelineEvent(TimelineType.TREATMENT, TimelineType.TREATMENT.getLabel(), t.getTreatmentDate(),
                     "진료" + (t.getTreatmentType() == null ? "" : " " + t.getTreatmentType().name()),
-                    t.getTreatmentStatus() == null ? null : t.getTreatmentStatus().name(), String.valueOf(t.getTreatmentId()))));
+                    t.getTreatmentStatus() == null ? null : t.getTreatmentStatus().name(), String.valueOf(t.getTreatmentId()), false)));
         }
         if (types.contains(TimelineType.PRESCRIPTION)) {
             var rows = historyQuery.prescriptions(patientNo, institution,
                     PageRequest.of(0, SOURCE_LIMIT, Sort.by(Sort.Direction.DESC, "prescriptionDate")));
             truncated |= rows.getTotalElements() > SOURCE_LIMIT;
             rows.forEach(p -> all.add(new TimelineEvent(TimelineType.PRESCRIPTION, TimelineType.PRESCRIPTION.getLabel(), p.getPrescriptionDate(),
-                    "처방", p.getPrescriptionStatus() == null ? null : p.getPrescriptionStatus().name(), String.valueOf(p.getPrescriptionId()))));
+                    "처방", p.getPrescriptionStatus() == null ? null : p.getPrescriptionStatus().name(), String.valueOf(p.getPrescriptionId()), false)));
         }
         if (types.contains(TimelineType.PAYMENT)) {
             var rows = paymentRepository.findByPatientNoAndInttCd(patientNo, institution,
                     PageRequest.of(0, SOURCE_LIMIT, Sort.by(Sort.Direction.DESC, "paymentDate")));
             truncated |= rows.getTotalElements() > SOURCE_LIMIT;
             rows.forEach(p -> all.add(new TimelineEvent(TimelineType.PAYMENT, TimelineType.PAYMENT.getLabel(), p.getPaymentDate(),
-                    "수납", p.getPaymentStatus() == null ? null : p.getPaymentStatus().name(), String.valueOf(p.getPaymentId()))));
+                    "수납", p.getPaymentStatus() == null ? null : p.getPaymentStatus().name(), String.valueOf(p.getPaymentId()),
+                    p.isAmountUndecided())));
         }
         if (types.contains(TimelineType.CERTIFICATE)) {
             var rows = certificateQuery.findByPatient_IdAndInttCd(patientNo, institution,
                     PageRequest.of(0, SOURCE_LIMIT, Sort.by(Sort.Direction.DESC, "issuedAt")));
             truncated |= rows.getTotalElements() > SOURCE_LIMIT;
             rows.forEach(c -> all.add(new TimelineEvent(TimelineType.CERTIFICATE, TimelineType.CERTIFICATE.getLabel(), c.getIssuedAt(),
-                    "진단서", c.getStatus() == null ? null : c.getStatus().name(), String.valueOf(c.getCertificateId()))));
+                    "진단서", c.getStatus() == null ? null : c.getStatus().name(), String.valueOf(c.getCertificateId()), false)));
         }
 
         List<TimelineEvent> filtered = all.stream()

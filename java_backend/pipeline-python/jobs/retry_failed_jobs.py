@@ -22,6 +22,7 @@ SELECT
     input_file
 FROM etl_job_execution
 WHERE status = 'FAILED'
+  AND job_name IN ('load_treatment_daily', 'load_payment_daily')
 ORDER BY finished_at DESC
 LIMIT {limit}
 """

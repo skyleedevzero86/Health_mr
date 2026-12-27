@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.statistics.analytics.service;
 
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsReflection;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseDailyTreatmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentDepartmentStatisticsResponse;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.dto.ClickHouseTreatmentSummaryResponse;
@@ -12,6 +13,8 @@ public interface TreatmentAnalyticsStatisticsService {
     String getSourceDatabase();
 
     String getAuditActionType();
+
+    StatisticsReflection reflection();
 
     ClickHouseTreatmentSummaryResponse getSummary(LocalDate startDate, LocalDate endDate);
 

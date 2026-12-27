@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -16,6 +17,8 @@ from common.db_clickhouse import create_clickhouse_client, insert_rows
 from common.logger import get_logger
 from common.metrics import JobMetrics
 
+
+ANY_PARTITION_COUNT = {"max_partitions_per_insert_block": 0}
 
 DATASET_TABLE_MAP = {
     "treatment_daily": "analytics_treatment_daily",
@@ -69,17 +72,17 @@ def table_has_institution(item: dict) -> bool:
     return "metric_date" in item and "user_id" not in item
 
 
-def record_job_execution(client, job_execution_id: str, metrics: JobMetrics, dataset: str, input_file: str) -> None:
+def record_job_execution(client, job_execution_id: str, metrics: JobMetrics, input_file: str) -> None:
     row = {
         "job_execution_id": job_execution_id,
-        "job_name": f"load_{dataset}",
+        "job_name": metrics.job_name,
         "target_date": date.fromisoformat(str(metrics.target_date)[:10]),
         "status": metrics.status,
         "source_count": metrics.source_count,
         "loaded_count": metrics.loaded_count,
         "error_count": metrics.error_count,
-        "started_at": metrics.started_at.replace(tzinfo=None),
-        "finished_at": (metrics.finished_at or datetime.now(timezone.utc)).replace(tzinfo=None),
+        "started_at": metrics.started_at,
+        "finished_at": metrics.finished_at or datetime.now(timezone.utc),
         "elapsed_ms": metrics.elapsed_ms() or 0,
         "input_file": input_file,
         "error_message": metrics.error_message or "",
@@ -96,6 +99,11 @@ def drop_partition_if_exists(client, table_name: str, partition: str) -> None:
             raise
 
 
+def patient_digest(patient_key_hashes: list[str] | None) -> str:
+    hashes = sorted(set(patient_key_hashes or []) - {""})
+    return hashlib.sha256("\n".join(hashes).encode("utf-8")).hexdigest() if hashes else ""
+
+
 def insert_treatment_unique_rows(client, tmp_name: str, day_rows: list[dict]) -> None:
     raw_name = f"{tmp_name}_raw"
     try:
@@ -109,7 +117,8 @@ def insert_treatment_unique_rows(client, tmp_name: str, day_rows: list[dict]) ->
                 treatment_count UInt64,
                 total_medical_fee UInt64,
                 patient_key_hash String,
-                intt_cd String
+                intt_cd String,
+                patient_digest String
             )
             ENGINE = Memory
             """
@@ -119,6 +128,7 @@ def insert_treatment_unique_rows(client, tmp_name: str, day_rows: list[dict]) ->
             hashes = row.get("patient_key_hashes") or [""]
             if not hashes:
                 hashes = [""]
+            digest = patient_digest(hashes)
             for patient_key_hash in hashes:
                 raw_rows.append(
                     {
@@ -129,12 +139,23 @@ def insert_treatment_unique_rows(client, tmp_name: str, day_rows: list[dict]) ->
                         "total_medical_fee": int(row.get("total_medical_fee") or 0),
                         "patient_key_hash": patient_key_hash,
                         "intt_cd": str(row.get("intt_cd") or ""),
+                        "patient_digest": digest,
                     }
                 )
         insert_rows(client, raw_name, raw_rows)
         client.command(
             f"""
             INSERT INTO {tmp_name}
+            (
+                metric_date,
+                department_name,
+                patient_count,
+                treatment_count,
+                total_medical_fee,
+                unique_patient_state,
+                intt_cd,
+                patient_digest
+            )
             SELECT
                 metric_date,
                 department_name,
@@ -142,10 +163,12 @@ def insert_treatment_unique_rows(client, tmp_name: str, day_rows: list[dict]) ->
                 any(treatment_count),
                 any(total_medical_fee),
                 uniqExactStateIf(patient_key_hash, patient_key_hash != ''),
-                intt_cd
+                intt_cd,
+                any(patient_digest)
             FROM {raw_name}
             GROUP BY metric_date, department_name, intt_cd
-            """
+            """,
+            settings=ANY_PARTITION_COUNT,
         )
     finally:
         client.command(f"DROP TABLE IF EXISTS {raw_name}")
@@ -173,16 +196,16 @@ def replace_day_partition(client, table_name: str, target_date: str, rows: list[
         client.command(f"DROP TABLE IF EXISTS {tmp_name}")
 
 
-def record_job_error(client, job_execution_id: str, dataset: str, input_file: str, error_message: str) -> None:
+def record_job_error(client, job_execution_id: str, job_name: str, input_file: str, error_message: str) -> None:
     row = {
         "job_error_id": str(uuid4()),
         "job_execution_id": job_execution_id,
-        "job_name": f"load_{dataset}",
+        "job_name": job_name,
         "source_key": input_file,
         "error_type": "LOAD_ERROR",
         "payload": input_file,
         "error_message": error_message,
-        "created_at": datetime.now(timezone.utc).replace(tzinfo=None),
+        "created_at": datetime.now(timezone.utc),
     }
     insert_rows(client, "etl_job_error", [row])
 
@@ -210,12 +233,12 @@ def main() -> None:
         metrics.source_count = len(rows)
         loaded_count = replace_day_partition(client, table_name, args.target_date, rows)
         metrics.mark_success(loaded_count)
-        record_job_execution(client, job_execution_id, metrics, args.dataset, str(input_file))
+        record_job_execution(client, job_execution_id, metrics, str(input_file))
         logger.info("데이터 적재 완료: 데이터셋=%s, 적재건수=%s", args.dataset, loaded_count)
     except Exception as exc:
         metrics.mark_failed(str(exc))
-        record_job_execution(client, job_execution_id, metrics, args.dataset, str(input_file))
-        record_job_error(client, job_execution_id, args.dataset, str(input_file), str(exc))
+        record_job_execution(client, job_execution_id, metrics, str(input_file))
+        record_job_error(client, job_execution_id, metrics.job_name, str(input_file), str(exc))
         logger.exception("데이터 적재 실패: 데이터셋=%s", args.dataset)
         raise
 

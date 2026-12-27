@@ -16,7 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.append(str(PROJECT_ROOT))
 
 from common.config import load_settings
-from common.db_mysql import create_mysql_engine, fetch_rows
+from common.db_mysql import create_mysql_engine, day_range, fetch_rows
 from common.logger import get_logger
 
 
@@ -27,22 +27,18 @@ SELECT
     COALESCE(d.department_name, t.treatment_dept, '미지정') AS department_name,
     CAST(COUNT(DISTINCT t.patient_no) AS UNSIGNED) AS patient_count,
     CAST(COUNT(*) AS UNSIGNED) AS treatment_count,
-    CAST(COALESCE(SUM(COALESCE(p.total_medical_fee, 0)), 0) AS UNSIGNED) AS total_medical_fee
+    CAST(COALESCE(SUM((
+        SELECT SUM(p.payment_total_amount)
+        FROM payment p
+        WHERE p.treatment_id = t.treatment_id
+    )), 0) AS UNSIGNED) AS total_medical_fee
 FROM treatments t
 LEFT JOIN department d
     ON d.id = t.department_id
-LEFT JOIN (
-    SELECT
-        treatment_id,
-        SUM(COALESCE(payment_total_amount, 0)) AS total_medical_fee
-    FROM `Payment`
-    GROUP BY treatment_id
-) p
-    ON p.treatment_id = t.treatment_id
-WHERE t.treatment_date IS NOT NULL
-  AND DATE(t.treatment_date) = :target_date
+WHERE t.treatment_date >= :start
+  AND t.treatment_date < :end
 GROUP BY COALESCE(t.intt_cd, ''), DATE(t.treatment_date), COALESCE(d.department_name, t.treatment_dept, '미지정')
-ORDER BY intt_cd, department_name
+ORDER BY metric_date, intt_cd, department_name
 """
 
 PATIENT_KEY_SQL = """
@@ -54,8 +50,9 @@ SELECT
 FROM treatments t
 LEFT JOIN department d
     ON d.id = t.department_id
-WHERE t.treatment_date IS NOT NULL
-  AND DATE(t.treatment_date) = :target_date
+WHERE t.treatment_date >= :start
+  AND t.treatment_date < :end
+  AND t.patient_no IS NOT NULL
 GROUP BY COALESCE(t.intt_cd, ''), DATE(t.treatment_date), COALESCE(d.department_name, t.treatment_dept, '미지정'), t.patient_no
 """
 
@@ -118,8 +115,8 @@ def main() -> None:
     engine = create_mysql_engine(settings)
 
     logger.info("진료 분석 데이터 추출 시작: %s", args.target_date)
-    aggregate_rows = fetch_rows(engine, EXTRACT_SQL, {"target_date": args.target_date})
-    patient_rows = fetch_rows(engine, PATIENT_KEY_SQL, {"target_date": args.target_date})
+    aggregate_rows = fetch_rows(engine, EXTRACT_SQL, day_range(args.target_date))
+    patient_rows = fetch_rows(engine, PATIENT_KEY_SQL, day_range(args.target_date))
     rows = build_export_rows(aggregate_rows, patient_rows, secret)
 
     output_file = settings.data_dir / "exports" / f"treatment_daily_{args.target_date}.json"

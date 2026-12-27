@@ -31,6 +31,11 @@ public interface ExaminationJournalRepository extends BaseRepository<Examination
 
     List<ExaminationJournalEntity> findByExaminationTimeBetween(LocalDateTime start, LocalDateTime end);
 
+    @Query("SELECT j FROM Examination_Journal j WHERE j.inttCd = :inttCd AND j.treatmentEntity.treatmentId IN :treatmentIds "
+            + "AND j.patientEntity.patientNo.value = j.treatmentEntity.patientEntity.patientNo.value")
+    List<ExaminationJournalEntity> findForBoard(@Param("inttCd") String inttCd,
+                                                @Param("treatmentIds") java.util.Collection<Long> treatmentIds);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM Examination_Journal r WHERE r.examinationJournalId = :id")
     Optional<ExaminationJournalEntity> lockById(@Param("id") Long id);

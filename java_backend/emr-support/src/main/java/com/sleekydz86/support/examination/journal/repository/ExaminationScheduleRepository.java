@@ -23,5 +23,12 @@ public interface ExaminationScheduleRepository extends BaseRepository<Examinatio
     List<ExaminationScheduleEntity> findByExaminationDateAndInttCd(LocalDate date, String inttCd);
 
     List<ExaminationScheduleEntity> findByExaminationDateBetween(LocalDate start, LocalDate end);
+
+    @Query("SELECT s FROM Examination_Schedule s JOIN FETCH s.examinationEntity JOIN FETCH s.patientEntity "
+            + "WHERE s.inttCd = :inttCd AND s.examinationDate = :date "
+            + "AND s.patientEntity.patientNo.value = s.treatmentEntity.patientEntity.patientNo.value "
+            + "AND s.treatmentEntity.treatmentStatus <> com.sleekydz86.emrclinical.types.TreatmentStatus.CANCELLED "
+            + "ORDER BY s.examinationScheduleId")
+    List<ExaminationScheduleEntity> findForBoard(@Param("inttCd") String inttCd, @Param("date") LocalDate date);
 }
 
