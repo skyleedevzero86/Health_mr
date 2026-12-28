@@ -1,5 +1,6 @@
 package com.sleekydz86.support.doctortreatment.service;
 
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
@@ -30,6 +31,7 @@ public class DoctorTreatmentService {
     private final PatientRepository patientRepository;
     private final UserMembershipQuery members;
     private final DoctorLeaves doctorLeaves;
+    private final AuditService auditService;
 
     @Transactional
     public DoctorTreatmentResponse registerDoctorTreatment(DoctorTreatmentRegisterRequest request) {
@@ -56,6 +58,35 @@ public class DoctorTreatmentService {
 
         DoctorTreatmentEntity saved = doctorTreatmentRepository.save(entity);
         return toResponse(saved);
+    }
+
+    @Transactional
+    public DoctorTreatmentResponse readDoctorTreatment(Long readerId, Long doctorTreatmentId, String reason) {
+        DoctorTreatmentResponse response = getDoctorTreatment(doctorTreatmentId);
+        auditService.logRead(readerId, "DoctorTreatment", String.valueOf(doctorTreatmentId), reason);
+        return response;
+    }
+
+    @Transactional
+    public List<DoctorTreatmentResponse> readDoctorTreatmentsByDoctor(Long readerId, Long doctorId, String reason) {
+        List<DoctorTreatmentResponse> responses = getDoctorTreatmentsByDoctor(doctorId);
+        auditService.logRead(readerId, "DoctorTreatment", "doctor:" + doctorId, reason);
+        return responses;
+    }
+
+    @Transactional
+    public List<DoctorTreatmentResponse> readDoctorTreatmentsByPatient(Long readerId, Long patientNo, String reason) {
+        List<DoctorTreatmentResponse> responses = getDoctorTreatmentsByPatient(patientNo);
+        auditService.logRead(readerId, "DoctorTreatment", "patient:" + patientNo, reason);
+        return responses;
+    }
+
+    @Transactional
+    public List<DoctorTreatmentResponse> readDoctorTreatmentsByPeriod(
+            Long readerId, Long doctorId, LocalDateTime start, LocalDateTime end, String reason) {
+        List<DoctorTreatmentResponse> responses = getDoctorTreatmentsByPeriod(doctorId, start, end);
+        auditService.logRead(readerId, "DoctorTreatment", "doctor:" + doctorId + ":" + start + "~" + end, reason);
+        return responses;
     }
 
     public DoctorTreatmentResponse getDoctorTreatment(Long doctorTreatmentId) {

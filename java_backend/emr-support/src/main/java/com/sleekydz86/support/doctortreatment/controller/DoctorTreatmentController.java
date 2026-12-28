@@ -1,12 +1,14 @@
 package com.sleekydz86.support.doctortreatment.controller;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentRegisterRequest;
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentResponse;
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentStatisticsResponse;
 import com.sleekydz86.support.doctortreatment.dto.DoctorTreatmentUpdateRequest;
 import com.sleekydz86.support.doctortreatment.service.DoctorTreatmentService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +26,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class DoctorTreatmentController {
 
+    private static final String READ_RULE = "누가 봤는지 조회 기록을 남기며 기록을 남기지 못하면 자료를 주지 않는다.";
+    private static final String REASON = "조회 사유. 적지 않아도 되며 200자까지 적는다";
+
     private final DoctorTreatmentService doctorTreatmentService;
 
 
@@ -40,51 +45,59 @@ public class DoctorTreatmentController {
         ));
     }
 
-    @Operation(summary = "의사 진료 일정 상세 조회")
+    @Operation(summary = "의사 진료 일정 상세 조회", description = READ_RULE)
     @GetMapping("/{doctorTreatmentId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatment(
-            @PathVariable Long doctorTreatmentId) {
-        DoctorTreatmentResponse response = doctorTreatmentService.getDoctorTreatment(doctorTreatmentId);
+            @AuthUser Long readerId,
+            @PathVariable Long doctorTreatmentId,
+            @Parameter(description = REASON) @RequestParam(value = "reason", required = false) String reason) {
+        DoctorTreatmentResponse response = doctorTreatmentService.readDoctorTreatment(readerId, doctorTreatmentId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "의사 진료 정보 조회 성공",
                 "data", response
         ));
     }
 
-    @Operation(summary = "의사의 진료 일정 조회")
+    @Operation(summary = "의사의 진료 일정 조회", description = READ_RULE)
     @GetMapping("/doctor/{userId}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentsByDoctor(
-            @PathVariable Long userId) {
-        List<DoctorTreatmentResponse> responses = doctorTreatmentService.getDoctorTreatmentsByDoctor(userId);
+            @AuthUser Long readerId,
+            @PathVariable Long userId,
+            @Parameter(description = REASON) @RequestParam(value = "reason", required = false) String reason) {
+        List<DoctorTreatmentResponse> responses = doctorTreatmentService.readDoctorTreatmentsByDoctor(readerId, userId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "의사별 진료 목록 조회 성공",
                 "data", responses
         ));
     }
 
-    @Operation(summary = "환자의 진료 일정 조회")
+    @Operation(summary = "환자의 진료 일정 조회", description = READ_RULE)
     @GetMapping("/patient/{patientNo}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentsByPatient(
-            @PathVariable Long patientNo) {
-        List<DoctorTreatmentResponse> responses = doctorTreatmentService.getDoctorTreatmentsByPatient(patientNo);
+            @AuthUser Long readerId,
+            @PathVariable Long patientNo,
+            @Parameter(description = REASON) @RequestParam(value = "reason", required = false) String reason) {
+        List<DoctorTreatmentResponse> responses = doctorTreatmentService.readDoctorTreatmentsByPatient(readerId, patientNo, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "환자별 진료 목록 조회 성공",
                 "data", responses
         ));
     }
 
-    @Operation(summary = "의사의 기간별 진료 일정 조회")
+    @Operation(summary = "의사의 기간별 진료 일정 조회", description = READ_RULE)
     @GetMapping("/doctor/{userId}/period")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF"})
     public ResponseEntity<Map<String, Object>> getDoctorTreatmentsByPeriod(
+            @AuthUser Long readerId,
             @PathVariable Long userId,
             @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm") LocalDateTime start,
-            @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm") LocalDateTime end) {
+            @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm") LocalDateTime end,
+            @Parameter(description = REASON) @RequestParam(value = "reason", required = false) String reason) {
         List<DoctorTreatmentResponse> responses = doctorTreatmentService
-                .getDoctorTreatmentsByPeriod(userId, start, end);
+                .readDoctorTreatmentsByPeriod(readerId, userId, start, end, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "의사별 기간별 진료 목록 조회 성공",
                 "data", responses

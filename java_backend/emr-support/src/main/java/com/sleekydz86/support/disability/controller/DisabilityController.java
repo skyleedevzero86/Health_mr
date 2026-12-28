@@ -1,6 +1,7 @@
 package com.sleekydz86.support.disability.controller;
 
 import com.sleekydz86.core.common.annotation.AuthRole;
+import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.support.disability.dto.DisabilityRegisterRequest;
 import com.sleekydz86.support.disability.dto.DisabilityResponse;
 import com.sleekydz86.support.disability.dto.DisabilityUpdateRequest;
@@ -8,6 +9,7 @@ import com.sleekydz86.support.disability.dto.DisabilityWithCareInstitutionRespon
 import com.sleekydz86.support.disability.entity.DisabilityEntity;
 import com.sleekydz86.support.disability.service.DisabilityService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +24,9 @@ import java.util.Map;
 @RequestMapping("/api/disability")
 @RequiredArgsConstructor
 public class DisabilityController {
+
+    private static final String READ_RULE = "누가 봤는지 조회 기록을 남기며 기록을 남기지 못하면 자료를 주지 않는다.";
+    private static final String REASON = "조회 사유. 적지 않아도 되며 200자까지 적는다";
 
     private final DisabilityService disabilityService;
 
@@ -44,22 +49,27 @@ public class DisabilityController {
         ));
     }
 
-    @Operation(summary = "환자의 장애 정보 조회")
+    @Operation(summary = "환자의 장애 정보 조회", description = READ_RULE)
     @GetMapping("/read/{patientNo}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "STAFF", "MEDICAL_RECORDS"})
-    public ResponseEntity<Map<String, Object>> viewDisability(@PathVariable Long patientNo) {
-        DisabilityResponse disabilityResponse = disabilityService.readDisabilityByPatientNo(patientNo);
+    public ResponseEntity<Map<String, Object>> viewDisability(
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @Parameter(description = REASON) @RequestParam(value = "reason", required = false) String reason) {
+        DisabilityResponse disabilityResponse = disabilityService.readDisability(userId, patientNo, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "조회 성공",
                 "data", disabilityResponse
         ));
     }
 
-    @Operation(summary = "장애 정보 전체 조회")
+    @Operation(summary = "장애 정보 전체 조회", description = READ_RULE)
     @GetMapping("/read/all")
     @AuthRole(roles = {"MEDICAL_RECORDS"})
-    public ResponseEntity<Map<String, Object>> getAllDisabilityInfo() {
-        List<DisabilityResponse> disabilityResponses = disabilityService.readAllDisabilities();
+    public ResponseEntity<Map<String, Object>> getAllDisabilityInfo(
+            @AuthUser Long userId,
+            @Parameter(description = REASON) @RequestParam(value = "reason", required = false) String reason) {
+        List<DisabilityResponse> disabilityResponses = disabilityService.readDisabilities(userId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "전체 조회 성공",
                 "data", disabilityResponses
@@ -90,13 +100,15 @@ public class DisabilityController {
         ));
     }
 
-    @Operation(summary = "장애 정보와 추천 기관 조회")
+    @Operation(summary = "장애 정보와 추천 기관 조회", description = READ_RULE)
     @GetMapping("/{patientNo}/recommendations")
     @AuthRole(roles = {"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getDisabilityWithRecommendations(
-            @PathVariable Long patientNo) {
+            @AuthUser Long userId,
+            @PathVariable Long patientNo,
+            @Parameter(description = REASON) @RequestParam(value = "reason", required = false) String reason) {
         DisabilityWithCareInstitutionResponse response =
-            disabilityService.getDisabilityWithRecommendations(patientNo);
+            disabilityService.readDisabilityWithRecommendations(userId, patientNo, reason);
         return ResponseEntity.ok(Map.of(
             "message", "조회 성공",
             "data", response

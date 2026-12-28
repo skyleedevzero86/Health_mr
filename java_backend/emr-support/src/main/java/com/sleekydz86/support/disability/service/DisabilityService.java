@@ -1,5 +1,6 @@
 package com.sleekydz86.support.disability.service;
 
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
@@ -27,6 +28,7 @@ public class DisabilityService {
     private final PatientRepository patientRepository;
     private final PatientService patientService;
     private final DisabilityCareInstitutionService careInstitutionService;
+    private final AuditService auditService;
 
     @Transactional
     public DisabilityEntity registerDisability(DisabilityRegisterRequest request) {
@@ -68,6 +70,27 @@ public class DisabilityService {
                 entity.getDisabilityDeviceYNValue(),
                 entity.getDisabilityDeviceType(),
                 patient.getInttCd());
+    }
+
+    @Transactional
+    public DisabilityResponse readDisability(Long userId, Long patientNo, String reason) {
+        DisabilityResponse response = readDisabilityByPatientNo(patientNo);
+        auditService.logRead(userId, "Disability", "patient:" + patientNo, reason);
+        return response;
+    }
+
+    @Transactional
+    public List<DisabilityResponse> readDisabilities(Long userId, String reason) {
+        List<DisabilityResponse> responses = readAllDisabilities();
+        auditService.logRead(userId, "Disability", "all", reason);
+        return responses;
+    }
+
+    @Transactional
+    public DisabilityWithCareInstitutionResponse readDisabilityWithRecommendations(Long userId, Long patientNo, String reason) {
+        DisabilityWithCareInstitutionResponse response = getDisabilityWithRecommendations(patientNo);
+        auditService.logRead(userId, "Disability", "recommendations:patient:" + patientNo, reason);
+        return response;
     }
 
     public DisabilityResponse readDisabilityByPatientNo(Long patientNo) {

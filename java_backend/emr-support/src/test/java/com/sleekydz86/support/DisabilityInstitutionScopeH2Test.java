@@ -1,5 +1,6 @@
 package com.sleekydz86.support;
 
+import com.sleekydz86.core.audit.repository.AuditRepository;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -41,6 +42,7 @@ class DisabilityInstitutionScopeH2Test {
 
     @Autowired DisabilityService disabilityService;
     @Autowired PatientRepository patientRepository;
+    @Autowired AuditRepository auditRepository;
 
     PatientEntity patientA;
     PatientEntity patientB;
@@ -87,6 +89,29 @@ class DisabilityInstitutionScopeH2Test {
         assertThat(read.getDisabilityGrade()).isEqualTo("2급");
         assertThat(updated.getDisabilityGrade()).isEqualTo("1급");
         assertThat(deleted).isNotNull();
+    }
+
+    @Test
+    @DisplayName("장애 정보를 읽으면 조회 기록이 저장되고 다른 기관 환자는 404 이며 기록이 없다")
+    void readIsRecorded() {
+        // given
+        actAs("T001");
+        disabilityService.registerDisability(register(patientA));
+        Long own = patientA.getPatientNo().getValue();
+        Long other = patientB.getPatientNo().getValue();
+
+        // when
+        disabilityService.readDisability(9L, own, "외래 진료");
+        disabilityService.readDisabilities(9L, null);
+        disabilityService.readDisabilityWithRecommendations(9L, own, null);
+        Throwable hidden = catchThrowable(() -> disabilityService.readDisability(9L, other, null));
+
+        // then
+        assertThat(hidden).isInstanceOf(NotFoundException.class);
+        assertThat(auditRepository.findAll()).filteredOn(record -> "Disability".equals(record.getEntityType()))
+                .extracting(record -> record.getUserId() + " " + record.getActionType() + " " + record.getEntityId() + " " + record.getReason())
+                .containsExactlyInAnyOrder("9 READ patient:" + own + " 외래 진료", "9 READ all null",
+                        "9 READ recommendations:patient:" + own + " null");
     }
 
     @Test

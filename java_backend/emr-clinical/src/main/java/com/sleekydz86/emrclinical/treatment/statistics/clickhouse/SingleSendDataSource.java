@@ -1,13 +1,21 @@
 package com.sleekydz86.emrclinical.treatment.statistics.clickhouse;
 
 import com.clickhouse.client.api.Client;
+import com.clickhouse.client.api.http.ClickHouseHttpProto;
 import com.clickhouse.client.api.internal.HttpAPIClientHelper;
 import com.clickhouse.jdbc.ConnectionImpl;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.core5.http.EntityDetails;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpException;
+import org.apache.hc.core5.http.HttpResponse;
+import org.apache.hc.core5.http.HttpStatus;
 import org.apache.hc.core5.http.io.SocketConfig;
+import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
@@ -66,7 +74,21 @@ public class SingleSendDataSource extends DriverManagerDataSource {
                         .build())
                 .disableAutomaticRetries()
                 .disableRedirectHandling()
+                .addResponseInterceptorLast(SingleSendDataSource::requireClickHouseAnswer)
                 .build();
+    }
+
+    private static void requireClickHouseAnswer(HttpResponse response, EntityDetails body, HttpContext context) throws HttpException {
+        if (response.getCode() >= HttpStatus.SC_CLIENT_ERROR) {
+            return;
+        }
+        Header answered = response.getFirstHeader(ClickHouseHttpProto.HEADER_QUERY_ID);
+        Header sent = HttpClientContext.cast(context).getRequest().getFirstHeader(ClickHouseHttpProto.HEADER_QUERY_ID);
+        boolean endKnown = body != null && (body.isChunked() || body.getContentLength() >= 0);
+        if (response.getCode() != HttpStatus.SC_OK || !endKnown || answered == null
+                || sent != null && !sent.getValue().equals(answered.getValue())) {
+            throw new HttpException("ClickHouse 가 이 조회에 한 답인지 확인할 수 없습니다. 상태=" + response.getCode());
+        }
     }
 
     private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
