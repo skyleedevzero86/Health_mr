@@ -1,7 +1,9 @@
 package com.sleekydz86.domain.patient.service;
 
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.clinical.PatientRecordGuard;
 import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
@@ -19,6 +21,7 @@ import com.sleekydz86.domain.patient.service.generators.PatientNumberGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -37,11 +40,14 @@ import java.util.Locale;
 @Transactional(readOnly = true)
 public class PatientService implements BaseService<PatientEntity, Long> {
 
+    private static final String LINKED_RECORDS = "연결된 기록이 있는 환자는 지울 수 없습니다.";
+
     private final PatientRepository patientRepository;
     private final PatientNumberGenerator patientNumberGenerator;
     private final EventPublisher eventPublisher;
     private final BlindIndexService blindIndexService;
     private final AuditService auditService;
+    private final ObjectProvider<PatientRecordGuard> recordGuards;
 
     public PatientEntity getPatientByNo(Long patientNo) {
         return patientRepository.findByPatientNo(patientNo)
@@ -244,8 +250,17 @@ public class PatientService implements BaseService<PatientEntity, Long> {
 
     @Transactional
     public void deletePatient(Long patientNo) {
-        PatientEntity patient = getPatientInCurrentInstitution(patientNo);
-        patientRepository.delete(patient);
+        PatientEntity patient = patientRepository.findForDeletion(patientNo, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
+        if (recordGuards.stream().anyMatch(guard -> guard.hasRecords(patientNo))) {
+            throw new BusinessException(LINKED_RECORDS);
+        }
+        try {
+            patientRepository.delete(patient);
+            patientRepository.flush();
+        } catch (DataIntegrityViolationException e) {
+            throw new BusinessException(LINKED_RECORDS, e);
+        }
     }
 }
 

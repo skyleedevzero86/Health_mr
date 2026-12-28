@@ -20,6 +20,8 @@ public interface ConsentInstanceRepository extends JpaRepository<ConsentInstance
     @Query("SELECT c FROM ConsentInstance c WHERE c.consentId = :id")
     Optional<ConsentInstanceEntity> findByIdForUpdate(@Param("id") Long id);
 
+    boolean existsByPatientNo(Long patientNo);
+
     List<ConsentInstanceEntity> findByPatientNoOrderByIssuedAtDesc(Long patientNo);
 
     boolean existsByCorrectsConsentIdAndStatusIn(Long correctsConsentId, Collection<ConsentStatus> statuses);

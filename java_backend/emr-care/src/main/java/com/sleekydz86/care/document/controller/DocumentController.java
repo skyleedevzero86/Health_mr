@@ -4,6 +4,7 @@ import com.sleekydz86.care.document.service.DocumentContent;
 import com.sleekydz86.care.document.service.DocumentService;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
+import com.sleekydz86.core.file.document.print.DocumentPrintLog;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,6 +31,7 @@ import java.util.Locale;
 public class DocumentController {
 
     private final DocumentService documentService;
+    private final DocumentPrintLog printLog;
 
     @Operation(summary = "의료 문서 올리기",
             description = "파일 내용을 요청 본문에 그대로 담고 형식은 Content-Type 으로 알린다")
@@ -70,6 +72,7 @@ public class DocumentController {
             @RequestParam(value = "version", required = false) Integer version,
             @RequestParam(value = "reason", required = false) String reason) {
         DocumentContent document = documentService.read(userId, documentId, version, reason);
+        printLog.recordFile("의료 문서 " + documentId + "번 버전 " + document.versionNo(), document.contentType());
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(document.contentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"document-" + documentId + "-v" + document.versionNo() + "\"")

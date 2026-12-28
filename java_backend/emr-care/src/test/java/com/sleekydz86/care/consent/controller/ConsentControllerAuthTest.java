@@ -2,6 +2,7 @@ package com.sleekydz86.care.consent.controller;
 
 import com.sleekydz86.care.consent.service.ConsentService;
 import com.sleekydz86.care.consent.service.ConsentTemplateService;
+import com.sleekydz86.core.file.document.print.DocumentPrintLog;
 import com.sleekydz86.core.common.interceptor.AuthInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,7 +25,7 @@ import static org.mockito.Mockito.mock;
 
 class ConsentControllerAuthTest {
 
-    private final ConsentController consentController = new ConsentController(mock(ConsentService.class));
+    private final ConsentController consentController = new ConsentController(mock(ConsentService.class), mock(DocumentPrintLog.class));
     private final ConsentTemplateController templateController =
             new ConsentTemplateController(mock(ConsentTemplateService.class));
     private final AuthInterceptor authInterceptor = new AuthInterceptor();

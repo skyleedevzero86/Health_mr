@@ -10,6 +10,7 @@ import com.sleekydz86.care.consent.service.ConsentService;
 import com.sleekydz86.care.document.service.DocumentContent;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
+import com.sleekydz86.core.file.document.print.DocumentPrintLog;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,6 +37,7 @@ import java.util.List;
 public class ConsentController {
 
     private final ConsentService consentService;
+    private final DocumentPrintLog documentPrintLog;
 
     @Operation(summary = "동의서 발급")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
@@ -120,6 +122,7 @@ public class ConsentController {
     public ResponseEntity<byte[]> pdf(@AuthUser Long userId, @PathVariable("consentId") Long consentId,
                                       @RequestParam(value = "reason", required = false) String reason) {
         DocumentContent document = consentService.pdf(userId, consentId, reason);
+        documentPrintLog.recordFile("동의서 " + consentId + "번", "pdf");
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"consent-" + consentId + ".pdf\"")

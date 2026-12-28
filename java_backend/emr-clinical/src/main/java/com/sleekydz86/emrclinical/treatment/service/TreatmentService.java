@@ -376,6 +376,13 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         }
     }
 
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public TreatmentStatus lockStatus(Long treatmentId) {
+        return treatmentRepository.lockStatus(treatmentId, TenantContext.requireTenantId())
+                .map(TreatmentStatus::valueOf)
+                .orElseThrow(() -> new NotFoundException("진료를 찾을 수 없습니다. ID: " + treatmentId));
+    }
+
     private TreatmentEntity getTreatmentForUpdate(Long treatmentId) {
         return treatmentRepository.findByIdAndInttCdForUpdate(treatmentId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("진료를 찾을 수 없습니다. ID: " + treatmentId));

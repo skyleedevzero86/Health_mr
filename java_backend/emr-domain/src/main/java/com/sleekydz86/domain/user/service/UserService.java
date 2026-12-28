@@ -247,7 +247,7 @@ public class UserService implements BaseService<UserEntity, Long> {
         UserEntity user = getUserById(userId);
 
         if (!user.verifyPassword(oldPassword, passwordEncoder)) {
-            throw new IllegalArgumentException("기존 비밀번호가 일치하지 않습니다.");
+            throw new BusinessException("기존 비밀번호가 일치하지 않습니다.");
         }
 
         user.changePassword(newPassword, passwordEncoder);

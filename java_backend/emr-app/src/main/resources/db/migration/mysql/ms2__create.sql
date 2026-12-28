@@ -759,12 +759,12 @@ CREATE TABLE contract (
     contract_end_date DATE DEFAULT NULL,
     contract_manager VARCHAR(50) DEFAULT NULL,
     contract_manager_email VARCHAR(100) DEFAULT NULL,
-    contract_manager_tel VARCHAR(20) DEFAULT NULL,
+    contract_manager_tel VARCHAR(500) DEFAULT NULL,
     contract_name VARCHAR(255) NOT NULL,
     contract_relationship VARCHAR(255) NOT NULL,
     contract_start_date DATE DEFAULT NULL,
     contract_status ENUM('ACTIVE','INACTIVE','SUSPENDED') NOT NULL,
-    contract_telephone VARCHAR(20) DEFAULT NULL,
+    contract_telephone VARCHAR(500) DEFAULT NULL,
     PRIMARY KEY (contract_code),
     CONSTRAINT contract_chk_1 CHECK (((contract_discount >= 0) AND (contract_discount <= 100)))
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;

@@ -97,7 +97,9 @@ class ConsentConfirmDocumentIsolationTest {
         PatientEntity patient = mock(PatientEntity.class);
         when(patientRepository.findByPatientNo(100L)).thenReturn(Optional.of(patient));
         when(patientRepository.findByPatientNoAndInttCd(100L, "T001")).thenReturn(Optional.of(patient));
+        when(patientRepository.findForNewRecord(100L, "T001")).thenReturn(Optional.of(patient));
         when(patientRepository.findByPatientNoAndInttCd(100L, "T002")).thenReturn(Optional.empty());
+        when(patientRepository.findForNewRecord(100L, "T002")).thenReturn(Optional.empty());
         DocumentService documentService = new DocumentService(documentRepository, versionRepository, storage,
                 patientRepository, mock(TreatmentRepository.class), mock(AuditService.class));
 

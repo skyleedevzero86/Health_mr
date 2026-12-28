@@ -97,9 +97,9 @@ class DocumentServiceTest {
                         .filter(v -> v.getVersionNo() == invocation.<Integer>getArgument(1))
                         .findFirst());
         patientRepository = mock(PatientRepository.class);
-        when(patientRepository.findByPatientNoAndInttCd(100L, "T001")).thenReturn(Optional.of(mock(PatientEntity.class)));
-        when(patientRepository.findByPatientNoAndInttCd(999L, "T001")).thenReturn(Optional.empty());
-        when(patientRepository.findByPatientNoAndInttCd(100L, "T002")).thenReturn(Optional.empty());
+        when(patientRepository.findForNewRecord(100L, "T001")).thenReturn(Optional.of(mock(PatientEntity.class)));
+        when(patientRepository.findForNewRecord(999L, "T001")).thenReturn(Optional.empty());
+        when(patientRepository.findForNewRecord(100L, "T002")).thenReturn(Optional.empty());
         TenantContext.clear();
         TenantContext.setTenantId("T001");
         auditService = mock(AuditService.class);

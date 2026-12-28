@@ -161,6 +161,7 @@ class ConsentMySqlIntegrationTest {
         enterInstitution();
         when(patientRepository.findByPatientNo(PATIENT_NO)).thenReturn(Optional.of(patient));
         when(patientRepository.findByPatientNoAndInttCd(PATIENT_NO, "T001")).thenReturn(Optional.of(patient));
+        when(patientRepository.findForNewRecord(PATIENT_NO, "T001")).thenReturn(Optional.of(patient));
         UserEntity doctor = mock(UserEntity.class);
         when(doctor.getName()).thenReturn("김의사");
         when(userRepository.findById(anyLong())).thenReturn(Optional.of(doctor));
@@ -330,6 +331,7 @@ class ConsentMySqlIntegrationTest {
         when(withoutHyphen.getValue()).thenReturn("9001011234567");
         when(patient.getPatientRrn()).thenReturn(withoutHyphen);
         when(patientRepository.findByPatientNoAndInttCd(PATIENT_NO, "T001")).thenReturn(Optional.of(patient));
+        when(patientRepository.findForNewRecord(PATIENT_NO, "T001")).thenReturn(Optional.of(patient));
         com.sleekydz86.domain.institution.entity.InstitutionEntity institution =
                 mock(com.sleekydz86.domain.institution.entity.InstitutionEntity.class);
         when(institution.getInstitutionName()).thenReturn("한빛병원");

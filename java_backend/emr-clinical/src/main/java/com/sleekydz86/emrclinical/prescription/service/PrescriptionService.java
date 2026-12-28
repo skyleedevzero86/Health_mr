@@ -24,6 +24,7 @@ import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.treatment.service.TreatmentService;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import com.sleekydz86.emrclinical.types.PrescriptionType;
+import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,6 +33,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -40,7 +42,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -249,6 +251,7 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     }
 
     private PrescriptionEntity savePrescription(PrescriptionCreateRequest request, List<ItemLookup> lookups) {
+        requireNotCancelled(request.getTreatmentId(), "등록");
         TreatmentEntity treatment = treatmentService.getTreatmentById(request.getTreatmentId());
         Long treatmentPatientNo = treatmentService.findStoredPatientNo(treatment.getTreatmentId());
         if (treatmentPatientNo == null) {
@@ -317,11 +320,6 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
         return item;
     }
     
-    private PrescriptionItemEntity createPrescriptionItemWithValidation(
-            PrescriptionItemCreateRequest request, PrescriptionEntity prescription) {
-        return buildPrescriptionItem(request, lookUpDrugNote(request), prescription);
-    }
-
     private PrescriptionItemEntity buildPrescriptionItem(
             PrescriptionItemCreateRequest request, String specialNote, PrescriptionEntity prescription) {
         PrescriptionItemEntity item = PrescriptionItemEntity.builder()
@@ -376,33 +374,45 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
         return specialNote;
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.SUPPORTS)
     public PrescriptionEntity updatePrescription(Long prescriptionId, PrescriptionUpdateRequest request) {
         MedicalActGuard.requireClinician();
-        PrescriptionEntity prescription = getPrescriptionById(prescriptionId);
+        requirePending(prescriptionRepository.findStatusByIdAndInttCd(prescriptionId, TenantContext.requireTenantId())
+                .orElseThrow(() -> prescriptionNotFound(prescriptionId)));
+        List<String> notes = request.getPrescriptionItems() == null ? List.of()
+                : request.getPrescriptionItems().stream().map(item -> Objects.toString(lookUpDrugNote(item), "")).toList();
+        return new TransactionTemplate(transactionManager).execute(status -> saveUpdate(prescriptionId, request, notes));
+    }
 
-        if (!prescription.isPending()) {
-            throw new BusinessException("대기 상태인 처방만 수정할 수 있습니다.");
-        }
+    private PrescriptionEntity saveUpdate(Long prescriptionId, PrescriptionUpdateRequest request, List<String> notes) {
+        PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
+        requirePending(prescription.getPrescriptionStatus());
 
         if (request.getPrescriptionMemo() != null && !request.getPrescriptionMemo().isBlank()) {
             prescription.update(request.getPrescriptionMemo());
         }
 
-        if (request.getPrescriptionItems() != null && !request.getPrescriptionItems().isEmpty()) {
+        if (!notes.isEmpty()) {
             prescription.getPrescriptionItems().clear();
-            List<PrescriptionItemEntity> items = request.getPrescriptionItems().stream()
-                    .map(itemRequest -> createPrescriptionItemWithValidation(itemRequest, prescription))
-                    .collect(Collectors.toList());
-            items.forEach(prescription::addItem);
+            for (int i = 0; i < notes.size(); i++) {
+                String note = notes.get(i).isEmpty() ? null : notes.get(i);
+                prescription.addItem(buildPrescriptionItem(request.getPrescriptionItems().get(i), note, prescription));
+            }
         }
 
         return prescriptionRepository.save(prescription);
     }
 
-    @Transactional
+    private static void requirePending(PrescriptionStatus status) {
+        if (status != PrescriptionStatus.PENDING) {
+            throw new BusinessException("대기 상태인 처방만 수정할 수 있습니다.");
+        }
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PrescriptionEntity prescribePrescription(Long prescriptionId) {
         MedicalActGuard.requireClinician();
+        requireOpenTreatment(prescriptionId, "확정");
         PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
         try {
             prescription.prescribe();
@@ -412,9 +422,10 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
         return prescriptionRepository.save(prescription);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void dispensePrescription(Long actorId, Long prescriptionId) {
         MedicalActGuard.requireClinician();
+        requireOpenTreatment(prescriptionId, "조제");
         PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
         String previousStatus = String.valueOf(prescription.getPrescriptionStatus());
         try {
@@ -444,8 +455,23 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     private PrescriptionEntity getPrescriptionForUpdate(Long prescriptionId) {
         return prescriptionRepository.findByIdAndInttCdForUpdate(prescriptionId, TenantContext.requireTenantId())
-                .orElseThrow(() -> new com.sleekydz86.core.common.exception.custom.NotFoundException(
-                        "처방을 찾을 수 없습니다. ID: " + prescriptionId));
+                .orElseThrow(() -> prescriptionNotFound(prescriptionId));
+    }
+
+    private void requireOpenTreatment(Long prescriptionId, String action) {
+        Long treatmentId = prescriptionRepository.findTreatmentIdByIdAndInttCd(prescriptionId, TenantContext.requireTenantId())
+                .orElseThrow(() -> prescriptionNotFound(prescriptionId));
+        requireNotCancelled(treatmentId, action);
+    }
+
+    private void requireNotCancelled(Long treatmentId, String action) {
+        if (treatmentService.lockStatus(treatmentId) == TreatmentStatus.CANCELLED) {
+            throw new BusinessException("취소된 진료의 처방은 " + action + "할 수 없습니다.");
+        }
+    }
+
+    private static NotFoundException prescriptionNotFound(Long prescriptionId) {
+        return new NotFoundException("처방을 찾을 수 없습니다. ID: " + prescriptionId);
     }
 
     private UserEntity resolveDoctor(Long userId) {

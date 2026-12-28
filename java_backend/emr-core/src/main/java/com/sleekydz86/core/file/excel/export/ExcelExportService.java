@@ -1,10 +1,11 @@
 package com.sleekydz86.core.file.excel.export;
 
+import com.sleekydz86.core.file.document.print.DocumentPrintLog;
 import org.apache.poi.xssf.streaming.SXSSFSheet;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -16,8 +17,18 @@ import java.util.List;
 import java.util.Map;
 
 @Service
-@RequiredArgsConstructor
 public class ExcelExportService {
+
+    private final DocumentPrintLog documentPrintLog;
+
+    public ExcelExportService() {
+        this(null);
+    }
+
+    @Autowired
+    public ExcelExportService(DocumentPrintLog documentPrintLog) {
+        this.documentPrintLog = documentPrintLog;
+    }
 
     public void exportToExcel(List<String> headers, List<Map<String, Object>> data, String filename, HttpServletResponse response) throws IOException {
         SXSSFWorkbook workbook = new SXSSFWorkbook(100);
@@ -91,6 +102,9 @@ public class ExcelExportService {
     }
 
     private void describe(String filename, HttpServletResponse response) {
+        if (documentPrintLog != null) {
+            documentPrintLog.recordFile(filename, "xlsx");
+        }
         String encodedFilename = URLEncoder.encode(filename, StandardCharsets.UTF_8)
                 .replaceAll("\\+", "%20");
 

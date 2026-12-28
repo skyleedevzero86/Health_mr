@@ -52,7 +52,7 @@ class PatientListReadAuditTest {
     @BeforeEach
     void setUp() {
         auditService = mock(AuditService.class);
-        service = spy(new PatientService(null, null, null, null, auditService));
+        service = spy(new PatientService(null, null, null, null, auditService, null));
         patient = mock(PatientEntity.class);
     }
 

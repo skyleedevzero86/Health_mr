@@ -1,9 +1,11 @@
 package com.sleekydz86.domain.patient.repository;
 
 import com.sleekydz86.domain.patient.entity.PatientEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
@@ -20,6 +22,14 @@ public interface PatientRepository extends JpaRepository<PatientEntity, Long>, P
 
     @Query("SELECT p FROM Patient p WHERE p.patientNo.value = :patientNo AND p.inttCd = :inttCd")
     Optional<PatientEntity> findByPatientNoAndInttCd(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Patient p WHERE p.patientNo.value = :patientNo AND p.inttCd = :inttCd")
+    Optional<PatientEntity> findForDeletion(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT p FROM Patient p WHERE p.patientNo.value = :patientNo AND p.inttCd = :inttCd")
+    Optional<PatientEntity> findForNewRecord(@Param("patientNo") Long patientNo, @Param("inttCd") String inttCd);
 
     List<PatientEntity> findByPatientNameAndInttCd(String patientName, String inttCd);
 

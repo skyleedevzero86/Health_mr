@@ -97,7 +97,8 @@ public class ConsentService {
         if (request == null || request.patientNo() == null || request.templateCode() == null) {
             throw new ValidationException("환자 번호와 양식 코드가 필요합니다.");
         }
-        findPatient(request.patientNo());
+        patientRepository.findForNewRecord(request.patientNo(), TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다."));
         if (request.treatmentId() != null
                 && !treatmentRepository.existsByTreatmentIdAndPatientNo(request.treatmentId(), request.patientNo())) {
             throw new ValidationException("진료 번호가 해당 환자의 진료가 아닙니다.");

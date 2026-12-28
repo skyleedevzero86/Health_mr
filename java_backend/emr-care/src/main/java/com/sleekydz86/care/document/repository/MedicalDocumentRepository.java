@@ -8,5 +8,7 @@ import java.util.Optional;
 
 public interface MedicalDocumentRepository extends JpaRepository<MedicalDocumentEntity, Long> {
 
+    boolean existsByPatientNo(Long patientNo);
+
     Optional<MedicalDocumentEntity> findByDocumentIdAndInttCdAndStatus(Long documentId, String inttCd, DocumentStatus status);
 }

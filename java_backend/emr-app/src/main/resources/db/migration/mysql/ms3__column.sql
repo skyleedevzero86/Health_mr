@@ -278,6 +278,7 @@ CREATE INDEX FKapn8o9uwkdwbcusakunotjelq ON contract_relay (patient_no);
 -- ---
 CREATE INDEX FK6y4ajhe9qxu8vk56d0p46tk0p ON medical_fee (medical_type_id);
 CREATE INDEX FKdkl77itksc7bc21l3h0xlv27q ON medical_fee (treatment_id);
+CREATE UNIQUE INDEX uk_medical_fee_treatment_type ON medical_fee (treatment_id, medical_type_id);
 
 -- ---
 -- payment: 수납

@@ -6,6 +6,20 @@
     <conversionRule conversionWord="message" class="com.sleekydz86.core.logging.SensitiveValueMaskingConverter"/>
     <conversionRule conversionWord="wEx" class="com.sleekydz86.core.logging.SensitiveThrowableMaskingConverter"/>
     <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+    <property name="DOCUMENT_PRINT_LOG_DIR" value="${EMR_DOCUMENT_PRINT_LOG_DIR:-logs}"/>
+    <appender name="DOCUMENT_PRINT" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${DOCUMENT_PRINT_LOG_DIR}/document-print.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+            <fileNamePattern>${DOCUMENT_PRINT_LOG_DIR}/document-print.%d{yyyy-MM-dd}.log</fileNamePattern>
+        </rollingPolicy>
+        <encoder>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss} | %msg%n</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+    <logger name="document-print" level="INFO" additivity="false">
+        <appender-ref ref="DOCUMENT_PRINT"/>
+    </logger>
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>
     </root>

@@ -106,6 +106,7 @@ class ConsentReadAuditMySqlTest {
         when(patient.getPatientName()).thenReturn("홍길동");
         when(patientRepository.findByPatientNo(PATIENT_NO)).thenReturn(Optional.of(patient));
         when(patientRepository.findByPatientNoAndInttCd(PATIENT_NO, "T001")).thenReturn(Optional.of(patient));
+        when(patientRepository.findForNewRecord(PATIENT_NO, "T001")).thenReturn(Optional.of(patient));
         UserEntity doctor = mock(UserEntity.class);
         when(doctor.getName()).thenReturn("김의사");
         when(userRepository.findById(anyLong())).thenReturn(Optional.of(doctor));

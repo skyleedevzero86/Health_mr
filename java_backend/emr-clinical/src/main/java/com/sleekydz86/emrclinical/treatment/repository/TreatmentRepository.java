@@ -39,6 +39,8 @@ public interface TreatmentRepository extends BaseRepository<TreatmentEntity, Lon
     java.util.Optional<TreatmentEntity> findByIdAndInttCdForUpdate(@Param("treatmentId") Long treatmentId,
             @Param("inttCd") String inttCd);
 
+    @Query(value = "SELECT treatment_status FROM treatments WHERE treatment_id = :treatmentId AND intt_cd = :inttCd FOR UPDATE", nativeQuery = true)
+    java.util.Optional<String> lockStatus(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);
 
     @Query("SELECT COUNT(t) > 0 FROM Treatments t WHERE t.treatmentId = :treatmentId AND t.inttCd = :inttCd "
             + "AND t.patientEntity.patientNo.value = :patientNo")

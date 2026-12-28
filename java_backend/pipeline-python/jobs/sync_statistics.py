@@ -56,6 +56,9 @@ from jobs.load_clickhouse import (
 JOB_NAME = "sync_statistics"
 FULL_JOB_NAME = "sync_statistics_all"
 PAYMENT_JOB_NAME = "sync_payment_statistics"
+CLINICAL_PART = "clinical"
+PAYMENT_PART = "payment"
+PARTS = (CLINICAL_PART, PAYMENT_PART)
 KOREA = timezone(timedelta(hours=9))
 ONE_DAY = timedelta(days=1)
 RECENT_DAYS = 31
@@ -467,30 +470,53 @@ def report(outcome: Outcome, metrics: JobMetrics, logger) -> None:
     )
 
 
-def run(connection, client, secret: str, source_database: str, full_requested: bool, logger, lock: dict) -> int:
-    metrics = JobMetrics(job_name=JOB_NAME, target_date=datetime.now(KOREA).date().isoformat())
+def run_clinical(
+    connection, client, secret: str, source_database: str, full_requested: bool, logger, metrics: JobMetrics
+) -> None:
+    outcome, labels = synchronize(connection, client, secret, metrics.started_at, full_requested)
+    record_success(client, metrics, outcome, source_database, labels)
+    report(outcome, metrics, logger)
+
+
+def run_payment(
+    connection, client, secret: str, read_at: int, full_requested: bool, logger, lock: dict, metrics: JobMetrics
+) -> None:
+    outcome = Outcome(full=False)
+    published = sync_payment(connection, client, secret, metrics.started_at, read_at, full_requested, lock, outcome)
+    logger.info(
+        "수납 통계 공개: 결과 번호=%s, 바꾼 날짜=%s, 읽은 집계=%s, 바꾼 집계=%s",
+        published.result_no,
+        outcome.changed_days,
+        outcome.source_count,
+        outcome.loaded_count,
+    )
+    if outcome.missing_code:
+        logger.warning("병원 코드가 없는 수납 집계 %s줄은 어느 병원 통계에도 들어가지 않습니다", outcome.missing_code)
+
+
+def run(
+    connection,
+    client,
+    secret: str,
+    source_database: str,
+    full_requested: bool,
+    logger,
+    lock: dict,
+    parts: tuple[str, ...] = PARTS,
+) -> int:
+    target_date = datetime.now(KOREA).date().isoformat()
+    metrics = JobMetrics(job_name=JOB_NAME if CLINICAL_PART in parts else PAYMENT_JOB_NAME, target_date=target_date)
     try:
         drop_leftovers(client)
-        metrics.started_at = datetime.now(timezone.utc)
+        started_at = metrics.started_at = datetime.now(timezone.utc)
         connection.execute(text("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
         read_at = int(connection.execute(text(SOURCE_CLOCK)).scalar())
         connection.execute(text("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"))
-        outcome, labels = synchronize(connection, client, secret, metrics.started_at, full_requested)
-        record_success(client, metrics, outcome, source_database, labels)
-        report(outcome, metrics, logger)
-        started_at = metrics.started_at
-        metrics = JobMetrics(job_name=PAYMENT_JOB_NAME, target_date=metrics.target_date)
-        metrics.started_at = started_at
-        payment = Outcome(full=False)
-        published = sync_payment(connection, client, secret, started_at, read_at, full_requested, lock, payment)
-        logger.info(
-            "수납 통계 공개: 결과 번호=%s, 바꾼 날짜=%s, 바꾼 집계=%s",
-            published.result_no,
-            payment.changed_days,
-            payment.loaded_count,
-        )
-        if payment.missing_code:
-            logger.warning("병원 코드가 없는 수납 집계 %s줄은 어느 병원 통계에도 들어가지 않습니다", payment.missing_code)
+        if CLINICAL_PART in parts:
+            run_clinical(connection, client, secret, source_database, full_requested, logger, metrics)
+        if PAYMENT_PART in parts:
+            metrics = JobMetrics(job_name=PAYMENT_JOB_NAME, target_date=target_date, started_at=started_at)
+            run_payment(connection, client, secret, read_at, full_requested, logger, lock, metrics)
     except Exception as error:
         message = first_line(error)
         logger.error("통계 적재 실패: 작업=%s, %s", metrics.job_name, message)
@@ -509,6 +535,9 @@ def main() -> int:
     parser.add_argument("--source-database", required=True, help="읽을 MySQL 데이터베이스 이름")
     parser.add_argument("--target-database", required=True, help="쓸 ClickHouse 데이터베이스 이름")
     parser.add_argument("--full", action="store_true", help="전체 기간을 다시 대조합니다")
+    parser.add_argument("--part", choices=PARTS, help="한 부분만 적재합니다. 비워 두면 모두 적재합니다")
+    parser.add_argument("--wait-seconds", type=int, default=0, help="앞의 적재가 끝나기를 기다릴 시간")
+    parser.add_argument("--busy-exit-code", type=int, default=0, help="기다려도 앞의 적재가 안 끝났을 때의 끝값")
     parser.add_argument("--check-only", action="store_true", help="접속한 데이터베이스만 확인하고 끝냅니다")
     args = parser.parse_args()
 
@@ -527,11 +556,16 @@ def main() -> int:
                 logger.info("접속 확인: 원본=%s, 적재 대상=%s", args.source_database, args.target_database)
                 return 0
             lock = {"name": f"{JOB_NAME}:{args.target_database}"[:64]}
-            if connection.execute(text("SELECT GET_LOCK(:name, 0)"), lock).scalar() != 1:
+            waiting = {**lock, "seconds": args.wait_seconds}
+            locked = connection.execute(text("SELECT GET_LOCK(:name, :seconds)"), waiting).scalar()
+            if locked is None:
+                raise RuntimeError("적재 잠금을 얻다가 오류가 났습니다")
+            if locked != 1:
                 logger.info("앞의 적재가 아직 끝나지 않아 이번 차례는 건너뜁니다")
-                return 0
+                return args.busy_exit_code
             try:
-                return run(connection, client, secret, args.source_database, args.full, logger, lock)
+                parts = (args.part,) if args.part else PARTS
+                return run(connection, client, secret, args.source_database, args.full, logger, lock, parts)
             finally:
                 connection.execute(text("SELECT RELEASE_LOCK(:name)"), lock)
     except Exception as error:
@@ -539,7 +573,8 @@ def main() -> int:
         logger.error("통계 적재를 시작하지 못했습니다: %s", message)
         if client is not None:
             try:
-                metrics = JobMetrics(job_name=JOB_NAME, target_date=datetime.now(KOREA).date().isoformat())
+                job_name = PAYMENT_JOB_NAME if args.part == PAYMENT_PART else JOB_NAME
+                metrics = JobMetrics(job_name=job_name, target_date=datetime.now(KOREA).date().isoformat())
                 record_failure(client, metrics, args.source_database, message)
             except Exception as record_error:
                 logger.error("실패 기록을 남기지 못했습니다: %s", first_line(record_error))

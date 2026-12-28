@@ -28,6 +28,9 @@ public interface MedicalFeeRepository extends BaseRepository<MedicalFeeEntity, L
 
     Optional<MedicalFeeEntity> findByMedicalFeeIdAndTreatmentEntity_InttCd(Long medicalFeeId, String inttCd);
 
+    @Query("SELECT mf.treatmentEntity.treatmentId FROM medical_fee mf WHERE mf.medicalFeeId = :medicalFeeId AND mf.treatmentEntity.inttCd = :inttCd")
+    Optional<Long> findTreatmentId(@Param("medicalFeeId") Long medicalFeeId, @Param("inttCd") String inttCd);
+
     List<MedicalFeeEntity> findByTreatmentEntity_InttCd(String inttCd);
 
     Page<MedicalFeeEntity> findByTreatmentEntity_InttCd(String inttCd, Pageable pageable);

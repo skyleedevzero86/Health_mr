@@ -7,6 +7,7 @@ import com.sleekydz86.care.document.service.DocumentService;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler;
 import com.sleekydz86.core.common.interceptor.AuthInterceptor;
+import com.sleekydz86.core.file.document.print.DocumentPrintLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,6 +38,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -46,7 +48,8 @@ class DocumentControllerTest {
     private static final byte[] PDF = "%PDF-1.7 body".getBytes(StandardCharsets.US_ASCII);
 
     private final DocumentService documentService = mock(DocumentService.class);
-    private final DocumentController controller = new DocumentController(documentService);
+    private final DocumentPrintLog printLog = mock(DocumentPrintLog.class);
+    private final DocumentController controller = new DocumentController(documentService, printLog);
     private final AuthInterceptor authInterceptor = new AuthInterceptor();
     private MockMvc mockMvc;
 
@@ -108,6 +111,7 @@ class DocumentControllerTest {
         assertThat(result.getResponse().getContentAsByteArray()).isEqualTo(PDF);
         assertThat(result.getResponse().getContentType()).isEqualTo("application/pdf");
         assertThat(result.getResponse().getHeader("Content-Disposition")).startsWith("attachment");
+        verify(printLog).recordFile("의료 문서 1번 버전 2", "application/pdf");
         assertThat(result.getResponse().getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
     }
 

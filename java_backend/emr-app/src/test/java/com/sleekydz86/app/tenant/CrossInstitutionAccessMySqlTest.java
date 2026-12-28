@@ -4117,7 +4117,7 @@ class CrossInstitutionAccessMySqlTest {
         for (String path : List.of("summary", "daily", "departments", "export/daily", "export/departments")) {
             allowed.put("/api/treatment/analytics/" + path + "?" + range, statistics);
         }
-        for (String path : List.of("summary", "daily", "status", "receipts", "export/daily", "export/status", "export/receipts")) {
+        for (String path : List.of("summary", "daily", "status", "receipts", "document", "export/daily", "export/status", "export/receipts")) {
             allowed.put("/api/payment/analytics/" + path + "?" + range, payments);
         }
         List<Integer> others = new ArrayList<>();

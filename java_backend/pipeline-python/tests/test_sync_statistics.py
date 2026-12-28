@@ -99,7 +99,7 @@ class MemoryClient:
 class RecordingConnection:
     def __init__(self, lock=1):
         self.executed = []
-        self.answers = {"SELECT DATABASE()": "health_mr_payment_test", "SELECT GET_LOCK(:name, 0)": lock}
+        self.answers = {"SELECT DATABASE()": "health_mr_payment_test", "SELECT GET_LOCK(:name, :seconds)": lock}
         self.answers[sync_statistics.SOURCE_CLOCK] = 1
 
     def __enter__(self):
@@ -498,7 +498,8 @@ def test_적재가_실패하면_실패_기록만_남기고_성공으로_적지_�
     assert connection.executed[-1] == "ROLLBACK"
 
 
-def test_앞의_적재가_돌고_있으면_읽지도_쓰지도_않고_끝난다(monkeypatch):
+@pytest.mark.parametrize(("options", "expected"), (([], 0), (["--busy-exit-code", "99"], 99)))
+def test_앞의_적재가_돌고_있으면_읽지도_쓰지도_않고_정한_끝값으로_끝난다(monkeypatch, options, expected):
     # given
     client, connection = RecordingClient(), RecordingConnection(lock=0)
     settings = types.SimpleNamespace(
@@ -515,16 +516,65 @@ def test_앞의_적재가_돌고_있으면_읽지도_쓰지도_않고_끝난다(
     monkeypatch.setattr(
         sys,
         "argv",
-        ["sync", "--source-database", "health_mr_payment_test", "--target-database", "health_mr_stats_test"],
+        ["sync", "--source-database", "health_mr_payment_test", "--target-database", "health_mr_stats_test", *options],
     )
 
     # when
     code = sync_statistics.main()
 
     # then
-    assert code == 0
-    assert connection.executed == ["SELECT DATABASE()", "SELECT GET_LOCK(:name, 0)"]
+    assert code == expected
+    assert connection.executed == ["SELECT DATABASE()", "SELECT GET_LOCK(:name, :seconds)"]
     assert client.commands == [] and client.inserted == []
+
+
+def start_main(monkeypatch, connection, client, *options):
+    settings = types.SimpleNamespace(
+        mysql=types.SimpleNamespace(database="health_mr_payment_test"),
+        clickhouse=types.SimpleNamespace(database="health_mr_stats_test"),
+    )
+    monkeypatch.setenv("ANALYTICS_PATIENT_KEY_SECRET", "비밀")
+    monkeypatch.setattr(sync_statistics, "load_settings", lambda: settings)
+    monkeypatch.setattr(sync_statistics, "get_logger", lambda name, value: logging.getLogger("시험"))
+    monkeypatch.setattr(sync_statistics, "create_clickhouse_client", lambda value: client)
+    monkeypatch.setattr(
+        sync_statistics, "create_mysql_engine", lambda value: types.SimpleNamespace(connect=lambda: connection)
+    )
+    names = ["--source-database", "health_mr_payment_test", "--target-database", "health_mr_stats_test"]
+    monkeypatch.setattr(sys, "argv", ["sync", *names, *options])
+    return sync_statistics.main()
+
+
+@pytest.mark.parametrize(
+    ("options", "job_name"), (([], "sync_statistics"), (["--part", "payment"], "sync_payment_statistics"))
+)
+def test_잠금을_얻다가_오류가_나면_바쁜_것으로_넘기지_않고_그_작업의_실패로_남긴다(monkeypatch, options, job_name):
+    # given
+    client = RecordingClient()
+
+    # when
+    code = start_main(monkeypatch, RecordingConnection(lock=None), client, "--busy-exit-code", "99", *options)
+
+    # then
+    assert code == 1
+    assert (client.inserted[0][1][0]["job_name"], client.inserted[0][1][0]["status"]) == (job_name, "FAILED")
+
+
+@pytest.mark.parametrize(("options", "parts"), (([], ("clinical", "payment")), (["--part", "clinical"], ("clinical",))))
+def test_고른_부분과_기다릴_시간을_그대로_넘긴다(monkeypatch, options, parts):
+    # given
+    connection, seen, waited = RecordingConnection(), [], []
+    execute = connection.execute
+    connection.execute = lambda statement, params=None: waited.append((params or {}).get("seconds")) or execute(statement)
+    monkeypatch.setattr(sync_statistics, "run", lambda *args: seen.append(args[-1]) or 0)
+
+    # when
+    code = start_main(monkeypatch, connection, RecordingClient(), "--wait-seconds", "300", *options)
+
+    # then
+    assert code == 0
+    assert seen == [parts]
+    assert 300 in waited
 
 
 def test_청구_통계의_날짜는_수납_등록_시각으로만_정한다():
@@ -892,6 +942,46 @@ def test_수납_공개가_실패해도_다른_통계의_성공_기록은_그대�
         ("sync_statistics", "SUCCESS"),
         ("sync_payment_statistics", "FAILED"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("part", "called", "recorded"),
+    (
+        ("clinical", ["진료"], ["sync_statistics"]),
+        ("payment", ["수납"], []),
+    ),
+)
+def test_한_부분만_고르면_다른_부분은_읽지도_기록하지도_않는다(monkeypatch, part, called, recorded):
+    # given
+    client, seen = RecordingClient(), []
+    monkeypatch.setattr(
+        sync_statistics, "synchronize", lambda *args: seen.append("진료") or (Outcome(full=False), "이름표")
+    )
+    monkeypatch.setattr(
+        sync_statistics, "sync_payment", lambda *args: seen.append("수납") or PaymentResult(READ_AT, 7, READ_AT)
+    )
+
+    # when
+    code = run(RecordingConnection(), client, "비밀", "원본", False, logging.getLogger("시험"), {}, (part,))
+
+    # then
+    assert code == 0
+    assert seen == called
+    assert [row["job_name"] for _, rows, _ in client.inserted for row in rows] == recorded
+
+
+def test_수납만_돌리다_실패하면_수납_작업_이름으로_실패를_적는다(monkeypatch):
+    # given
+    client = RecordingClient()
+    monkeypatch.setattr(sync_statistics, "sync_payment", fail_with("없는 칸"))
+
+    # when
+    code = run(RecordingConnection(), client, "비밀", "원본", False, logging.getLogger("시험"), {}, ("payment",))
+
+    # then
+    assert code == 1
+    assert client.inserted[0][1][0]["job_name"] == "sync_payment_statistics"
+    assert client.inserted[0][1][0]["status"] == "FAILED"
 
 
 @pytest.mark.parametrize("full", (True, False))

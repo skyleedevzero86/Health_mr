@@ -2,6 +2,7 @@ package com.sleekydz86.finance.medicalfee.service;
 
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.audit.annotation.AuditLog;
+import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -23,10 +24,12 @@ import com.sleekydz86.finance.medicalfee.repository.MedicalFeeRepository;
 import com.sleekydz86.finance.medicalfee.repository.MedicalTypeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.util.List;
@@ -53,7 +56,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     private static final String CACHE_PREFIX_MEDICAL_FEE_TREATMENT = "medicalfee:treatment:";
     private static final long CACHE_TTL_DAYS = 1;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     @AuditLog(action = AuditLog.ActionType.CREATE)
     public MedicalFeeResponse createMedicalFee(MedicalFeeRequest request, Long treatmentId) {
 
@@ -62,10 +65,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
         MedicalTypeEntity medicalType = medicalTypeRepository.findById(request.getMedicalTypeId())
                 .orElseThrow(() -> new NotFoundException("진료 유형을 찾을 수 없습니다. ID: " + request.getMedicalTypeId()));
 
-        if (medicalFeeRepository.findByTreatmentEntity_TreatmentIdAndMedicalTypeEntity_MedicalTypeId(
-                treatmentId, request.getMedicalTypeId()).isPresent()) {
-            throw new DuplicateException("이미 등록된 진료 유형입니다.");
-        }
+        requireNotRegistered(treatmentId, request.getMedicalTypeId());
 
         Money feeAmount = medicalType.getMedicalTypeFee();
 
@@ -78,8 +78,6 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
 
             if (apiAmount != null && apiAmount > 0) {
                 feeAmount = Money.of(apiAmount);
-                medicalType.updateFee(feeAmount);
-                medicalTypeRepository.save(medicalType);
             } else {
                 throw new BusinessException(
                         "진료 유형의 금액을 조회할 수 없습니다. 관리자에게 문의하세요. " +
@@ -88,6 +86,9 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
             }
         }
 
+        treatmentService.lockStatus(treatmentId);
+        requireNotRegistered(treatmentId, request.getMedicalTypeId());
+
         MedicalFeeEntity medicalFee = MedicalFeeEntity.builder()
                 .medicalTypeEntity(medicalType)
                 .treatmentEntity(treatment)
@@ -95,7 +96,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
                 .quantity(request.getQuantity() != null ? request.getQuantity() : 1)
                 .build();
 
-        MedicalFeeEntity saved = medicalFeeRepository.save(medicalFee);
+        MedicalFeeEntity saved = saveUnique(medicalFee);
 
         invalidateMedicalFeeCache(saved);
         eventPublisher.publish(new MedicalFeeCreatedEvent(
@@ -219,9 +220,11 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
         return totalFee != null ? totalFee : 0L;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public MedicalFeeResponse updateMedicalFee(Long medicalFeeId, MedicalFeeUpdateRequest request) {
+        treatmentService.lockStatus(medicalFeeRepository.findTreatmentId(medicalFeeId, TenantContext.requireTenantId())
+                .orElseThrow(() -> feeNotFound(medicalFeeId)));
         MedicalFeeEntity medicalFee = getFeeInInstitution(medicalFeeId);
 
         if (request.getMedicalTypeId() != null) {
@@ -251,7 +254,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
             medicalFee.updateQuantity(request.getQuantity());
         }
 
-        MedicalFeeEntity saved = medicalFeeRepository.save(medicalFee);
+        MedicalFeeEntity saved = saveUnique(medicalFee);
 
         invalidateMedicalFeeCache(saved);
 
@@ -285,7 +288,30 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
 
     private MedicalFeeEntity getFeeInInstitution(Long medicalFeeId) {
         return medicalFeeRepository.findByMedicalFeeIdAndTreatmentEntity_InttCd(medicalFeeId, TenantContext.requireTenantId())
-                .orElseThrow(() -> new NotFoundException("진료비를 찾을 수 없습니다. ID: " + medicalFeeId));
+                .orElseThrow(() -> feeNotFound(medicalFeeId));
+    }
+
+    private void requireNotRegistered(Long treatmentId, Long medicalTypeId) {
+        if (medicalFeeRepository.findByTreatmentEntity_TreatmentIdAndMedicalTypeEntity_MedicalTypeId(
+                treatmentId, medicalTypeId).isPresent()) {
+            throw new DuplicateException("이미 등록된 진료 유형입니다.");
+        }
+    }
+
+    private MedicalFeeEntity saveUnique(MedicalFeeEntity medicalFee) {
+        try {
+            return medicalFeeRepository.saveAndFlush(medicalFee);
+        } catch (DataIntegrityViolationException exception) {
+            String violated = ConstraintViolationDiagnostics.from(exception).constraintName();
+            if (violated == null || !violated.toLowerCase(java.util.Locale.ROOT).endsWith(MedicalFeeEntity.TREATMENT_TYPE_UNIQUE)) {
+                throw exception;
+            }
+            throw new DuplicateException("이미 등록된 진료 유형입니다.", exception);
+        }
+    }
+
+    private static NotFoundException feeNotFound(Long medicalFeeId) {
+        return new NotFoundException("진료비를 찾을 수 없습니다. ID: " + medicalFeeId);
     }
 
     private void invalidateMedicalFeeCache(MedicalFeeEntity medicalFee) {

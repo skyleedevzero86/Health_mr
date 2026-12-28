@@ -1186,3 +1186,74 @@ WHERE NOT EXISTS (
     FROM statistics_cleanup_gate
     WHERE basis = 'billed-by-created-date.received-by-transaction-date.v1'
 );
+
+-- ---
+-- add_medical_fee_treatment_type_unique: 한 진료에 같은 진료비 항목이 두 번 들어가지 않게 막는 색인을 더한다
+-- 더한 날 2026년 12월 29일
+-- 바꾸는 것은 색인 하나이고 저장된 진료비 기록은 바뀌지 않는다
+-- 먼저 같은 진료에 같은 항목이 두 줄 이상 있는지 세어 보고 있으면 실행하지 않는다
+-- 겹친 줄이 있으면 이 문장은 오류로 끝나고 아무것도 바뀌지 않는다
+-- 색인이 이미 있으면 넘어간다
+-- ---
+SET @index_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.statistics
+    WHERE table_schema = DATABASE()
+      AND table_name = 'medical_fee'
+      AND index_name = 'uk_medical_fee_treatment_type'
+);
+
+SET @add_index = IF(
+    @index_exists = 0,
+    'ALTER TABLE medical_fee ADD UNIQUE INDEX uk_medical_fee_treatment_type (treatment_id, medical_type_id)',
+    'SELECT 1'
+);
+
+PREPARE add_index_statement FROM @add_index;
+EXECUTE add_index_statement;
+DEALLOCATE PREPARE add_index_statement;
+
+-- ---
+-- widen_contract_phone_columns: 계약처 전화번호 칸 둘을 암호로 바꾼 값이 들어가게 넓힌다
+-- 더한 날 2026년 12월 29일
+-- 바꾸는 것은 칸의 길이뿐이고 저장된 값은 바뀌지 않는다
+-- 먼저 실행할 것은 없고 앱을 새로 배포하기 전에 실행한다
+-- 칸이 이미 넓으면 넘어간다
+-- ---
+SET @short_column = (
+    SELECT COUNT(*)
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'contract'
+      AND column_name = 'contract_telephone'
+      AND character_maximum_length < 500
+);
+
+SET @widen_column = IF(
+    @short_column = 1,
+    'ALTER TABLE contract MODIFY COLUMN contract_telephone VARCHAR(500) NULL',
+    'SELECT 1'
+);
+
+PREPARE widen_column_statement FROM @widen_column;
+EXECUTE widen_column_statement;
+DEALLOCATE PREPARE widen_column_statement;
+
+SET @short_column = (
+    SELECT COUNT(*)
+    FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'contract'
+      AND column_name = 'contract_manager_tel'
+      AND character_maximum_length < 500
+);
+
+SET @widen_column = IF(
+    @short_column = 1,
+    'ALTER TABLE contract MODIFY COLUMN contract_manager_tel VARCHAR(500) NULL',
+    'SELECT 1'
+);
+
+PREPARE widen_column_statement FROM @widen_column;
+EXECUTE widen_column_statement;
+DEALLOCATE PREPARE widen_column_statement;

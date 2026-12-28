@@ -4,7 +4,6 @@ import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.institution.entity.InstitutionEntity;
 import com.sleekydz86.domain.institution.service.InstitutionService;
-import com.sleekydz86.finance.common.valueobject.Money;
 import com.sleekydz86.finance.medicalfee.api.NonCoveredMedicalFeeApiClient;
 import com.sleekydz86.finance.medicalfee.api.dto.NonPaymentItemHospDtlResponse;
 import com.sleekydz86.finance.medicalfee.api.dto.NonPaymentItemHospSummaryResponse;
@@ -199,10 +198,8 @@ public class NonCoveredMedicalFeeSyncService {
         getNonCoveredFeeAmountForCurrentInstitution(medicalType.getMedicalTypeCode())
                 .subscribe(
                         amount -> {
-                            if (amount > 0 && amount != originalAmount) {
-                                medicalType.updateFee(Money.of(amount));
-                                medicalTypeRepository.save(medicalType);
-                                log.info("진료 유형 금액 동기화 완료: MedicalTypeId={}, Original={}, New={}", 
+                            if (amount > 0 && !amount.equals(originalAmount)) {
+                                log.info("외부 가격이 공용 수가와 다릅니다. 공용 수가는 바꾸지 않습니다: MedicalTypeId={}, Shared={}, Outside={}",
                                         medicalTypeId, originalAmount, amount);
                             } else if (amount == 0) {
                                 log.warn("API 조회 실패. 기존 금액 유지: MedicalTypeId={}, Amount={}", 
@@ -222,12 +219,12 @@ public class NonCoveredMedicalFeeSyncService {
     @Async
     @Transactional
     public void syncAllMedicalTypeFees() {
-        log.info("모든 진료 유형의 비급여 금액 동기화 시작");
+        log.info("모든 진료 유형의 외부 가격 비교 시작");
         
         try {
             List<MedicalTypeEntity> medicalTypes = medicalTypeRepository.findAll();
             int totalCount = medicalTypes.size();
-            int successCount = 0;
+            int differentCount = 0;
             int failCount = 0;
 
             for (MedicalTypeEntity medicalType : medicalTypes) {
@@ -244,10 +241,8 @@ public class NonCoveredMedicalFeeSyncService {
                         if (amount > 0) {
                             Long currentAmount = medicalType.getMedicalTypeFeeValue();
                             if (currentAmount == null || !currentAmount.equals(amount)) {
-                                medicalType.updateFee(Money.of(amount));
-                                medicalTypeRepository.save(medicalType);
-                                successCount++;
-                                log.debug("진료 유형 금액 동기화: Code={}, Amount={}", npayCd, amount);
+                                differentCount++;
+                                log.debug("외부 가격이 공용 수가와 다름: Code={}, Shared={}, Outside={}", npayCd, currentAmount, amount);
                             }
                         }
                     }
@@ -257,8 +252,8 @@ public class NonCoveredMedicalFeeSyncService {
                 }
             }
 
-            log.info("모든 진료 유형의 비급여 금액 동기화 완료: Total={}, Success={}, Fail={}", 
-                    totalCount, successCount, failCount);
+            log.info("모든 진료 유형의 외부 가격 비교 완료. 공용 수가는 바꾸지 않습니다: Total={}, Different={}, Fail={}",
+                    totalCount, differentCount, failCount);
         } catch (Exception e) {
             log.error("모든 진료 유형의 비급여 금액 동기화 실패", e);
             throw e;
@@ -283,12 +278,10 @@ public class NonCoveredMedicalFeeSyncService {
             Long newAmount = getNonCoveredFeeAmountForCurrentInstitution(npayCd).block();
 
             if (newAmount != null && newAmount > 0 && !newAmount.equals(originalAmount)) {
-                medicalType.updateFee(Money.of(newAmount));
-                medicalTypeRepository.save(medicalType);
-                log.info("비급여 코드 금액 동기화 완료: NpayCd={}, Original={}, New={}", 
+                log.info("외부 가격이 공용 수가와 다릅니다. 공용 수가는 바꾸지 않습니다: NpayCd={}, Shared={}, Outside={}",
                         npayCd, originalAmount, newAmount);
             } else {
-                log.debug("비급여 코드 금액 동기화 불필요: NpayCd={}, Amount={}", npayCd, newAmount);
+                log.debug("외부 가격과 공용 수가가 같거나 외부 가격이 없음: NpayCd={}, Amount={}", npayCd, newAmount);
             }
         } catch (Exception e) {
             log.error("비급여 코드 금액 동기화 실패: NpayCd={}", npayCd, e);

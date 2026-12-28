@@ -9,8 +9,10 @@ import com.sleekydz86.emrclinical.prescription.entity.PrescriptionItemEntity;
 import com.sleekydz86.emrclinical.prescription.repository.PrescriptionRepository;
 import com.sleekydz86.emrclinical.prescription.service.PrescriptionService;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
+import com.sleekydz86.emrclinical.treatment.service.TreatmentService;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import com.sleekydz86.emrclinical.types.PrescriptionType;
+import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,6 +36,7 @@ import static org.mockito.Mockito.when;
 class PrescriptionStateTransitionTest {
 
     @Mock PrescriptionRepository prescriptionRepository;
+    @Mock TreatmentService treatmentService;
     @Mock
     private com.sleekydz86.core.audit.service.AuditService auditService;
 
@@ -57,6 +60,8 @@ class PrescriptionStateTransitionTest {
                 .prescriptionType(PrescriptionType.OUTPATIENT)
                 .build();
         org.mockito.Mockito.lenient().when(prescriptionRepository.findByIdAndInttCdForUpdate(1L, "T001")).thenReturn(Optional.of(prescription));
+        org.mockito.Mockito.lenient().when(prescriptionRepository.findTreatmentIdByIdAndInttCd(1L, "T001")).thenReturn(Optional.of(20L));
+        org.mockito.Mockito.lenient().when(treatmentService.lockStatus(20L)).thenReturn(TreatmentStatus.IN_PROGRESS);
         org.mockito.Mockito.lenient().when(prescriptionRepository.save(any())).thenAnswer(call -> call.getArgument(0));
     }
 

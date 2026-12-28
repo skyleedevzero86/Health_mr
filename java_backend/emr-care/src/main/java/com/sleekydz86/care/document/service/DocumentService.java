@@ -44,7 +44,7 @@ public class DocumentService {
         }
         DocumentFileValidator.validate(contentType, content);
         String inttCd = TenantContext.requireTenantId();
-        patientRepository.findByPatientNoAndInttCd(patientNo, inttCd)
+        patientRepository.findForNewRecord(patientNo, inttCd)
                 .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
         if (encounterId != null && !treatmentRepository.existsByIdAndInttCdAndPatientNo(encounterId, inttCd, patientNo)) {
             throw new NotFoundException("진료를 찾을 수 없습니다. EncounterId: " + encounterId);

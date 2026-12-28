@@ -1,6 +1,8 @@
 package com.sleekydz86.core.file.document;
 
+import com.sleekydz86.core.file.document.print.DocumentPrintLog;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Service;
 
@@ -11,6 +13,17 @@ import java.nio.charset.StandardCharsets;
 @Service
 public class DocumentExporter {
 
+    private final DocumentPrintLog documentPrintLog;
+
+    public DocumentExporter() {
+        this(null);
+    }
+
+    @Autowired
+    public DocumentExporter(DocumentPrintLog documentPrintLog) {
+        this.documentPrintLog = documentPrintLog;
+    }
+
     public void send(DocumentTable table, DocumentFormat format, String fileName, HttpServletResponse response)
             throws IOException {
         send(DocumentReport.of(table), format, fileName, response);
@@ -18,7 +31,14 @@ public class DocumentExporter {
 
     public void send(DocumentReport report, DocumentFormat format, String fileName, HttpServletResponse response)
             throws IOException {
-        byte[] content = write(report, format);
+        send(write(report, format), format, fileName, response);
+    }
+
+    public void send(byte[] content, DocumentFormat format, String fileName, HttpServletResponse response)
+            throws IOException {
+        if (documentPrintLog != null) {
+            documentPrintLog.recordFile(fileName, format.extension());
+        }
         response.setContentType(format.contentType());
         response.setContentLength(content.length);
         response.setHeader("Cache-Control", "no-store");

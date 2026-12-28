@@ -73,9 +73,9 @@ class NewDatabaseSchemaMySqlTest {
         applyBundle();
 
         // then
-        assertThat(rows(uniqueColumns)).hasSize(54).doesNotHaveDuplicates()
+        assertThat(rows(uniqueColumns)).hasSize(55).doesNotHaveDuplicates()
                 .contains("patient:rrn_hmac", "board_like:board_id,user_id", "board_view:board_id,user_id", "disability:patient_no",
-                        "equipment_integration:equipment_id", "holiday:holiday_date", "payment:treatment_id", "treatments:check_in_id");
+                        "equipment_integration:equipment_id", "holiday:holiday_date", "medical_fee:treatment_id,medical_type_id", "payment:treatment_id", "treatments:check_in_id");
         assertThat(rows("SELECT constraint_name FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE()")).hasSize(80);
         assertThat(rows("SELECT constraint_name FROM information_schema.check_constraints WHERE constraint_schema = DATABASE()")).hasSize(9);
     }

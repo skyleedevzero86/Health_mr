@@ -12,9 +12,13 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 @Entity(name = "medical_fee")
+@Table(name = "medical_fee", uniqueConstraints = @UniqueConstraint(name = MedicalFeeEntity.TREATMENT_TYPE_UNIQUE,
+        columnNames = {"treatment_id", "medical_type_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MedicalFeeEntity extends BaseEntity {
+
+    public static final String TREATMENT_TYPE_UNIQUE = "uk_medical_fee_treatment_type";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

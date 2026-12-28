@@ -35,7 +35,7 @@ public class ContractEntity extends BaseEntity {
     private String contractRelationship;
 
     @Embedded
-    @AttributeOverride(name = "value", column = @Column(name = "contract_telephone", length = 20))
+    @AttributeOverride(name = "value", column = @Column(name = "contract_telephone", length = 500))
     private PhoneNumber contractTelephone;
 
     @Column(name = "contract_discount")
@@ -57,7 +57,7 @@ public class ContractEntity extends BaseEntity {
     private String contractManager;
 
     @Embedded
-    @AttributeOverride(name = "value", column = @Column(name = "contract_manager_tel", length = 20))
+    @AttributeOverride(name = "value", column = @Column(name = "contract_manager_tel", length = 500))
     private PhoneNumber contractManagerTel;
 
     @Embedded

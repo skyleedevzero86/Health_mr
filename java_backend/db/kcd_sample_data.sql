@@ -1,7 +1,7 @@
 -- KCD(한국표준질병분류) 샘플 데이터
 -- 실제 운영 시에는 건강보험심사평가원 공식 데이터를 적재합니다.
 
-INSERT INTO kcd_code (code, name_korean, name_english, category, description, active, created_date, modified_date) VALUES
+INSERT INTO kcd_code (code, name_korean, name_english, category, description, active, created_date, last_modified_date) VALUES
 -- 감염병 (A00-B99)
 ('A09', '감염성으로 추정되는 설사 및 위장염', 'Diarrhea and gastroenteritis of presumed infectious origin', 'A00-B99', '장관 감염질환', true, NOW(), NOW()),
 ('A16.9', '호흡기 결핵, 상세불명', 'Respiratory tuberculosis, unspecified', 'A00-B99', '결핵', true, NOW(), NOW()),

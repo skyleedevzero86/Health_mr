@@ -23,7 +23,7 @@ class PatientDuplicateReadTest {
 
     private final PatientRepository repository = mock(PatientRepository.class);
     private final AuditService auditService = mock(AuditService.class);
-    private final PatientService service = new PatientService(repository, null, null, null, auditService);
+    private final PatientService service = new PatientService(repository, null, null, null, auditService, null);
 
     @BeforeEach
     void setUp() {
