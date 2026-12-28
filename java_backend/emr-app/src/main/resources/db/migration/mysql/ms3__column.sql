@@ -286,11 +286,18 @@ CREATE UNIQUE INDEX UKc32eue4k2g6bmou77owo22d61 ON payment (treatment_id);
 CREATE INDEX FKkf01rtucjxg53s3ey0n1jfgg ON payment (patient_no);
 CREATE INDEX idx_payment_payment_date ON payment (payment_date);
 CREATE INDEX idx_payment_status_date ON payment (payment_status, payment_date);
+CREATE INDEX idx_payment_created_date ON payment (created_date);
 
 -- ---
 -- payment_transaction: 실제로 받은 돈과 돌려준 돈
 -- ---
 CREATE UNIQUE INDEX uk_payment_transaction_request ON payment_transaction (payment_id, request_key);
+CREATE INDEX idx_payment_transaction_created_at ON payment_transaction (created_at);
+
+-- ---
+-- statistics_result_use: 수납 통계 결과를 읽는 중이라는 표시
+-- ---
+CREATE INDEX idx_statistics_result_use_result ON statistics_result_use (result_no);
 
 -- ---
 -- payment_recovery_attempt: 결제 복구 시도 기록

@@ -40,7 +40,7 @@ class ClickHouseTreatmentStatisticsTenantTest {
     void setUp() {
         TenantContext.clear();
         jdbc = mock(NamedParameterJdbcTemplate.class);
-        repository = new ClickHouseTreatmentStatisticsRepository(new StatisticsDatabase(jdbc));
+        repository = new ClickHouseTreatmentStatisticsRepository(new StatisticsDatabase(jdbc, mock(javax.sql.DataSource.class), mock(com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsResultUses.class)));
         when(jdbc.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
                 .thenReturn(List.of(ClickHouseTreatmentSummaryResponse.builder().build()));
     }

@@ -6,7 +6,7 @@ import logging
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -22,12 +22,23 @@ from common.db_clickhouse import create_clickhouse_client, insert_rows
 from common.db_mysql import create_mysql_engine, read_rows
 from common.logger import get_logger
 from common.metrics import JobMetrics
+from common.payment_result import (
+    PAYMENT_BASIS,
+    RESULT_COLUMNS,
+    RESULT_TABLE,
+    PaymentResult,
+    at_result,
+    latest_result,
+    result_name,
+)
 from common.statistics_tables import (
     CATEGORY,
     DOCTOR_WORK,
     FIRST_DAY,
     LABEL_QUERIES,
     LAST_DAY,
+    RECEIPT,
+    RECORDED,
     TASK,
     VISIT,
     DayCount,
@@ -44,6 +55,7 @@ from jobs.load_clickhouse import (
 
 JOB_NAME = "sync_statistics"
 FULL_JOB_NAME = "sync_statistics_all"
+PAYMENT_JOB_NAME = "sync_payment_statistics"
 KOREA = timezone(timedelta(hours=9))
 ONE_DAY = timedelta(days=1)
 RECENT_DAYS = 31
@@ -80,17 +92,17 @@ PAYMENT = StatisticsTable(
     columns=("metric_date", "intt_cd", "payment_status", "payment_count", "total_amount", "unpaid_amount"),
     numbers=frozenset({"payment_count", "total_amount", "unpaid_amount"}),
     queries=(extract_payment_daily.EXTRACT_SQL,),
-    days=(("payment", "payment_date"),),
+    days=(("payment", "created_date"),),
     touched=(
-        "SELECT DISTINCT DATE(p.payment_date) FROM payment p "
-        "WHERE p.last_modified_date >= :since AND p.payment_date < :recent",
+        "SELECT DISTINCT DATE(p.created_date) FROM payment p "
+        "WHERE (p.last_modified_date >= :since OR p.payment_date >= :since) AND p.created_date < :recent",
     ),
     counted=(
         DayCount(
             source=(
-                "SELECT DATE(p.payment_date), IF(p.payment_status IN ('UNPAID', 'PARTIAL'), 'OPEN', p.payment_status), "
-                "COUNT(*) FROM payment p WHERE p.payment_date >= :first AND p.payment_date < :recent "
-                "GROUP BY DATE(p.payment_date), IF(p.payment_status IN ('UNPAID', 'PARTIAL'), 'OPEN', p.payment_status)"
+                "SELECT DATE(p.created_date), IF(p.payment_status IN ('UNPAID', 'PARTIAL'), 'OPEN', p.payment_status), "
+                "COUNT(*) FROM payment p WHERE p.created_date >= :first AND p.created_date < :recent "
+                "GROUP BY DATE(p.created_date), IF(p.payment_status IN ('UNPAID', 'PARTIAL'), 'OPEN', p.payment_status)"
             ),
             stored=(
                 "SELECT metric_date, if(payment_status IN ('UNPAID', 'PARTIAL', 'AMOUNT_UNDECIDED'), 'OPEN', "
@@ -101,7 +113,28 @@ PAYMENT = StatisticsTable(
     ),
 )
 
-TABLES = (VISIT, CATEGORY, DOCTOR_WORK, TASK, TREATMENT, PAYMENT)
+UNDATED_PAYMENT = "SELECT COUNT(*) FROM payment p WHERE p.created_date IS NULL"
+
+TABLES = (VISIT, CATEGORY, DOCTOR_WORK, TASK, TREATMENT)
+PAYMENT_TABLES = (PAYMENT, RECEIPT)
+
+SOURCE_CLOCK = "SELECT CAST(UNIX_TIMESTAMP(SYSDATE(6)) * 1000000 AS UNSIGNED)"
+HOLDS_LOCK = "SELECT COALESCE(IS_USED_LOCK(:name) = CONNECTION_ID(), 0)"
+PAYMENT_TOTALS = (
+    (
+        PAYMENT.name,
+        "SELECT 'BILLED', COUNT(*), CAST(COALESCE(SUM(p.payment_total_amount), 0) AS UNSIGNED) FROM payment p "
+        "WHERE p.created_date >= :first AND p.created_date < :end",
+        "SELECT 'BILLED', sum(payment_count), sum(total_amount) FROM {name}",
+    ),
+    (
+        RECEIPT.name,
+        "SELECT t.transaction_type, COUNT(*), CAST(SUM(t.amount) AS UNSIGNED) FROM payment_transaction t "
+        f"WHERE t.created_at >= :first AND t.created_at < :end AND {RECORDED} GROUP BY t.transaction_type",
+        "SELECT event, sum(transaction_count), sum(amount) FROM {name} "
+        "WHERE event IN ('COLLECT', 'REFUND') GROUP BY event",
+    ),
+)
 
 
 @dataclass
@@ -111,6 +144,7 @@ class Outcome:
     loaded_count: int = 0
     changed_days: int = 0
     missing_code: int = 0
+    undated: int = 0
 
 
 def require_same_name(kind: str, requested: str, actual: str) -> None:
@@ -232,6 +266,7 @@ def read_labels(connection, secret: str) -> str:
     rows = [row for query in LABEL_QUERIES for row in read_rows(connection, query)]
     lines = [f"{row['kind']} {row['code']} {row['label']}" for row in rows]
     lines.append(extract_treatment_daily.hash_patient_key("labels", secret))
+    lines.extend(query for table in TABLES for query in table.queries)
     return hashlib.sha256("\n".join(sorted(lines)).encode("utf-8")).hexdigest()
 
 
@@ -249,14 +284,14 @@ def read_days(connection, query: str, params: dict) -> set[date]:
     return {row[0] for row in connection.execute(text(query), params) if row[0] is not None}
 
 
-def all_days(connection, client) -> set[date]:
+def all_days(connection, client, tables: tuple[StatisticsTable, ...], stored: bool = True) -> set[date]:
     params = {"first": FIRST_DAY, "end": LAST_DAY + ONE_DAY}
-    days: set[date] = set()
-    for table, column in sorted({basis for item in TABLES for basis in item.days}):
+    days = {FIRST_DAY} if any(item.undated for item in tables) else set()
+    for table, column in sorted({basis for item in tables for basis in item.days}):
         days |= read_days(
             connection, f"SELECT DISTINCT DATE({column}) FROM {table} WHERE {column} >= :first AND {column} < :end", params
         )
-    for item in TABLES:
+    for item in tables if stored else ():
         days |= {row[0] for row in client.query(f"SELECT DISTINCT metric_date FROM {item.name}").result_rows}
     return days
 
@@ -299,7 +334,8 @@ def synchronize(connection, client, secret: str, now: datetime, full_requested: 
     full = full_requested or last_success is None or needs_full(last_full, last_labels, now, labels)
     outcome = Outcome(full=full)
     if full:
-        for first, last in reversed(group_days(all_days(connection, client))):
+        outcome.undated = connection.execute(text(UNDATED_PAYMENT)).scalar()
+        for first, last in reversed(group_days(all_days(connection, client, TABLES))):
             for table in TABLES:
                 sync_table(connection, client, table, first, last, secret, outcome)
         return outcome, labels
@@ -309,6 +345,94 @@ def synchronize(connection, client, secret: str, now: datetime, full_requested: 
         for first, last in group_days(older_days(connection, client, table, last_success - CLOCK_MARGIN, recent)):
             sync_table(connection, client, table, first, last, secret, outcome)
     return outcome, labels
+
+
+def payment_changes(
+    connection, client, base: PaymentResult | None, full: bool, now: datetime, secret: str, outcome: Outcome
+) -> dict[str, dict[date, list[dict]]]:
+    tables = [at_result(table, base.result_no) if base else table for table in PAYMENT_TABLES]
+    recent = now.astimezone(KOREA).date() - timedelta(days=RECENT_DAYS - 1)
+    every = group_days(all_days(connection, client, tuple(tables), stored=base is not None)) if full else []
+    changes: dict[str, dict[date, list[dict]]] = {}
+    for original, table in zip(PAYMENT_TABLES, tables):
+        spans = every
+        if not full:
+            since = datetime.fromtimestamp(base.read_at / 1_000_000, timezone.utc) - CLOCK_MARGIN
+            spans = [(recent, LAST_DAY), *group_days(older_days(connection, client, table, since, recent))]
+        changed: dict[date, list[dict]] = {}
+        for first, last in spans:
+            source = read_source(connection, table, first, last, secret)
+            stored = read_stored(client, table, first, last) if base else {}
+            outcome.source_count += sum(len(rows) for rows in source.values())
+            outcome.missing_code += sum(1 for rows in source.values() for row in rows if row["intt_cd"] == "")
+            changed.update({day: source.get(day, []) for day in different_days(table, source, stored)})
+        changes[original.name] = changed
+    return changes
+
+
+def build_payment_table(
+    client, table: StatisticsTable, result_no: int, base: PaymentResult | None, changed: dict[date, list[dict]]
+) -> None:
+    name = result_name(table.name, result_no)
+    columns = ", ".join(table.columns)
+    client.command(f"CREATE TABLE {name} AS {table.name} ENGINE = MergeTree ORDER BY (intt_cd, metric_date)")
+    days = {"days": tuple(sorted(changed)) or (LAST_DAY,)}
+    kept = f"SELECT count(), sum(cityHash64({columns})) FROM {{name}} WHERE metric_date NOT IN %(days)s"
+    if base:
+        previous = result_name(table.name, base.result_no)
+        client.command(
+            f"INSERT INTO {name} ({columns}) SELECT {columns} FROM {previous} WHERE metric_date NOT IN %(days)s",
+            parameters=days,
+        )
+        copied, original = (client.query(kept.format(name=item), parameters=days).first_row for item in (name, previous))
+        if tuple(copied) != tuple(original):
+            raise RuntimeError(f"앞 결과를 옮긴 값이 달라 공개하지 않습니다: {name}")
+    insert_rows(client, name, [{column: row[column] for column in table.columns} for rows in changed.values() for row in rows])
+    if changed:
+        stored = read_stored(client, replace(table, name=name), min(changed), max(changed))
+        expected = {day: rows for day, rows in changed.items() if rows}
+        if different_days(table, expected, {day: rows for day, rows in stored.items() if day in changed}):
+            raise RuntimeError(f"새로 넣은 값이 원본과 달라 공개하지 않습니다: {name}")
+
+
+def payment_totals_match(connection, client, result_no: int) -> bool:
+    params = {"first": FIRST_DAY, "end": LAST_DAY + ONE_DAY}
+    for table_name, source, stored in PAYMENT_TOTALS:
+        expected = {row[0]: (int(row[1]), int(row[2])) for row in connection.execute(text(source), params)}
+        rows = client.query(stored.format(name=result_name(table_name, result_no))).result_rows
+        if expected != {row[0]: (int(row[1]), int(row[2])) for row in rows}:
+            return False
+    return True
+
+
+def sync_payment(
+    connection, client, secret: str, now: datetime, read_at: int, full_requested: bool, lock: dict, outcome: Outcome
+) -> PaymentResult:
+    latest = latest_result(client)
+    if latest and read_at <= latest.read_at:
+        raise RuntimeError("원본을 읽은 때가 이미 공개한 결과보다 늦지 않아 공개하지 않습니다")
+    base = None if full_requested else latest
+    boundary = latest_full_boundary(now).timestamp() * 1_000_000
+    full = base is None or base.full_read_at < boundary
+    for whole in (True,) if full else (False, True):
+        changes = payment_changes(connection, client, base, whole, now, secret, outcome)
+        result_no = base.result_no if base else 0
+        if base is None or any(changes.values()):
+            result_no = int(connection.execute(text(SOURCE_CLOCK)).scalar())
+            for table in PAYMENT_TABLES:
+                build_payment_table(client, table, result_no, base, changes[table.name])
+        if payment_totals_match(connection, client, result_no):
+            break
+    else:
+        raise RuntimeError("수납 통계의 합계가 원본과 달라 공개하지 않습니다")
+    if connection.execute(text(HOLDS_LOCK), lock).scalar() != 1:
+        raise RuntimeError("적재 잠금을 잃어 수납 통계를 공개하지 않습니다")
+    result = PaymentResult(read_at, result_no, read_at if whole else base.full_read_at)
+    values = (PAYMENT_BASIS, result.read_at, result.result_no, result.full_read_at)
+    insert_rows(client, RESULT_TABLE, [dict(zip(RESULT_COLUMNS, values))])
+    outcome.loaded_count += sum(len(rows) for changed in changes.values() for rows in changed.values())
+    outcome.changed_days += sum(len(changed) for changed in changes.values())
+    return result
 
 
 def record_success(client, metrics: JobMetrics, outcome: Outcome, source_database: str, labels: str) -> None:
@@ -328,27 +452,11 @@ def record_failure(client, metrics: JobMetrics, source_database: str, message: s
     record_job_error(client, execution_id, metrics.job_name, source_database, message)
 
 
-def run(connection, client, secret: str, source_database: str, full_requested: bool, logger) -> int:
-    metrics = JobMetrics(job_name=JOB_NAME, target_date=datetime.now(KOREA).date().isoformat())
-    try:
-        drop_leftovers(client)
-        metrics.started_at = datetime.now(timezone.utc)
-        connection.execute(text("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
-        connection.execute(text("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"))
-        outcome, labels = synchronize(connection, client, secret, metrics.started_at, full_requested)
-        record_success(client, metrics, outcome, source_database, labels)
-    except Exception as error:
-        message = first_line(error)
-        logger.error("통계 적재 실패: %s", message)
-        try:
-            record_failure(client, metrics, source_database, message)
-        except Exception as record_error:
-            logger.error("실패 기록을 남기지 못했습니다: %s", first_line(record_error))
-        return 1
-    finally:
-        connection.execute(text("ROLLBACK"))
+def report(outcome: Outcome, metrics: JobMetrics, logger) -> None:
     if outcome.missing_code:
         logger.warning("병원 코드가 없는 집계 %s줄은 어느 병원 통계에도 들어가지 않습니다", outcome.missing_code)
+    if outcome.undated:
+        logger.warning("등록 시각이 없는 수납 %s건은 청구 통계에 들어가지 않습니다", outcome.undated)
     logger.info(
         "통계 적재 완료: 범위=%s, 바꾼 날짜=%s, 읽은 집계=%s, 바꾼 집계=%s, 걸린 시간=%sms",
         "전체" if outcome.full else f"최근 {RECENT_DAYS}일과 바뀐 지난 날짜",
@@ -357,6 +465,42 @@ def run(connection, client, secret: str, source_database: str, full_requested: b
         outcome.loaded_count,
         metrics.elapsed_ms(),
     )
+
+
+def run(connection, client, secret: str, source_database: str, full_requested: bool, logger, lock: dict) -> int:
+    metrics = JobMetrics(job_name=JOB_NAME, target_date=datetime.now(KOREA).date().isoformat())
+    try:
+        drop_leftovers(client)
+        metrics.started_at = datetime.now(timezone.utc)
+        connection.execute(text("SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+        read_at = int(connection.execute(text(SOURCE_CLOCK)).scalar())
+        connection.execute(text("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY"))
+        outcome, labels = synchronize(connection, client, secret, metrics.started_at, full_requested)
+        record_success(client, metrics, outcome, source_database, labels)
+        report(outcome, metrics, logger)
+        started_at = metrics.started_at
+        metrics = JobMetrics(job_name=PAYMENT_JOB_NAME, target_date=metrics.target_date)
+        metrics.started_at = started_at
+        payment = Outcome(full=False)
+        published = sync_payment(connection, client, secret, started_at, read_at, full_requested, lock, payment)
+        logger.info(
+            "수납 통계 공개: 결과 번호=%s, 바꾼 날짜=%s, 바꾼 집계=%s",
+            published.result_no,
+            payment.changed_days,
+            payment.loaded_count,
+        )
+        if payment.missing_code:
+            logger.warning("병원 코드가 없는 수납 집계 %s줄은 어느 병원 통계에도 들어가지 않습니다", payment.missing_code)
+    except Exception as error:
+        message = first_line(error)
+        logger.error("통계 적재 실패: 작업=%s, %s", metrics.job_name, message)
+        try:
+            record_failure(client, metrics, source_database, message)
+        except Exception as record_error:
+            logger.error("실패 기록을 남기지 못했습니다: %s", first_line(record_error))
+        return 1
+    finally:
+        connection.execute(text("ROLLBACK"))
     return 0
 
 
@@ -387,7 +531,7 @@ def main() -> int:
                 logger.info("앞의 적재가 아직 끝나지 않아 이번 차례는 건너뜁니다")
                 return 0
             try:
-                return run(connection, client, secret, args.source_database, args.full, logger)
+                return run(connection, client, secret, args.source_database, args.full, logger, lock)
             finally:
                 connection.execute(text("SELECT RELEASE_LOCK(:name)"), lock)
     except Exception as error:

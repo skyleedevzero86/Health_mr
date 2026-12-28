@@ -6,8 +6,10 @@ import lombok.RequiredArgsConstructor;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.springframework.stereotype.Service;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -21,39 +23,8 @@ public class ExcelExportService {
         SXSSFWorkbook workbook = new SXSSFWorkbook(100);
 
         try {
-            SXSSFSheet sheet = workbook.createSheet("Sheet1");
-            sheet.trackAllColumnsForAutoSizing();
-            CellStyle headerStyle = createHeaderStyle(workbook);
-            CellStyle dataStyle = createDataStyle(workbook);
-
-            Row headerRow = sheet.createRow(0);
-            for (int i = 0; i < headers.size(); i++) {
-                Cell cell = headerRow.createCell(i);
-                cell.setCellValue(headers.get(i));
-                cell.setCellStyle(headerStyle);
-            }
-
-            int rowNum = 1;
-            for (Map<String, Object> rowData : data) {
-                Row row = sheet.createRow(rowNum++);
-                int colNum = 0;
-                for (String header : headers) {
-                    Cell cell = row.createCell(colNum++);
-                    Object value = rowData.get(header);
-                    setCellValue(cell, value);
-                    cell.setCellStyle(dataStyle);
-                }
-            }
-
-            for (int i = 0; i < headers.size(); i++) {
-                sheet.autoSizeColumn(i);
-            }
-
-            String encodedFilename = URLEncoder.encode(filename, StandardCharsets.UTF_8)
-                    .replaceAll("\\+", "%20");
-
-            response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-            response.setHeader("Content-Disposition", "attachment; filename=\"" + encodedFilename + "\"");
+            fill(workbook, headers, data);
+            describe(filename, response);
 
             try (OutputStream outputStream = response.getOutputStream()) {
                 workbook.write(outputStream);
@@ -62,6 +33,69 @@ public class ExcelExportService {
         } finally {
             workbook.dispose();
         }
+    }
+
+    public byte[] createExcel(List<String> headers, List<Map<String, Object>> data) {
+        SXSSFWorkbook workbook = new SXSSFWorkbook(100);
+
+        try {
+            fill(workbook, headers, data);
+            ByteArrayOutputStream file = new ByteArrayOutputStream();
+            workbook.write(file);
+            return file.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } finally {
+            workbook.dispose();
+        }
+    }
+
+    public void sendExcel(byte[] file, String filename, HttpServletResponse response) throws IOException {
+        describe(filename, response);
+        response.setContentLength(file.length);
+
+        try (OutputStream outputStream = response.getOutputStream()) {
+            outputStream.write(file);
+            outputStream.flush();
+        }
+    }
+
+    private void fill(SXSSFWorkbook workbook, List<String> headers, List<Map<String, Object>> data) {
+        SXSSFSheet sheet = workbook.createSheet("Sheet1");
+        sheet.trackAllColumnsForAutoSizing();
+        CellStyle headerStyle = createHeaderStyle(workbook);
+        CellStyle dataStyle = createDataStyle(workbook);
+
+        Row headerRow = sheet.createRow(0);
+        for (int i = 0; i < headers.size(); i++) {
+            Cell cell = headerRow.createCell(i);
+            cell.setCellValue(headers.get(i));
+            cell.setCellStyle(headerStyle);
+        }
+
+        int rowNum = 1;
+        for (Map<String, Object> rowData : data) {
+            Row row = sheet.createRow(rowNum++);
+            int colNum = 0;
+            for (String header : headers) {
+                Cell cell = row.createCell(colNum++);
+                Object value = rowData.get(header);
+                setCellValue(cell, value);
+                cell.setCellStyle(dataStyle);
+            }
+        }
+
+        for (int i = 0; i < headers.size(); i++) {
+            sheet.autoSizeColumn(i);
+        }
+    }
+
+    private void describe(String filename, HttpServletResponse response) {
+        String encodedFilename = URLEncoder.encode(filename, StandardCharsets.UTF_8)
+                .replaceAll("\\+", "%20");
+
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition", "attachment; filename=\"" + encodedFilename + "\"");
     }
 
     private CellStyle createHeaderStyle(Workbook workbook) {

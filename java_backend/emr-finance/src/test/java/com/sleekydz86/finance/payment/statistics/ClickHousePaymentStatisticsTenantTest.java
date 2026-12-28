@@ -3,7 +3,10 @@ package com.sleekydz86.finance.payment.statistics;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsDatabase;
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsReflection;
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsResult;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHousePaymentSummaryResponse;
+import com.sleekydz86.finance.payment.statistics.clickhouse.dto.PaymentReceiptStatisticsResponse;
 import com.sleekydz86.finance.payment.statistics.clickhouse.repository.ClickHousePaymentStatisticsRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +33,8 @@ import static org.mockito.Mockito.when;
 
 class ClickHousePaymentStatisticsTenantTest {
 
+    private static final StatisticsResult RESULT = new StatisticsResult(7, new StatisticsReflection(java.time.LocalDateTime.of(2026, 12, 28, 0, 46), false));
+
     private NamedParameterJdbcTemplate jdbc;
     private ClickHousePaymentStatisticsRepository repository;
     private final LocalDate from = LocalDate.of(2026, 12, 1);
@@ -40,7 +45,7 @@ class ClickHousePaymentStatisticsTenantTest {
     void setUp() {
         TenantContext.clear();
         jdbc = mock(NamedParameterJdbcTemplate.class);
-        repository = new ClickHousePaymentStatisticsRepository(new StatisticsDatabase(jdbc));
+        repository = new ClickHousePaymentStatisticsRepository(new StatisticsDatabase(jdbc, mock(javax.sql.DataSource.class), mock(com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsResultUses.class)));
         when(jdbc.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
                 .thenReturn(List.of(ClickHousePaymentSummaryResponse.builder().build()));
     }
@@ -72,7 +77,7 @@ class ClickHousePaymentStatisticsTenantTest {
         ArgumentCaptor<SqlParameterSource> params = ArgumentCaptor.forClass(SqlParameterSource.class);
 
         // when
-        repository.getSummary(from, to);
+        repository.getSummary(RESULT, from, to);
 
         // then
         verify(jdbc).query(sql.capture(), params.capture(), any(RowMapper.class));
@@ -89,7 +94,7 @@ class ClickHousePaymentStatisticsTenantTest {
         ArgumentCaptor<SqlParameterSource> params = ArgumentCaptor.forClass(SqlParameterSource.class);
 
         // when
-        repository.getDailyStatistics(from, to);
+        repository.getDailyStatistics(RESULT, from, to);
 
         // then
         verify(jdbc).query(sql.capture(), params.capture(), any(RowMapper.class));
@@ -106,11 +111,36 @@ class ClickHousePaymentStatisticsTenantTest {
         ArgumentCaptor<SqlParameterSource> params = ArgumentCaptor.forClass(SqlParameterSource.class);
 
         // when
-        repository.getStatusStatistics(from, to);
+        repository.getStatusStatistics(RESULT, from, to);
 
         // then
         verify(jdbc).query(sql.capture(), params.capture(), any(RowMapper.class));
         assertScoped(sql, params);
+    }
+
+    @Test
+    @DisplayName("한 번 정한 결과 번호로 청구와 거래의 모든 표를 읽고 결과를 다시 고르지 않는다")
+    @SuppressWarnings("unchecked")
+    void readsEveryTableOfTheChosenResult() {
+        // given
+        actAs("T001");
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        List<PaymentReceiptStatisticsResponse> receipts = List.of(new PaymentReceiptStatisticsResponse(List.of(), 0, 0));
+        when(jdbc.query(anyString(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(receipts, receipts, List.of(ClickHousePaymentSummaryResponse.builder().build()));
+
+        // when
+        repository.getReceipts(RESULT, from, to);
+        repository.getSummary(RESULT, from, to);
+        repository.getDailyStatistics(RESULT, from, to);
+        repository.getStatusStatistics(RESULT, from, to);
+
+        // then
+        verify(jdbc, org.mockito.Mockito.times(5)).query(sql.capture(), any(SqlParameterSource.class), any(RowMapper.class));
+        List<String> tables = sql.getAllValues().stream()
+                .flatMap(query -> java.util.regex.Pattern.compile("FROM (\\S+)").matcher(query).results())
+                .map(found -> found.group(1)).distinct().sorted().toList();
+        assertEquals(List.of("analytics_payment_daily_r7", "analytics_payment_transaction_hourly_r7"), tables);
     }
 
     @Test
@@ -121,14 +151,16 @@ class ClickHousePaymentStatisticsTenantTest {
         LocalDate start = from;
 
         // when
-        ForbiddenException summaryThrown = assertThrows(ForbiddenException.class, () -> repository.getSummary(start, to));
-        ForbiddenException dailyThrown = assertThrows(ForbiddenException.class, () -> repository.getDailyStatistics(start, to));
-        ForbiddenException statusThrown = assertThrows(ForbiddenException.class, () -> repository.getStatusStatistics(start, to));
+        ForbiddenException summaryThrown = assertThrows(ForbiddenException.class, () -> repository.getSummary(RESULT, start, to));
+        ForbiddenException dailyThrown = assertThrows(ForbiddenException.class, () -> repository.getDailyStatistics(RESULT, start, to));
+        ForbiddenException statusThrown = assertThrows(ForbiddenException.class, () -> repository.getStatusStatistics(RESULT, start, to));
+        ForbiddenException receiptThrown = assertThrows(ForbiddenException.class, () -> repository.getReceipts(RESULT, start, to));
 
         // then
         assertNotNull(summaryThrown);
         assertNotNull(dailyThrown);
         assertNotNull(statusThrown);
+        assertNotNull(receiptThrown);
         verify(jdbc, never()).query(anyString(), any(SqlParameterSource.class), any(RowMapper.class));
     }
 
@@ -139,7 +171,7 @@ class ClickHousePaymentStatisticsTenantTest {
         TenantContext.setAdmin(true);
 
         // when
-        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> repository.getSummary(from, to));
+        ForbiddenException thrown = assertThrows(ForbiddenException.class, () -> repository.getSummary(RESULT, from, to));
 
         // then
         assertNotNull(thrown);

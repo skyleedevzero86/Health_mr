@@ -10,6 +10,7 @@ import com.sleekydz86.core.config.PrefixedStringRedisSerializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sleekydz86.app.EmrApplication;
+import com.sleekydz86.app.testsupport.StatisticsLoad;
 import com.sleekydz86.care.document.storage.DocumentObjectStorage;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sun.net.httpserver.HttpServer;
@@ -33,7 +34,6 @@ import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -171,7 +171,7 @@ class CrossInstitutionAccessMySqlTest {
     void seed() throws Exception {
         jdbc = new JdbcTemplate(dataSource);
         for (String migration : List.of("create_ai_review_item_table", "create_payment_recovery_attempt_table",
-                "create_survey_manager_grant_table")) {
+                "create_survey_manager_grant_table", "create_statistics_result_use_tables")) {
             new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                     new org.springframework.core.io.FileSystemResource(MigrationSql.upgrade(migration))).execute(dataSource);
         }
@@ -4117,7 +4117,7 @@ class CrossInstitutionAccessMySqlTest {
         for (String path : List.of("summary", "daily", "departments", "export/daily", "export/departments")) {
             allowed.put("/api/treatment/analytics/" + path + "?" + range, statistics);
         }
-        for (String path : List.of("summary", "daily", "status", "export/daily", "export/status")) {
+        for (String path : List.of("summary", "daily", "status", "receipts", "export/daily", "export/status", "export/receipts")) {
             allowed.put("/api/payment/analytics/" + path + "?" + range, payments);
         }
         List<Integer> others = new ArrayList<>();
@@ -4166,7 +4166,8 @@ class CrossInstitutionAccessMySqlTest {
                 new Object[]{"UNPAID", 30000, null, null, HOME, "CANCELLED"},
                 new Object[]{"UNPAID", 70000, 7000, 7000, OTHER, "COMPLETED"})) {
             jdbc.update("INSERT INTO payment (treatment_id, patient_no, payment_status, payment_total_amount, payment_self_pay, "
-                    + "payment_remain_money, payment_date, received_checked, intt_cd) SELECT treatment_id, patient_no, ?, ?, ?, ?, treatment_date, 1, "
+                    + "payment_remain_money, created_date, payment_date, received_checked, intt_cd) SELECT treatment_id, patient_no, ?, ?, ?, ?, "
+                    + "treatment_date, TIMESTAMPADD(DAY, 1, treatment_date), 1, "
                     + "intt_cd FROM treatments WHERE intt_cd = ? AND treatment_status = ?", row);
         }
         collectStatistics();
@@ -4180,6 +4181,7 @@ class CrossInstitutionAccessMySqlTest {
         JsonNode treatments = json.readTree(get("/api/treatment/analytics/summary" + range, staff).body());
         JsonNode departments = json.readTree(get("/api/treatment/analytics/departments" + range, staff).body());
         JsonNode payments = json.readTree(get("/api/payment/analytics/daily" + range, staff).body());
+        JsonNode paidDay = json.readTree(get("/api/payment/analytics/daily?startDate=" + day.plusDays(1) + "&endDate=" + day.plusDays(1), staff).body());
         JsonNode statuses = json.readTree(get("/api/payment/analytics/status" + range, staff).body());
         JsonNode otherPayments = json.readTree(get("/api/payment/analytics/summary" + range, token(otherStaff, "STAFF", OTHER)).body());
         jdbc.update("DELETE FROM work_task");
@@ -4200,6 +4202,9 @@ class CrossInstitutionAccessMySqlTest {
                 + " " + row.path("uniquePatientCount").asInt() + " " + row.path("totalMedicalFee").asInt()).containsExactly("미지정 3 2 60000");
         assertThat(payments.path("data")).extracting(row -> row.path("metricDate").asText() + " " + row.path("paymentCount").asInt() + " "
                 + row.path("totalAmount").asInt() + " " + row.path("unpaidAmount").asInt()).containsExactly("2026-11-30 3 60000 6000");
+        assertThat(paidDay.path("reflection").path("reflectedAt").asText()).isNotEmpty();
+        assertThat(paidDay.path("data").isArray()).isTrue();
+        assertThat(paidDay.path("data")).isEmpty();
         assertThat(statuses.path("data")).extracting(row -> row.path("paymentStatus").asText() + " " + row.path("paymentCount").asInt() + " "
                 + row.path("unpaidAmount").asInt()).containsExactly("AMOUNT_UNDECIDED 1 0", "UNPAID 1 6000", "PAID 1 0");
         assertThat(List.of("paymentCount", "totalAmount", "unpaidAmount"))
@@ -4209,6 +4214,86 @@ class CrossInstitutionAccessMySqlTest {
                     .isCloseTo(java.time.LocalDateTime.now(), org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MINUTES));
             assertThat(body.path("reflection").path("delayed").asBoolean()).isFalse();
         });
+    }
+
+    @Test
+    @EnabledOnClickHouseTarget
+    @DisplayName("실제 수납액과 환불액은 거래한 날에 자기 병원 것만 세고 취소한 청구액은 등록일에 따로 두며 끝까지 모으기 전에는 503 으로 답한다")
+    void receiptsAreCountedOnTheDayMoneyMoved() throws Exception {
+        // given
+        java.time.LocalDate first = java.time.LocalDate.of(2026, 11, 10);
+        java.time.LocalDate second = first.plusDays(1);
+        java.time.LocalDate third = first.plusDays(2);
+        Long split = settled(HOME, homePatientA, first, "PAID", 60000, 9000L, 9000L, third.atTime(10, 0));
+        moved(HOME, split, "COLLECT", 2000, "CASH", first.atTime(23, 59));
+        moved(HOME, split, "COLLECT", 3000, "CARD", second.atTime(0, 0));
+        moved(null, split, "COLLECT", 4000, "CASH", third.atTime(10, 0));
+        Long returned = settled(HOME, homePatientB, first, "REFUNDED", 30000, 6000L, 1000L, first.atTime(11, 0));
+        moved(HOME, returned, "COLLECT", 6000, "CASH", first.atTime(11, 0));
+        moved(HOME, returned, "REFUND", 5000, "CASH", third.atTime(9, 0));
+        settled(HOME, homePatientA, first, "PAID", 10000, 0L, 0L, second.atTime(15, 0));
+        settled(HOME, homePatientA, first, "PAID", 10000, 0L, 0L, null);
+        settled(HOME, homePatientA, first, "PAID", 20000, 4000L, 4000L, first.atTime(12, 0));
+        Long revisited = settled(HOME, homePatientB, first, "REFUNDED", 20000, 5000L, 2000L, first.atTime(13, 0));
+        moved(HOME, revisited, "COLLECT", 5000, "CASH", first.atTime(13, 0));
+        jdbc.update("UPDATE payment_transaction SET actor_id = NULL WHERE payment_id = ?", revisited);
+        moved(HOME, revisited, "REFUND", 3000, "CASH", third.atTime(16, 0));
+        settled(HOME, homePatientA, first, "CANCELLED", 70000, 7000L, 0L, null);
+        settled(HOME, homePatientA, first, "UNPAID", 5000, 1000L, 0L, null);
+        Long foreign = settled(OTHER, otherPatient, first, "PAID", 80000, 8000L, 8000L, second.atTime(9, 0));
+        moved(OTHER, foreign, "COLLECT", 8000, "CASH", second.atTime(9, 0));
+        collectStatistics();
+        String staff = token(homeStaff, "STAFF", HOME);
+        String range = "?startDate=" + first + "&endDate=" + third;
+
+        // when
+        JsonNode receipts = json.readTree(get("/api/payment/analytics/receipts" + range, staff).body());
+        JsonNode others = json.readTree(get("/api/payment/analytics/receipts" + range, token(otherStaff, "STAFF", OTHER)).body());
+        JsonNode billed = json.readTree(get("/api/payment/analytics/daily" + range, staff).body());
+        JsonNode summary = json.readTree(get("/api/payment/analytics/summary" + range, staff).body());
+        List<List<String>> file = sheetRows("/api/payment/analytics/export/receipts" + range, staff);
+        CLICKHOUSE.jdbc().execute("TRUNCATE TABLE analytics_payment_result");
+        CLICKHOUSE.jdbc().execute("INSERT INTO analytics_payment_result (basis, read_at, result_no, full_read_at) VALUES ('received-by-payment-date.v0', 9, 1, 9)");
+        List<Integer> unfinished = List.of(get("/api/payment/analytics/receipts" + range, staff).statusCode(),
+                get("/api/payment/analytics/export/receipts" + range, staff).statusCode(),
+                get("/api/payment/analytics/summary" + range, staff).statusCode());
+
+        // then
+        assertThat(receipts.path("data").path("days")).extracting(CrossInstitutionAccessMySqlTest::moneyOf).containsExactly(
+                "2026-11-10 2 8000 0 0 8000 0", "2026-11-11 1 3000 0 0 3000 1", "2026-11-12 1 4000 2 8000 -4000 0");
+        assertThat(moneyOf(receipts.path("data"))).isEqualTo(" 4 15000 2 8000 7000 1");
+        assertThat(List.of(receipts.path("data").path("recordMissingCount").asInt(-1), receipts.path("data").path("zeroPaidUndatedCount").asInt(-1)))
+                .containsExactly(2, 1);
+        assertThat(moneyOf(others.path("data"))).isEqualTo(" 1 8000 0 0 8000 0");
+        assertThat(others.path("data").path("recordMissingCount").asInt(-1)).isZero();
+        assertThat(billed.path("data")).extracting(row -> row.path("metricDate").asText() + " " + row.path("totalAmount").asInt() + " "
+                + row.path("cancelledAmount").asInt() + " " + row.path("validAmount").asInt()).containsExactly("2026-11-10 225000 70000 155000");
+        assertThat(List.of(summary.path("data").path("totalAmount").asInt(), summary.path("data").path("cancelledAmount").asInt(),
+                summary.path("data").path("validAmount").asInt())).containsExactly(225000, 70000, 155000);
+        assertThat(file).contains(List.of("2026-11-12", "1", "4000", "2", "8000", "-4000", "0"), List.of("합계", "4", "15000", "2", "8000", "7000", "1"));
+        assertThat(unfinished).containsExactly(503, 503, 503);
+    }
+
+    private static String moneyOf(JsonNode row) {
+        return row.path("metricDate").asText() + " " + row.path("receivedCount").asInt() + " " + row.path("receivedAmount").asInt() + " "
+                + row.path("refundedCount").asInt() + " " + row.path("refundedAmount").asInt() + " " + row.path("netAmount").asInt() + " "
+                + row.path("zeroPaidCount").asInt();
+    }
+
+    private Long settled(String institution, Long patientNo, java.time.LocalDate registered, String status, int total, Long selfPay, Long received,
+                         java.time.LocalDateTime approved) {
+        visit(institution, patientNo, institution.equals(HOME) ? homeStaff : otherStaff, null, registered.atTime(9, 0), "COMPLETED",
+                institution.equals(HOME) ? homeDoctor : otherDoctor, "COMPLETED", 0, 5);
+        jdbc.update("INSERT INTO payment (treatment_id, patient_no, payment_status, payment_total_amount, payment_self_pay, payment_current_money, "
+                + "payment_remain_money, created_date, payment_date, approval_date, received_checked, intt_cd) "
+                + "SELECT MAX(treatment_id), ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ? FROM treatments", patientNo, status, total, selfPay, received,
+                selfPay - received, registered.atTime(9, 5), approved == null ? registered.atTime(9, 5) : approved, approved, institution);
+        return jdbc.queryForObject("SELECT MAX(payment_id) FROM payment", Long.class);
+    }
+
+    private void moved(String institution, Long payment, String type, int amount, String method, java.time.LocalDateTime at) {
+        jdbc.update("INSERT INTO payment_transaction (intt_cd, payment_id, transaction_type, amount, payment_method, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                institution, payment, type, amount, method, homeStaff, at);
     }
 
     private Map<String, String> tokensByRole() {
@@ -4238,46 +4323,7 @@ class CrossInstitutionAccessMySqlTest {
     }
 
     private void collectStatistics() throws Exception {
-        CLICKHOUSE.clear();
-        Map<String, String> every = Map.of("start", "1970-01-01", "end", "2149-06-06");
-        NamedParameterJdbcTemplate source = new NamedParameterJdbcTemplate(dataSource);
-        JsonNode loader = loaderQueries();
-        for (JsonNode table : loader.path("tables")) {
-            List<Map<String, Object>> rows = source.queryForList(table.path(1).asText(), every);
-            if (!rows.isEmpty()) {
-                List<String> columns = List.copyOf(rows.getFirst().keySet());
-                CLICKHOUSE.jdbc().batchUpdate("INSERT INTO " + table.path(0).asText() + " (" + String.join(", ", columns) + ") VALUES ("
-                        + String.join(", ", java.util.Collections.nCopies(columns.size(), "?")) + ")", rows.stream().map(row -> columns.stream()
-                        .map(row::get).map(value -> value instanceof java.sql.Date date ? date.toString() : value).toArray()).toList());
-            }
-        }
-        for (Map<String, Object> patient : source.queryForList(loader.path("patients").asText(), every)) {
-            CLICKHOUSE.jdbc().update("INSERT INTO analytics_treatment_daily (metric_date, intt_cd, department_name, patient_count, "
-                    + "treatment_count, total_medical_fee, unique_patient_state) SELECT toDate(?), ?, ?, 0, 0, 0, uniqExactState(toString(?))",
-                    patient.get("metric_date").toString(), patient.get("intt_cd"), patient.get("department_name"), patient.get("source_key"));
-        }
-        CLICKHOUSE.jdbc().execute("INSERT INTO etl_job_execution (job_execution_id, job_name, target_date, status, started_at, finished_at) "
-                + "SELECT generateUUIDv4(), 'sync_statistics', today(), 'SUCCESS', now(), now()");
-    }
-
-    private JsonNode loaderQueries() throws Exception {
-        String script = """
-                import ast, json
-                from pathlib import Path
-                from common.statistics_tables import VISIT, CATEGORY, DOCTOR_WORK, TASK
-                def read(job, name):
-                    body = ast.parse(Path('jobs', job + '.py').read_text('utf-8')).body
-                    return next(n.value.value for n in body if isinstance(n, ast.Assign) and n.targets[0].id == name)
-                tables = [(t.name, query) for t in (VISIT, CATEGORY, DOCTOR_WORK, TASK) for query in t.queries]
-                tables.append(('analytics_payment_daily', read('extract_payment_daily', 'EXTRACT_SQL')))
-                tables.append(('analytics_treatment_daily', read('extract_treatment_daily', 'EXTRACT_SQL')))
-                print(json.dumps(dict(tables=tables, patients=read('extract_treatment_daily', 'PATIENT_KEY_SQL'))))
-                """;
-        Process loader = new ProcessBuilder(System.getProperty("os.name").startsWith("Windows") ? "python" : "python3", "-B", "-c", script)
-                .directory(Path.of("..", "pipeline-python").toFile()).redirectErrorStream(true).start();
-        String output = new String(loader.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertThat(loader.waitFor()).as(output).isZero();
-        return json.readTree(output);
+        StatisticsLoad.collect(dataSource, CLICKHOUSE);
     }
 
     private void seedListDocuments() {

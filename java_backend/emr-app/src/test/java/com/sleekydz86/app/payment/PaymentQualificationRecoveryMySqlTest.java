@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.sleekydz86.app.EmrApplication;
+import com.sleekydz86.app.testsupport.StatisticsLoad;
 import com.sleekydz86.core.config.PrefixedStringRedisSerializer;
 import com.sleekydz86.core.security.jwt.JwtUtil;
+import com.sleekydz86.core.testsupport.ClickHouseTarget;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.MySqlTarget;
@@ -139,6 +141,9 @@ class PaymentQualificationRecoveryMySqlTest {
             .withPassword("test");
 
     static final RedisTarget REDIS = RedisTarget.of("redis:7-alpine");
+
+    static final ClickHouseTarget CLICKHOUSE = ClickHouseTarget.of("clickhouse/clickhouse-server:24.8");
+
     private static final QualificationDesk DESK = new QualificationDesk();
     private static final AtomicInteger PATIENTS = new AtomicInteger();
 
@@ -152,6 +157,9 @@ class PaymentQualificationRecoveryMySqlTest {
         registry.add("spring.jpa.properties.hibernate.dialect", () -> "org.hibernate.dialect.MySQLDialect");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("qualification.mock-api-url", DESK::baseUrl);
+        registry.add("CLICKHOUSE_URL", CLICKHOUSE::getJdbcUrl);
+        registry.add("CLICKHOUSE_USER", CLICKHOUSE::getUsername);
+        registry.add("CLICKHOUSE_PASSWORD", CLICKHOUSE::getPassword);
     }
 
     @TestConfiguration
@@ -1172,6 +1180,7 @@ class PaymentQualificationRecoveryMySqlTest {
     }
 
     private Counts counts() throws Exception {
+        StatisticsLoad.collect(dataSource, CLICKHOUSE);
         LocalDate today = LocalDate.now();
         String range = "?startDate=" + today.minusDays(1) + "&endDate=" + today;
         JsonNode screen = json.readTree(get("/api/payment/counts", cashier).body());

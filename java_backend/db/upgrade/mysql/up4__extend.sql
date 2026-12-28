@@ -1089,3 +1089,100 @@ CREATE TABLE IF NOT EXISTS leave_history (
     PRIMARY KEY (history_id),
     KEY idx_leave_history_leave (leave_id)
 ) COMMENT = '휴진 처리 이력';
+
+-- ---
+-- add_payment_created_date_index: 청구 통계가 최근 등록일의 수납만 빨리 찾도록 색인을 더한다
+-- 더한 날 2026년 12월 28일
+-- 바꾸는 것은 색인 하나이고 저장된 기록은 바뀌지 않는다
+-- 먼저 실행할 것은 up1 과 up2 이다
+-- 같은 이름의 색인이 이미 있으면 넘어간다
+-- ---
+SET @idx_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.statistics
+    WHERE table_schema = DATABASE()
+      AND table_name = 'payment'
+      AND index_name = 'idx_payment_created_date'
+);
+
+SET @ddl = IF(
+    @idx_exists = 0,
+    'CREATE INDEX idx_payment_created_date ON payment (created_date)',
+    'SELECT ''색인 idx_payment_created_date 가 이미 있어 넘어갑니다'' AS message'
+);
+
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- ---
+-- add_payment_transaction_created_at_index: 수납 거래 통계가 최근 거래만 빨리 찾도록 색인을 더한다
+-- 더한 날 2026년 12월 28일
+-- 바꾸는 것은 색인 하나이고 저장된 기록은 바뀌지 않는다
+-- 먼저 실행할 것은 이 파일의 create_payment_transaction_table 이다
+-- 같은 이름의 색인이 이미 있으면 넘어간다
+-- ---
+SET @idx_exists = (
+    SELECT COUNT(*)
+    FROM information_schema.statistics
+    WHERE table_schema = DATABASE()
+      AND table_name = 'payment_transaction'
+      AND index_name = 'idx_payment_transaction_created_at'
+);
+
+SET @ddl = IF(
+    @idx_exists = 0,
+    'CREATE INDEX idx_payment_transaction_created_at ON payment_transaction (created_at)',
+    'SELECT ''색인 idx_payment_transaction_created_at 가 이미 있어 넘어갑니다'' AS message'
+);
+
+PREPARE stmt FROM @ddl;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- ---
+-- create_statistics_result_use_tables: 수납 통계 결과를 읽는 요청을 표시하는 표 셋을 만든다
+-- 더한 날 2026년 12월 28일
+-- 바꾸는 것은 새 표 셋과 정리 문 한 줄이고 이미 있는 표와 기록은 바뀌지 않는다
+-- 먼저 실행할 것은 없고 앱을 새로 배포하기 전에 실행한다
+-- 표와 줄이 이미 있으면 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS statistics_cleanup_gate (
+    basis VARCHAR(100) NOT NULL COMMENT '수납 통계를 세는 기준 이름',
+    auto_enabled TINYINT(1) NOT NULL DEFAULT 0 COMMENT '자동 정리를 켰는지 나타내며 처음은 끔',
+    stop_reason VARCHAR(200) DEFAULT NULL COMMENT '자동 정리를 멈춘 까닭',
+    changed_at DATETIME(6) NOT NULL COMMENT '마지막으로 바꾼 시각',
+    PRIMARY KEY (basis)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '수납 통계 정리 문';
+
+CREATE TABLE IF NOT EXISTS statistics_result_use (
+    use_id CHAR(36) NOT NULL COMMENT '요청마다 붙는 표시 번호이고 ClickHouse 조회 번호의 앞부분이다',
+    result_no BIGINT UNSIGNED NOT NULL COMMENT '읽는 결과 번호',
+    app_run CHAR(36) NOT NULL COMMENT '앱을 켤 때마다 새로 붙는 번호',
+    host VARCHAR(255) NOT NULL COMMENT '앱이 도는 컴퓨터 이름',
+    process_id BIGINT NOT NULL COMMENT '앱의 프로세스 번호',
+    state VARCHAR(10) NOT NULL COMMENT 'USING 은 읽는 중 ENDING 은 ClickHouse 조회가 끝났는지 모름',
+    sent_count INT NOT NULL COMMENT '끝을 모르게 된 때까지 보낸 조회 수',
+    started_at DATETIME(6) NOT NULL COMMENT '표시를 남긴 시각',
+    PRIMARY KEY (use_id),
+    INDEX idx_statistics_result_use_result (result_no)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '수납 통계 결과를 읽는 중이라는 표시';
+
+CREATE TABLE IF NOT EXISTS statistics_result_cleanup (
+    result_no BIGINT UNSIGNED NOT NULL COMMENT '닫은 결과 번호',
+    state VARCHAR(10) NOT NULL COMMENT 'CLOSED 는 닫음 DROPPED 는 표를 지움',
+    daily_uuid CHAR(36) DEFAULT NULL COMMENT '청구 표의 고유 번호',
+    transaction_uuid CHAR(36) DEFAULT NULL COMMENT '거래 표의 고유 번호',
+    closed_at DATETIME(6) NOT NULL COMMENT '닫은 시각',
+    dropped_at DATETIME(6) DEFAULT NULL COMMENT '표를 지운 시각',
+    done_by VARCHAR(100) NOT NULL COMMENT '닫은 사람이나 작업',
+    PRIMARY KEY (result_no)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '새 요청이 고를 수 없게 닫은 수납 통계 결과';
+
+INSERT INTO statistics_cleanup_gate (basis, auto_enabled, changed_at)
+SELECT 'billed-by-created-date.received-by-transaction-date.v1', 0, NOW(6)
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM statistics_cleanup_gate
+    WHERE basis = 'billed-by-created-date.received-by-transaction-date.v1'
+);

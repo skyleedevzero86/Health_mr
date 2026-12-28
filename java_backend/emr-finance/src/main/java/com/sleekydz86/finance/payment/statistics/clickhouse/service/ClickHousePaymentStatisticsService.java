@@ -2,13 +2,13 @@ package com.sleekydz86.finance.payment.statistics.clickhouse.service;
 
 import com.sleekydz86.core.common.exception.ErrorCode;
 import com.sleekydz86.core.common.exception.custom.BaseException;
-import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsDatabase;
-import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsReflection;
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsResult;
 import com.sleekydz86.finance.config.PaymentClickHouseStatisticsProperties;
 import com.sleekydz86.finance.payment.statistics.analytics.service.PaymentAnalyticsStatisticsService;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHouseDailyPaymentStatisticsResponse;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHousePaymentStatusStatisticsResponse;
 import com.sleekydz86.finance.payment.statistics.clickhouse.dto.ClickHousePaymentSummaryResponse;
+import com.sleekydz86.finance.payment.statistics.clickhouse.dto.PaymentReceiptStatisticsResponse;
 import com.sleekydz86.finance.payment.statistics.clickhouse.repository.ClickHousePaymentStatisticsRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -30,7 +30,6 @@ public class ClickHousePaymentStatisticsService implements PaymentAnalyticsStati
 
     private final ClickHousePaymentStatisticsRepository clickHousePaymentStatisticsRepository;
     private final PaymentClickHouseStatisticsProperties clickHouseStatisticsProperties;
-    private final StatisticsDatabase database;
 
     @Override
     public String getSourceDatabase() {
@@ -43,26 +42,32 @@ public class ClickHousePaymentStatisticsService implements PaymentAnalyticsStati
     }
 
     @Override
-    public StatisticsReflection reflection() {
-        return database.reflection();
+    public StatisticsResult currentResult() {
+        return clickHousePaymentStatisticsRepository.currentResult();
     }
 
     @Override
-    public ClickHousePaymentSummaryResponse getSummary(LocalDate startDate, LocalDate endDate) {
+    public ClickHousePaymentSummaryResponse getSummary(StatisticsResult result, LocalDate startDate, LocalDate endDate) {
         DateRange dateRange = resolveDateRange(startDate, endDate);
-        return clickHousePaymentStatisticsRepository.getSummary(dateRange.startDate(), dateRange.endDate());
+        return clickHousePaymentStatisticsRepository.getSummary(result, dateRange.startDate(), dateRange.endDate());
     }
 
     @Override
-    public List<ClickHouseDailyPaymentStatisticsResponse> getDailyStatistics(LocalDate startDate, LocalDate endDate) {
+    public List<ClickHouseDailyPaymentStatisticsResponse> getDailyStatistics(StatisticsResult result, LocalDate startDate, LocalDate endDate) {
         DateRange dateRange = resolveDateRange(startDate, endDate);
-        return clickHousePaymentStatisticsRepository.getDailyStatistics(dateRange.startDate(), dateRange.endDate());
+        return clickHousePaymentStatisticsRepository.getDailyStatistics(result, dateRange.startDate(), dateRange.endDate());
     }
 
     @Override
-    public List<ClickHousePaymentStatusStatisticsResponse> getStatusStatistics(LocalDate startDate, LocalDate endDate) {
+    public List<ClickHousePaymentStatusStatisticsResponse> getStatusStatistics(StatisticsResult result, LocalDate startDate, LocalDate endDate) {
         DateRange dateRange = resolveDateRange(startDate, endDate);
-        return clickHousePaymentStatisticsRepository.getStatusStatistics(dateRange.startDate(), dateRange.endDate());
+        return clickHousePaymentStatisticsRepository.getStatusStatistics(result, dateRange.startDate(), dateRange.endDate());
+    }
+
+    @Override
+    public PaymentReceiptStatisticsResponse getReceipts(StatisticsResult result, LocalDate startDate, LocalDate endDate) {
+        DateRange dateRange = resolveDateRange(startDate, endDate);
+        return clickHousePaymentStatisticsRepository.getReceipts(result, dateRange.startDate(), dateRange.endDate());
     }
 
     @Override

@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 
+import javax.sql.DataSource;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -40,7 +41,7 @@ class StatisticsDatabaseTest {
     private static final RowMapper<Integer> ROW = (rs, rowNum) -> 1;
 
     private final NamedParameterJdbcTemplate jdbc = mock(NamedParameterJdbcTemplate.class);
-    private final StatisticsDatabase database = new StatisticsDatabase(jdbc);
+    private final StatisticsDatabase database = new StatisticsDatabase(jdbc, mock(DataSource.class), mock(StatisticsResultUses.class));
 
     @BeforeEach
     void actAsInstitution() {

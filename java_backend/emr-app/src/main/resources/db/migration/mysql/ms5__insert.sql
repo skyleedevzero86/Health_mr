@@ -17,3 +17,10 @@
 -- ---
 INSERT INTO patient_number_counter (counter_name, current_value, updated_at)
 VALUES ('patient', 0, NOW(6));
+
+-- ---
+-- statistics_cleanup_gate: 수납 통계 정리 문의 시작값
+-- 이 줄이 없으면 수납 통계를 조회할 수 없다
+-- ---
+INSERT INTO statistics_cleanup_gate (basis, auto_enabled, changed_at)
+VALUES ('billed-by-created-date.received-by-transaction-date.v1', 0, NOW(6));

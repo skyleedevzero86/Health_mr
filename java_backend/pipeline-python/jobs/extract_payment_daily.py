@@ -18,7 +18,7 @@ from common.logger import get_logger
 EXTRACT_SQL = """
 SELECT
     COALESCE(p.intt_cd, '') AS intt_cd,
-    DATE(p.payment_date) AS metric_date,
+    DATE(p.created_date) AS metric_date,
     CASE
         WHEN p.payment_status IN ('UNPAID', 'PARTIAL')
          AND (p.payment_self_pay IS NULL OR p.payment_remain_money IS NULL) THEN 'AMOUNT_UNDECIDED'
@@ -38,11 +38,11 @@ SELECT
         ) AS UNSIGNED
     ) AS unpaid_amount
 FROM payment p
-WHERE p.payment_date >= :start
-  AND p.payment_date < :end
+WHERE p.created_date >= :start
+  AND p.created_date < :end
 GROUP BY
     COALESCE(p.intt_cd, ''),
-    DATE(p.payment_date),
+    DATE(p.created_date),
     CASE
         WHEN p.payment_status IN ('UNPAID', 'PARTIAL')
          AND (p.payment_self_pay IS NULL OR p.payment_remain_money IS NULL) THEN 'AMOUNT_UNDECIDED'

@@ -1703,3 +1703,44 @@ CREATE TABLE ai_review_item (
     created_at DATETIME(6) NOT NULL COMMENT '만든 시각',
     PRIMARY KEY (item_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '데이터 점검 결과';
+
+-- 통계
+-- ---
+-- statistics_cleanup_gate: 수납 통계 정리 문
+-- ---
+CREATE TABLE statistics_cleanup_gate (
+    basis VARCHAR(100) NOT NULL COMMENT '수납 통계를 세는 기준 이름',
+    auto_enabled TINYINT(1) NOT NULL DEFAULT 0 COMMENT '자동 정리를 켰는지 나타내며 처음은 끔',
+    stop_reason VARCHAR(200) DEFAULT NULL COMMENT '자동 정리를 멈춘 까닭',
+    changed_at DATETIME(6) NOT NULL COMMENT '마지막으로 바꾼 시각',
+    PRIMARY KEY (basis)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '수납 통계 정리 문';
+
+-- ---
+-- statistics_result_use: 수납 통계 결과를 읽는 중이라는 표시
+-- ---
+CREATE TABLE statistics_result_use (
+    use_id CHAR(36) NOT NULL COMMENT '요청마다 붙는 표시 번호이고 ClickHouse 조회 번호의 앞부분이다',
+    result_no BIGINT UNSIGNED NOT NULL COMMENT '읽는 결과 번호',
+    app_run CHAR(36) NOT NULL COMMENT '앱을 켤 때마다 새로 붙는 번호',
+    host VARCHAR(255) NOT NULL COMMENT '앱이 도는 컴퓨터 이름',
+    process_id BIGINT NOT NULL COMMENT '앱의 프로세스 번호',
+    state VARCHAR(10) NOT NULL COMMENT 'USING 은 읽는 중 ENDING 은 ClickHouse 조회가 끝났는지 모름',
+    sent_count INT NOT NULL COMMENT '끝을 모르게 된 때까지 보낸 조회 수',
+    started_at DATETIME(6) NOT NULL COMMENT '표시를 남긴 시각',
+    PRIMARY KEY (use_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '수납 통계 결과를 읽는 중이라는 표시';
+
+-- ---
+-- statistics_result_cleanup: 새 요청이 고를 수 없게 닫은 수납 통계 결과
+-- ---
+CREATE TABLE statistics_result_cleanup (
+    result_no BIGINT UNSIGNED NOT NULL COMMENT '닫은 결과 번호',
+    state VARCHAR(10) NOT NULL COMMENT 'CLOSED 는 닫음 DROPPED 는 표를 지움',
+    daily_uuid CHAR(36) DEFAULT NULL COMMENT '청구 표의 고유 번호',
+    transaction_uuid CHAR(36) DEFAULT NULL COMMENT '거래 표의 고유 번호',
+    closed_at DATETIME(6) NOT NULL COMMENT '닫은 시각',
+    dropped_at DATETIME(6) DEFAULT NULL COMMENT '표를 지운 시각',
+    done_by VARCHAR(100) NOT NULL COMMENT '닫은 사람이나 작업',
+    PRIMARY KEY (result_no)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '새 요청이 고를 수 없게 닫은 수납 통계 결과';

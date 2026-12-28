@@ -155,6 +155,77 @@ LEFT JOIN (
 GROUP BY metric_date, v.intt_cd, v.event, v.task_type, v.status, assignee_id, assignee_name
 """
 
+RECORDED = "t.actor_id IS NOT NULL"
+
+RECEIPT_QUERY = f"""
+SELECT
+    DATE(t.created_at) AS metric_date,
+    HOUR(t.created_at) AS metric_hour,
+    COALESCE(t.intt_cd, p.intt_cd, '') AS intt_cd,
+    t.transaction_type AS event,
+    COALESCE(t.payment_method, '') AS payment_method,
+    COUNT(*) AS transaction_count,
+    CAST(SUM(t.amount) AS UNSIGNED) AS amount
+FROM payment_transaction t
+LEFT JOIN payment p ON p.payment_id = t.payment_id
+WHERE t.created_at >= :start
+  AND t.created_at < :end
+  AND {RECORDED}
+GROUP BY DATE(t.created_at), HOUR(t.created_at), COALESCE(t.intt_cd, p.intt_cd, ''), t.transaction_type,
+    COALESCE(t.payment_method, '')
+"""
+
+ZERO_PAID = (
+    "p.payment_status = 'PAID' AND p.payment_self_pay = 0 AND COALESCE(p.payment_current_money, 0) = 0 "
+    "AND COALESCE(p.refund_amount, 0) = 0"
+)
+WITHOUT_RECORD = "NOT EXISTS (SELECT 1 FROM payment_transaction t WHERE t.payment_id = p.payment_id)"
+WITH_GUESS = f"EXISTS (SELECT 1 FROM payment_transaction t WHERE t.payment_id = p.payment_id AND NOT ({RECORDED}))"
+
+ZERO_PAID_QUERY = f"""
+SELECT
+    DATE(p.approval_date) AS metric_date,
+    HOUR(p.approval_date) AS metric_hour,
+    COALESCE(p.intt_cd, '') AS intt_cd,
+    'ZERO_PAID' AS event,
+    '' AS payment_method,
+    COUNT(*) AS transaction_count,
+    0 AS amount
+FROM payment p
+WHERE p.payment_date >= DATE_SUB(:start, INTERVAL 1 DAY)
+  AND p.approval_date >= :start
+  AND p.approval_date < :end
+  AND {ZERO_PAID}
+  AND {WITHOUT_RECORD}
+GROUP BY DATE(p.approval_date), HOUR(p.approval_date), COALESCE(p.intt_cd, '')
+"""
+
+UNDATED_RECEIPT_QUERY = f"""
+SELECT
+    DATE '1970-01-01' AS metric_date,
+    0 AS metric_hour,
+    v.intt_cd AS intt_cd,
+    v.event AS event,
+    '' AS payment_method,
+    COUNT(*) AS transaction_count,
+    0 AS amount
+FROM (
+    SELECT
+        COALESCE(p.intt_cd, '') AS intt_cd,
+        CASE
+            WHEN NOT COALESCE({ZERO_PAID}, FALSE) THEN 'RECORD_MISSING'
+            WHEN p.approval_date IS NULL THEN 'ZERO_PAID_UNDATED'
+        END AS event
+    FROM payment p
+    WHERE DATE '1970-01-01' >= :start
+      AND DATE '1970-01-01' < :end
+      AND (p.payment_status IN ('PAID', 'PARTIAL', 'REFUNDED') OR p.payment_current_money > 0 OR p.refund_amount > 0)
+      AND ({WITHOUT_RECORD} OR {WITH_GUESS})
+) v
+WHERE v.event IS NOT NULL
+GROUP BY v.intt_cd, v.event
+"""
+
 LABEL_QUERIES = (
     "SELECT 'DEPARTMENT' AS kind, d.id AS code, d.department_name AS label FROM department d",
     "SELECT 'EXAMINATION' AS kind, x.examination_id AS code, x.examination_type AS label FROM examination x",
@@ -181,6 +252,7 @@ class StatisticsTable:
     touched: tuple[str, ...]
     counted: tuple[DayCount, ...] = ()
     stored: Mapping[str, str] = field(default_factory=dict)
+    undated: bool = False
 
 
 VISIT = StatisticsTable(
@@ -291,4 +363,29 @@ TASK = StatisticsTable(
         "SELECT DISTINCT DATE(w.completed_at) FROM work_task w "
         "WHERE w.updated_at >= :since AND w.completed_at < :recent",
     ),
+)
+
+RECEIPT = StatisticsTable(
+    name="analytics_payment_transaction_hourly",
+    columns=("metric_date", "metric_hour", "intt_cd", "event", "payment_method", "transaction_count", "amount"),
+    numbers=frozenset({"metric_hour", "transaction_count", "amount"}),
+    queries=(RECEIPT_QUERY, ZERO_PAID_QUERY, UNDATED_RECEIPT_QUERY),
+    days=(("payment_transaction", "created_at"), ("payment", "approval_date")),
+    touched=(
+        "SELECT DISTINCT DATE(p.approval_date) FROM payment p "
+        "WHERE p.last_modified_date >= :since AND p.approval_date < :recent",
+    ),
+    counted=(
+        DayCount(
+            source=(
+                "SELECT DATE(t.created_at), 'ALL', COUNT(*) FROM payment_transaction t "
+                f"WHERE t.created_at >= :first AND t.created_at < :recent AND {RECORDED} GROUP BY DATE(t.created_at)"
+            ),
+            stored=(
+                "SELECT metric_date, 'ALL', sum(transaction_count) FROM analytics_payment_transaction_hourly "
+                "WHERE event IN ('COLLECT', 'REFUND') AND metric_date < %(recent)s GROUP BY metric_date"
+            ),
+        ),
+    ),
+    undated=True,
 )
