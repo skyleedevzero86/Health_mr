@@ -37,6 +37,7 @@ LEFT JOIN department d
     ON d.id = t.department_id
 WHERE t.treatment_date >= :start
   AND t.treatment_date < :end
+  AND t.treatment_status <> 'CANCELLED'
 GROUP BY COALESCE(t.intt_cd, ''), DATE(t.treatment_date), COALESCE(d.department_name, t.treatment_dept, '미지정')
 ORDER BY metric_date, intt_cd, department_name
 """
@@ -52,6 +53,7 @@ LEFT JOIN department d
     ON d.id = t.department_id
 WHERE t.treatment_date >= :start
   AND t.treatment_date < :end
+  AND t.treatment_status <> 'CANCELLED'
   AND t.patient_no IS NOT NULL
 GROUP BY COALESCE(t.intt_cd, ''), DATE(t.treatment_date), COALESCE(d.department_name, t.treatment_dept, '미지정'), t.patient_no
 """

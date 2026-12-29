@@ -19,19 +19,25 @@ from common.read_audit_validation import find_read_audit_mismatches
 
 MYSQL_TREATMENT_SQL = """
 SELECT
-    CAST(COALESCE(SUM(v.treatment_count), 0) AS UNSIGNED) AS total_count,
-    CAST(COALESCE(SUM(v.patient_count), 0) AS UNSIGNED) AS visit_patient_count,
-    CAST(COALESCE((
-        SELECT COUNT(DISTINCT t.patient_no)
-        FROM treatments t
-        WHERE t.treatment_date IS NOT NULL
-          AND DATE(t.treatment_date) = :target_date
-          AND t.intt_cd = :intt_cd
-    ), 0) AS UNSIGNED) AS unique_patient_count,
-    CAST(COALESCE(SUM(v.total_medical_fee), 0) AS UNSIGNED) AS total_fee
-FROM analytics_treatment_daily v
-WHERE v.metric_date = :target_date
-  AND v.intt_cd = :intt_cd
+    CAST(COALESCE(SUM(v.every_count) - SUM(v.cancelled_count), 0) AS UNSIGNED) AS total_count,
+    CAST(COUNT(CASE WHEN v.every_count > v.cancelled_count THEN v.patient_no END) AS UNSIGNED) AS visit_patient_count,
+    CAST(COUNT(DISTINCT CASE WHEN v.every_count > v.cancelled_count THEN v.patient_no END) AS UNSIGNED) AS unique_patient_count,
+    CAST(COALESCE(SUM(v.every_fee) - SUM(v.cancelled_fee), 0) AS UNSIGNED) AS total_fee
+FROM (
+    SELECT
+        t.patient_no,
+        COUNT(*) AS every_count,
+        COUNT(CASE WHEN t.treatment_status = 'CANCELLED' THEN 1 END) AS cancelled_count,
+        COALESCE(SUM(p.payment_total_amount), 0) AS every_fee,
+        COALESCE(SUM(CASE WHEN t.treatment_status = 'CANCELLED' THEN p.payment_total_amount END), 0) AS cancelled_fee
+    FROM treatments t
+    LEFT JOIN department d ON d.id = t.department_id
+    LEFT JOIN payment p ON p.treatment_id = t.treatment_id
+    WHERE t.treatment_date >= :start
+      AND t.treatment_date < :end
+      AND t.intt_cd = :intt_cd
+    GROUP BY COALESCE(d.department_name, t.treatment_dept, '미지정'), t.patient_no
+) v
 """
 
 MYSQL_PAYMENT_SQL = """
@@ -169,8 +175,8 @@ def find_institution_mismatches(
     engine, ch_client, target_date: str, institution: str, result: PaymentResult
 ) -> tuple[list[str], dict]:
     params = {"target_date": target_date, "intt_cd": institution}
-    mysql_t = fetch_rows(engine, MYSQL_TREATMENT_SQL, params)[0]
     ranged = {**day_range(target_date), "intt_cd": institution}
+    mysql_t = fetch_rows(engine, MYSQL_TREATMENT_SQL, ranged)[0]
     mysql_p = fetch_rows(engine, MYSQL_PAYMENT_SQL, ranged)[0]
     mysql_r = fetch_rows(engine, MYSQL_RECEIPT_SQL, ranged)[0]
     ch_t = dict(zip(TREATMENT_KEYS, ch_client.query(CLICKHOUSE_TREATMENT_SQL, parameters=params).first_row))

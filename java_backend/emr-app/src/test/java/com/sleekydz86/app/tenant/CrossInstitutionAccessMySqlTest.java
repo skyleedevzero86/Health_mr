@@ -4197,9 +4197,9 @@ class CrossInstitutionAccessMySqlTest {
                 + row.path("completed").asInt()).containsExactly("repro-home-staff 2 1", "null 1 0");
         assertThat(tasks.path("daily")).extracting(row -> row.path("created").asInt()).containsExactly(1, 0, 0, 2);
         assertThat(List.of("treatmentCount", "uniquePatientCount", "totalMedicalFee"))
-                .extracting(field -> treatments.path("data").path(field).asInt()).containsExactly(3, 2, 60000);
+                .extracting(field -> treatments.path("data").path(field).asInt()).containsExactly(2, 2, 30000);
         assertThat(departments.path("data")).extracting(row -> row.path("departmentName").asText() + " " + row.path("treatmentCount").asInt()
-                + " " + row.path("uniquePatientCount").asInt() + " " + row.path("totalMedicalFee").asInt()).containsExactly("미지정 3 2 60000");
+                + " " + row.path("uniquePatientCount").asInt() + " " + row.path("totalMedicalFee").asInt()).containsExactly("미지정 2 2 30000");
         assertThat(payments.path("data")).extracting(row -> row.path("metricDate").asText() + " " + row.path("paymentCount").asInt() + " "
                 + row.path("totalAmount").asInt() + " " + row.path("unpaidAmount").asInt()).containsExactly("2026-11-30 3 60000 6000");
         assertThat(paidDay.path("reflection").path("reflectedAt").asText()).isNotEmpty();
