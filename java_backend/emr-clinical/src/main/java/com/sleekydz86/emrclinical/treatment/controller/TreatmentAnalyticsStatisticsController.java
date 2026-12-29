@@ -33,6 +33,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class TreatmentAnalyticsStatisticsController {
 
+    private static final String RULE = "진료 건수와 환자 수와 총 진료비는 취소된 진료를 빼고 센다. 취소된 진료 건수는 하루 진료 건수 조회에서 따로 알린다. "
+            + StatisticsReflection.RULE;
+
     private static final String SOURCE_TABLE = "analytics_treatment_daily";
     private static final String MESSAGE_SUMMARY = "\uC9C4\uB8CC \uC694\uC57D \uD1B5\uACC4\uB97C \uC870\uD68C\uD588\uC2B5\uB2C8\uB2E4.";
     private static final String MESSAGE_DAILY = "\uC77C\uBCC4 \uC9C4\uB8CC \uD1B5\uACC4\uB97C \uC870\uD68C\uD588\uC2B5\uB2C8\uB2E4.";
@@ -48,7 +51,7 @@ public class TreatmentAnalyticsStatisticsController {
     private final ExcelExportService excelExportService;
     private final AuditService auditService;
 
-    @Operation(summary = "진료 요약 통계 조회", description = StatisticsReflection.RULE)
+    @Operation(summary = "진료 요약 통계 조회", description = RULE)
     @GetMapping("/summary")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getSummary(
@@ -77,7 +80,7 @@ public class TreatmentAnalyticsStatisticsController {
                 "reflection", reflection));
     }
 
-    @Operation(summary = "일별 진료 통계 조회", description = StatisticsReflection.RULE)
+    @Operation(summary = "일별 진료 통계 조회", description = RULE)
     @GetMapping("/daily")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDailyStatistics(
@@ -106,7 +109,7 @@ public class TreatmentAnalyticsStatisticsController {
                 "reflection", reflection));
     }
 
-    @Operation(summary = "진료과별 진료 통계 조회", description = StatisticsReflection.RULE)
+    @Operation(summary = "진료과별 진료 통계 조회", description = RULE)
     @GetMapping("/departments")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public ResponseEntity<Map<String, Object>> getDepartmentStatistics(
@@ -135,7 +138,7 @@ public class TreatmentAnalyticsStatisticsController {
                 "reflection", reflection));
     }
 
-    @Operation(summary = "일별 진료 통계 엑셀 내려받기", description = StatisticsReflection.RULE)
+    @Operation(summary = "일별 진료 통계 엑셀 내려받기", description = RULE)
     @GetMapping("/export/daily")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public void exportDailyStatistics(
@@ -181,7 +184,7 @@ public class TreatmentAnalyticsStatisticsController {
                 null);
     }
 
-    @Operation(summary = "진료과별 진료 통계 엑셀 내려받기", description = StatisticsReflection.RULE)
+    @Operation(summary = "진료과별 진료 통계 엑셀 내려받기", description = RULE)
     @GetMapping("/export/departments")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
     public void exportDepartmentStatistics(
