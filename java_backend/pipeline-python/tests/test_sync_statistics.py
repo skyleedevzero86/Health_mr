@@ -469,12 +469,12 @@ def test_성공_기록이_없으면_마지막_성공을_비워_두고_있으면_
 def test_날짜별_건수가_원본과_다르면_그_날짜를_다시_센다():
     # given
     paid, same = date(2025, 7, 14), date(2025, 7, 15)
-    connection = types.SimpleNamespace(execute=lambda statement, params: [(paid, "PAID", 1), (same, "OPEN", 2)])
-    already = types.SimpleNamespace(result_rows=[(paid, "OPEN", 1), (same, "OPEN", 2)])
+    connection = types.SimpleNamespace(execute=lambda statement, params: [(paid, "T001", 2), (same, "T001", 2)])
+    already = types.SimpleNamespace(result_rows=[(paid, "T001", 1), (same, "T001", 2)])
     client = types.SimpleNamespace(query=lambda sql, parameters: already)
 
     # when
-    days = counted_days(connection, client, PAYMENT.counted[0], date(2026, 11, 27))
+    days = counted_days(connection, client, CATEGORY.counted[0], date(2026, 11, 27))
 
     # then
     assert days == {paid}
@@ -580,27 +580,13 @@ def test_고른_부분과_기다릴_시간을_그대로_넘긴다(monkeypatch, o
 def test_청구_통계의_날짜는_수납_등록_시각으로만_정한다():
     # given
     [query] = PAYMENT.queries
-    [touched] = PAYMENT.touched
-    [counted] = PAYMENT.counted
 
     # when
-    dated = [query, counted.source]
+    dated = PAYMENT.days
 
     # then
-    assert PAYMENT.days == (("payment", "created_date"),)
-    assert all("DATE(p.created_date)" in sql and "payment_date" not in sql for sql in dated)
-    assert touched.startswith("SELECT DISTINCT DATE(p.created_date) ")
-
-
-def test_수정_시각이_안_바뀌는_수납_완료도_오래된_등록일을_다시_세게_한다():
-    # given
-    [touched] = PAYMENT.touched
-
-    # when
-    conditions = touched.split("WHERE ")[1]
-
-    # then
-    assert conditions == "(p.last_modified_date >= :since OR p.payment_date >= :since) AND p.created_date < :recent"
+    assert dated == (("payment", "created_date"),)
+    assert "DATE(p.created_date)" in query and "payment_date" not in query
 
 
 def test_세는_조회문이_바뀌면_이름표가_달라져_전체를_대조한다(monkeypatch):
@@ -776,13 +762,12 @@ def test_빈_데이터베이스에서도_표를_만든_뒤에_칸을_더한다()
 def test_수납_거래는_직원이_처리한_기록만_금액으로_세고_짐작해_채운_옛_기록은_건수로만_알린다():
     # given
     collected, zero_paid, undated = RECEIPT.queries
-    [count] = RECEIPT.counted
 
     # when
     recorded = "t.actor_id IS NOT NULL"
 
     # then
-    assert recorded in collected and recorded in count.source and recorded in validate_data.MYSQL_RECEIPT_SQL
+    assert recorded in collected and recorded in validate_data.MYSQL_RECEIPT_SQL
     assert f"NOT ({recorded})" in undated
     assert "payment_date" not in collected and "SUM" not in undated.upper() and "SUM" not in zero_paid.upper()
 
@@ -800,21 +785,108 @@ def test_영원_완납은_완료_시각의_날짜로만_세고_없으면_날짜�
     assert "created_date" not in "".join(RECEIPT.queries[1:])
 
 
-def test_뒤늦게_생긴_지난_거래일은_건수로_찾고_날짜를_모르는_건수는_매분_다시_세지_않는다():
+def billed_row(day, unpaid=0, institution="T001", status="PARTIAL"):
+    return dict(zip(PAYMENT.columns, (day, institution, status, 1, 5_000, unpaid)))
+
+
+def receipt_row(day, amount=1_000, institution="T001", event="COLLECT", method="CARD", hour=9):
+    return dict(zip(RECEIPT.columns, (day, hour, institution, event, method, 1, amount)))
+
+
+OLD = date(2025, 7, 14)
+
+
+def compared(monkeypatch, source, stored, full=False):
+    asked = []
+
+    def inside(rows, first, last):
+        return [row for row in rows if first <= row["metric_date"] <= last]
+
+    def original(table):
+        return PAYMENT if table.name.startswith(PAYMENT.name) else RECEIPT
+
+    def read_source(connection, table, first, last, secret):
+        asked.append((original(table).name, first, last))
+        days = {}
+        for row in inside(source.get(original(table).name, []), first, last):
+            days.setdefault(row["metric_date"], []).append(row)
+        return days
+
+    def read_stored(client, table, first, last):
+        days = {}
+        for row in inside(stored.get(original(table).name, []), first, last):
+            days.setdefault(row["metric_date"], Counter())[row_key(table, row)] += 1
+        return days
+
+    monkeypatch.setattr(sync_statistics, "read_source", read_source)
+    monkeypatch.setattr(sync_statistics, "read_stored", read_stored)
+    base = PaymentResult(READ_AT, 7, READ_AT)
+    return sync_statistics.payment_changes(None, None, base, full, "비밀", Outcome(full=full)), asked
+
+
+@pytest.mark.parametrize(
+    ("table", "source", "stored"),
+    [
+        (PAYMENT, [billed_row(OLD, 1_100)], [billed_row(OLD, 1_000)]),
+        (PAYMENT, [billed_row(OLD, status="PARTIAL")], [billed_row(OLD, status="UNPAID")]),
+        (
+            PAYMENT,
+            [billed_row(OLD, 1_100, "T001"), billed_row(OLD, 900, "T002")],
+            [billed_row(OLD, 1_000, "T001"), billed_row(OLD, 1_000, "T002")],
+        ),
+        (RECEIPT, [receipt_row(OLD, method="CASH")], [receipt_row(OLD, method="CARD")]),
+        (RECEIPT, [receipt_row(OLD, hour=20)], [receipt_row(OLD, hour=9)]),
+        (RECEIPT, [receipt_row(OLD, 0, event="ZERO_PAID", method="")], []),
+        (RECEIPT, [], [receipt_row(OLD, 0, event="ZERO_PAID", method="")]),
+    ],
+    ids=("남은_돈", "상태", "병원끼리_상쇄", "결제_수단", "거래_시간", "영원_완납", "영원_완납이_풀림"),
+)
+def test_수정_시각과_건수에_안_드러나는_지난_변경도_평소_적재가_찾는다(monkeypatch, table, source, stored):
     # given
-    late, same, recent = date(2025, 7, 14), date(2025, 7, 15), date(2026, 11, 27)
-    connection = types.SimpleNamespace(
-        execute=lambda statement, params: [(late, "ALL", 2), (same, "ALL", 1)] if "COUNT(*)" in str(statement) else []
-    )
-    client = types.SimpleNamespace(
-        query=lambda sql, parameters: types.SimpleNamespace(result_rows=[(late, "ALL", 1), (same, "ALL", 1)])
-    )
+    rows = {day["metric_date"]: [] for day in stored} | {day["metric_date"]: source for day in source}
 
     # when
-    days = older_days(connection, client, RECEIPT, korea("2026-12-27T14:29:00"), recent)
+    changes, _ = compared(monkeypatch, {table.name: source}, {table.name: stored})
 
     # then
-    assert days == {late}
+    assert changes == {PAYMENT.name: {}, RECEIPT.name: {}} | {table.name: rows}
+
+
+def test_평소_적재와_전체_대조는_날짜를_모르는_하루만_빼고_같은_구간을_한_번에_읽는다(monkeypatch):
+    # given
+    usual, whole = compared(monkeypatch, {}, {})[1], compared(monkeypatch, {}, {}, True)[1]
+
+    # when
+    begins = {name: first for name, first, _ in usual}
+
+    # then
+    assert whole == [(PAYMENT.name, FIRST_DAY, LAST_DAY), (RECEIPT.name, FIRST_DAY, LAST_DAY)]
+    assert begins == {PAYMENT.name: FIRST_DAY, RECEIPT.name: FIRST_DAY + timedelta(days=1)}
+    assert [last for _, _, last in usual] == [LAST_DAY, LAST_DAY]
+
+
+def test_집계가_모두_같으면_다시_쓸_날짜가_없다(monkeypatch):
+    # given
+    same = {PAYMENT.name: [billed_row(OLD, 1_000)], RECEIPT.name: [receipt_row(OLD)]}
+
+    # when
+    changes, _ = compared(monkeypatch, same, same)
+
+    # then
+    assert changes == {PAYMENT.name: {}, RECEIPT.name: {}}
+
+
+@pytest.mark.parametrize("full", (False, True))
+def test_날짜를_모르는_건수는_전체_대조_때만_견준다(monkeypatch, full):
+    # given
+    missing = {RECEIPT.name: [receipt_row(FIRST_DAY, 0, event="RECORD_MISSING", method="", hour=0)]}
+
+    # when
+    changes, asked = compared(monkeypatch, missing, {}, full)
+
+    # then
+    assert bool(changes[RECEIPT.name]) == full
+    assert any(name == RECEIPT.name and first == FIRST_DAY for name, first, _ in asked) == full
 
 
 READ_AT = 1798349460000000
