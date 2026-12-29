@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sleekydz86.app.EmrApplication;
 import com.sleekydz86.core.common.annotation.AuthUser;
+import com.sleekydz86.core.common.interceptor.AuthInterceptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,11 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -45,6 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ApiDocumentHttpTest {
 
     private static final String KOREAN = "(?s).*[가-힣].*";
+    private static final String WHO = "**사용할 수 있는 사람** ";
 
     @Value("${local.server.port}")
     private int serverPort;
@@ -243,6 +250,80 @@ class ApiDocumentHttpTest {
         // then
         assertThat(description).contains("원무도").contains("CASH_COLLECT 권한");
         assertThat(document.at("/components/schemas/LogoutRequest/properties/token/description").asText()).contains("액세스 토큰");
+    }
+
+    @Test
+    @DisplayName("로그인하지 않아도 되는 주소가 실제 서버의 판정과 같다")
+    void openAddressesMatchServer() throws Exception {
+        // given
+        HttpClient client = HttpClient.newHttpClient();
+        List<String> different = new ArrayList<>();
+        List<String> open = new ArrayList<>();
+
+        // when
+        for (var path : document.path("paths").properties()) {
+            for (var operation : path.getValue().properties()) {
+                String name = operation.getKey() + " " + path.getKey();
+                boolean documentedOpen = operation.getValue().path("description").asText().contains("로그인하지 않아도 쓸 수 있음");
+                int status = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path.getKey().replaceAll("\\{[^}]+}", "1")))
+                        .method(operation.getKey().toUpperCase(), HttpRequest.BodyPublishers.noBody()).build(),
+                        HttpResponse.BodyHandlers.discarding()).statusCode();
+                boolean serverOpen = status != 401 && status != 403;
+                if (serverOpen) {
+                    open.add(name);
+                }
+                if (documentedOpen != serverOpen) {
+                    different.add(name + " " + status);
+                }
+            }
+        }
+
+        // then
+        assertThat(different).as("문서와 서버의 로그인 필요 여부가 다른 곳").isEmpty();
+        assertThat(open).contains("post /api/auth/login");
+    }
+
+    @Test
+    @DisplayName("문서에 적힌 직군이 실제 권한 검사를 통과하는 직군과 같다")
+    void documentedRolesMatchInterceptor() throws Exception {
+        // given
+        Map<String, String> names = Map.of("ADMIN", "시스템 관리자", "DOCTOR", "의사", "NURSE", "간호사",
+                "STAFF", "원무", "PHARMACIST", "약사", "MEDICAL_RECORDS", "의무기록", "WAIT", "승인 대기");
+        AuthInterceptor interceptor = new AuthInterceptor();
+        List<String> different = new ArrayList<>();
+        int checked = 0;
+
+        // when
+        try {
+            for (var entry : mappings.getHandlerMethods().entrySet()) {
+                for (String path : entry.getKey().getPatternValues()) {
+                    for (var method : entry.getKey().getMethodsCondition().getMethods()) {
+                        String description = operation(path, method.name().toLowerCase()).path("description").asText();
+                        if (!description.contains(WHO) || description.contains("로그인하지 않아도 쓸 수 있음")) {
+                            continue;
+                        }
+                        String who = description.substring(description.lastIndexOf(WHO) + WHO.length()).split("\\.")[0];
+                        for (var role : names.entrySet()) {
+                            SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("1", null,
+                                    AuthorityUtils.createAuthorityList("ROLE_" + role.getKey())));
+                            boolean allowed = interceptor.preHandle(new MockHttpServletRequest(method.name(), path),
+                                    new MockHttpServletResponse(), entry.getValue());
+                            boolean documented = who.equals("로그인한 직원") || List.of(who.split(", ")).contains(role.getValue());
+                            checked++;
+                            if (allowed != documented) {
+                                different.add(method + " " + path + " " + role.getKey());
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        // then
+        assertThat(checked).isGreaterThan(400 * names.size());
+        assertThat(different).as("문서와 서버의 직군이 다른 곳").isEmpty();
     }
 
     private JsonNode operation(String path, String method) {
