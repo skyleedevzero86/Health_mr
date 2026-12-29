@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from common import discord
+from common import channels, discord
 from common.job_report import (
     BUSY,
     CLICKHOUSE_CONNECTION,
@@ -220,7 +220,7 @@ def recovery_payload(event: Event, incidents: list[dict], left: list[sqlite3.Row
 
 
 class AlertBook:
-    def __init__(self, directory: str | Path, send=discord.send):
+    def __init__(self, directory: str | Path, send=channels.send):
         self.path = Path(directory) / "alerts.db"
         self.send = send
 

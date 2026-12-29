@@ -28,11 +28,15 @@ WAITS = (0.5, 1.5)
 RETRY = "RETRY"
 
 
-def load_webhook() -> str | None:
-    value = os.environ.get(WEBHOOK_KEY)
+def load_setting(key: str) -> str | None:
+    value = os.environ.get(key)
     if value is None:
-        value = dotenv_values(SETTINGS_FILE).get(WEBHOOK_KEY)
+        value = dotenv_values(SETTINGS_FILE).get(key)
     return value.strip() if value and value.strip() else None
+
+
+def load_webhook() -> str | None:
+    return load_setting(WEBHOOK_KEY)
 
 
 def allowed(webhook: str) -> bool:
@@ -110,6 +114,10 @@ def send(payload: dict) -> tuple[str, int]:
         return OFF, 0
     if not allowed(webhook):
         return FAILED, 0
+    return send_to(webhook, payload)
+
+
+def send_to(webhook: str, payload: dict) -> tuple[str, int]:
     outcome = {"status": FAILED, "attempts": 0}
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     deadline = time.monotonic() + TOTAL_SECONDS

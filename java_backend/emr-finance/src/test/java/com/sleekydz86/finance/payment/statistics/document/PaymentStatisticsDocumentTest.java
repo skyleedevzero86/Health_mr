@@ -16,6 +16,8 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -49,11 +53,31 @@ class PaymentStatisticsDocumentTest {
     private static final StatisticsResult RESULT =
             new StatisticsResult(7, new StatisticsReflection(LocalDateTime.of(2026, 12, 28, 0, 46), false));
 
+    private static final String FONT_PROPERTY = "consent.pdf.font-path";
+    private static final Path CARE_FONT = Path.of("../emr-care/src/main/resources/fonts/NanumGothic-Regular.ttf");
+
+    private static boolean fontSet;
+
     private final PaymentAnalyticsStatisticsService statistics = mock(PaymentAnalyticsStatisticsService.class);
     private final AuditService auditService = mock(AuditService.class);
     private final PaymentStatisticsDocumentController controller =
             new PaymentStatisticsDocumentController(statistics, new DocumentExporter(), auditService);
     private final MockHttpServletResponse response = new MockHttpServletResponse();
+
+    @BeforeAll
+    static void useFontOfConsentForm() {
+        if (System.getProperty(FONT_PROPERTY) == null && Files.exists(CARE_FONT)) {
+            System.setProperty(FONT_PROPERTY, CARE_FONT.toAbsolutePath().toString());
+            fontSet = true;
+        }
+    }
+
+    @AfterAll
+    static void restoreFont() {
+        if (fontSet) {
+            System.clearProperty(FONT_PROPERTY);
+        }
+    }
 
     @BeforeEach
     void setUp() {
