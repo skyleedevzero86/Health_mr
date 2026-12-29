@@ -4,8 +4,10 @@ import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.SingleSendData
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsDatabase;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsResultUses;
 import com.zaxxer.hikari.HikariDataSource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,6 +17,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
+import java.sql.SQLException;
 import java.time.Duration;
 
 @Configuration(proxyBeanMethods = false)
@@ -26,12 +29,30 @@ public class StatisticsDatabaseConfig {
     private static final int CONNECTION_TIMEOUT_MILLIS = 3000;
     private static final int USE_TIMEOUT_SECONDS = 5;
 
+    @Bean(defaultCandidate = false)
+    @ConditionalOnProperty("statistics.use-pool-size")
+    public HikariDataSource statisticsUseDataSource(
+            @Value("${statistics.use-pool-size}") int size,
+            @Qualifier("mysqlDataSource") DataSource mysql) throws SQLException {
+        HikariDataSource shared = mysql.unwrap(HikariDataSource.class);
+        HikariDataSource pool = pool("statistics-use");
+        pool.setMaximumPoolSize(size);
+        pool.setDriverClassName(shared.getDriverClassName());
+        pool.setJdbcUrl(shared.getJdbcUrl());
+        pool.setUsername(shared.getUsername());
+        pool.setPassword(shared.getPassword());
+        pool.setDataSourceProperties(shared.getDataSourceProperties());
+        return pool;
+    }
+
     @Bean
     public StatisticsDatabase statisticsDatabase(
             @Value("${CLICKHOUSE_URL:}") String url,
             @Value("${CLICKHOUSE_USER:}") String username,
             @Value("${CLICKHOUSE_PASSWORD:}") String password,
-            @Qualifier("mysqlDataSource") DataSource mysql) {
+            @Qualifier("mysqlDataSource") DataSource shared,
+            @Qualifier("statisticsUseDataSource") ObjectProvider<DataSource> separate) {
+        DataSource mysql = separate.getIfAvailable(() -> shared);
         String address = url.isBlank() ? DEFAULT_URL : url;
         HikariDataSource pool = pool("statistics");
         pool.setDriverClassName(DRIVER);

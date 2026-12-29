@@ -4,6 +4,7 @@ import com.sleekydz86.core.common.exception.ErrorCode;
 import com.sleekydz86.core.common.exception.custom.BaseException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsDatabase;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,7 +15,11 @@ import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 
@@ -63,6 +68,61 @@ class StatisticsDatabaseConfigTest {
         runner.run(context -> assertThatThrownBy(() -> context.getBean(StatisticsDatabase.class).reflection())
                 .asInstanceOf(type(BaseException.class))
                 .satisfies(error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.STATISTICS_UNAVAILABLE)));
+    }
+
+    @Test
+    @DisplayName("통계 연결 수를 정하지 않으면 전용 연결을 만들지 않고 사용 중 표시를 일반 업무 연결로 남긴다")
+    void sharesPoolByDefault() {
+        // given
+        // when
+        // then
+        runner.run(context -> {
+            assertThat(context).hasNotFailed().doesNotHaveBean("statisticsUseDataSource");
+            assertUses(context.getBean(StatisticsDatabase.class), context.getBean("mysqlDataSource", DataSource.class));
+        });
+    }
+
+    @Test
+    @DisplayName("통계 연결 수를 정하면 사용 중 표시를 같은 MySQL 의 전용 연결로 남기고 일반 업무 연결은 그대로이며 앱이 꺼지면 닫는다")
+    void separatesPool() {
+        // given
+        HikariDataSource shared = new HikariDataSource();
+        shared.setDriverClassName("com.mysql.cj.jdbc.Driver");
+        shared.setJdbcUrl("jdbc:mysql://127.0.0.1:1/none");
+        shared.setUsername("someone");
+        shared.setPassword("something");
+        shared.addDataSourceProperty("connectTimeout", "1000");
+        shared.setMaximumPoolSize(8);
+        HikariDataSource[] made = new HikariDataSource[1];
+
+        // when
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(JdbcTemplateAutoConfiguration.class))
+                .withBean("mysqlDataSource", DataSource.class, () -> shared)
+                .withUserConfiguration(StatisticsDatabaseConfig.class)
+                .withPropertyValues("CLICKHOUSE_URL=jdbc:clickhouse://127.0.0.1:1/none", "statistics.use-pool-size=2")
+                .run(context -> {
+                    // then
+                    assertThat(context).hasNotFailed().hasSingleBean(StatisticsDatabase.class);
+                    made[0] = context.getBean("statisticsUseDataSource", HikariDataSource.class);
+                    assertThat(made[0].getMaximumPoolSize()).isEqualTo(2);
+                    assertThat(made[0].getJdbcUrl()).isEqualTo(shared.getJdbcUrl());
+                    assertThat(made[0].getUsername()).isEqualTo("someone");
+                    assertThat(made[0].getPassword()).isEqualTo("something");
+                    assertThat(made[0].getDataSourceProperties()).isEqualTo(shared.getDataSourceProperties());
+                    assertUses(context.getBean(StatisticsDatabase.class), made[0]);
+                    assertThat(shared.getMaximumPoolSize()).isEqualTo(8);
+                    assertThat(context.getBean(NamedParameterJdbcTemplate.class).getJdbcTemplate().getDataSource()).isSameAs(shared);
+                });
+        assertThat(made[0].isClosed()).isTrue();
+    }
+
+    private static void assertUses(StatisticsDatabase database, DataSource expected) {
+        Object uses = ReflectionTestUtils.getField(database, "uses");
+        JdbcTemplate mysql = (JdbcTemplate) ReflectionTestUtils.getField(uses, "mysql");
+        TransactionTemplate transaction = (TransactionTemplate) ReflectionTestUtils.getField(uses, "transaction");
+        assertThat(mysql.getDataSource()).isSameAs(expected);
+        assertThat(((DataSourceTransactionManager) transaction.getTransactionManager()).getDataSource()).isSameAs(expected);
     }
 
     record Reader(DataSource dataSource, NamedParameterJdbcTemplate jdbc) {
