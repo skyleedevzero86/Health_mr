@@ -46,7 +46,9 @@ public class StatisticsDatabase implements AutoCloseable {
             """;
 
     private static final String PAYMENT_RESULT_SQL = """
-            SELECT result_no, intDiv(read_at, 1000000) AS reflected, toUnixTimestamp(now()) AS checked
+            SELECT result_no,
+                   intDiv(maxIf(read_at, full_read_at > 0) OVER (PARTITION BY result_no), 1000000) AS reflected,
+                   toUnixTimestamp(now()) AS checked
             FROM analytics_payment_result
             WHERE basis = :basis
             ORDER BY read_at DESC, result_no DESC

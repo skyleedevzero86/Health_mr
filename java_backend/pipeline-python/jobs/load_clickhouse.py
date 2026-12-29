@@ -14,6 +14,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from common.config import load_settings
 from common.db_clickhouse import create_clickhouse_client, insert_rows
+from common.job_report import LOAD, reports_failure, write_report
 from common.logger import get_logger
 from common.metrics import JobMetrics
 
@@ -210,6 +211,7 @@ def record_job_error(client, job_execution_id: str, job_name: str, input_file: s
     insert_rows(client, "etl_job_error", [row])
 
 
+@reports_failure(LOAD)
 def main() -> None:
     parser = argparse.ArgumentParser(description="추출된 분석 데이터를 ClickHouse에 적재합니다.")
     parser.add_argument("--dataset", choices=sorted(DATASET_TABLE_MAP.keys()), required=True)
@@ -233,6 +235,7 @@ def main() -> None:
         metrics.source_count = len(rows)
         loaded_count = replace_day_partition(client, table_name, args.target_date, rows)
         metrics.mark_success(loaded_count)
+        write_report(source_count=metrics.source_count, loaded_count=loaded_count)
         record_job_execution(client, job_execution_id, metrics, str(input_file))
         logger.info("데이터 적재 완료: 데이터셋=%s, 적재건수=%s", args.dataset, loaded_count)
     except Exception as exc:

@@ -20,6 +20,7 @@ from sqlalchemy import text
 from common.config import load_settings
 from common.db_clickhouse import create_clickhouse_client, insert_rows
 from common.db_mysql import create_mysql_engine, read_rows
+from common.job_report import BUSY, LOAD, UNKNOWN, classify, write_report
 from common.logger import get_logger
 from common.metrics import JobMetrics
 from common.payment_result import (
@@ -96,24 +97,6 @@ PAYMENT = StatisticsTable(
     numbers=frozenset({"payment_count", "total_amount", "unpaid_amount"}),
     queries=(extract_payment_daily.EXTRACT_SQL,),
     days=(("payment", "created_date"),),
-    touched=(
-        "SELECT DISTINCT DATE(p.created_date) FROM payment p "
-        "WHERE (p.last_modified_date >= :since OR p.payment_date >= :since) AND p.created_date < :recent",
-    ),
-    counted=(
-        DayCount(
-            source=(
-                "SELECT DATE(p.created_date), IF(p.payment_status IN ('UNPAID', 'PARTIAL'), 'OPEN', p.payment_status), "
-                "COUNT(*) FROM payment p WHERE p.created_date >= :first AND p.created_date < :recent "
-                "GROUP BY DATE(p.created_date), IF(p.payment_status IN ('UNPAID', 'PARTIAL'), 'OPEN', p.payment_status)"
-            ),
-            stored=(
-                "SELECT metric_date, if(payment_status IN ('UNPAID', 'PARTIAL', 'AMOUNT_UNDECIDED'), 'OPEN', "
-                "payment_status) AS state, sum(payment_count) FROM analytics_payment_daily "
-                "WHERE metric_date < %(recent)s GROUP BY metric_date, state"
-            ),
-        ),
-    ),
 )
 
 UNDATED_PAYMENT = "SELECT COUNT(*) FROM payment p WHERE p.created_date IS NULL"
@@ -148,6 +131,9 @@ class Outcome:
     changed_days: int = 0
     missing_code: int = 0
     undated: int = 0
+
+    def write(self) -> None:
+        write_report(source_count=self.source_count, loaded_count=self.loaded_count)
 
 
 def require_same_name(kind: str, requested: str, actual: str) -> None:
@@ -263,6 +249,7 @@ def sync_table(connection, client, table: StatisticsTable, first: date, last: da
     if days:
         outcome.loaded_count += replace_days(client, table, days, source)
         outcome.changed_days += len(days)
+    outcome.write()
 
 
 def read_labels(connection, secret: str) -> str:
@@ -351,25 +338,18 @@ def synchronize(connection, client, secret: str, now: datetime, full_requested: 
 
 
 def payment_changes(
-    connection, client, base: PaymentResult | None, full: bool, now: datetime, secret: str, outcome: Outcome
+    connection, client, base: PaymentResult | None, full: bool, secret: str, outcome: Outcome
 ) -> dict[str, dict[date, list[dict]]]:
-    tables = [at_result(table, base.result_no) if base else table for table in PAYMENT_TABLES]
-    recent = now.astimezone(KOREA).date() - timedelta(days=RECENT_DAYS - 1)
-    every = group_days(all_days(connection, client, tuple(tables), stored=base is not None)) if full else []
     changes: dict[str, dict[date, list[dict]]] = {}
-    for original, table in zip(PAYMENT_TABLES, tables):
-        spans = every
-        if not full:
-            since = datetime.fromtimestamp(base.read_at / 1_000_000, timezone.utc) - CLOCK_MARGIN
-            spans = [(recent, LAST_DAY), *group_days(older_days(connection, client, table, since, recent))]
-        changed: dict[date, list[dict]] = {}
-        for first, last in spans:
-            source = read_source(connection, table, first, last, secret)
-            stored = read_stored(client, table, first, last) if base else {}
-            outcome.source_count += sum(len(rows) for rows in source.values())
-            outcome.missing_code += sum(1 for rows in source.values() for row in rows if row["intt_cd"] == "")
-            changed.update({day: source.get(day, []) for day in different_days(table, source, stored)})
-        changes[original.name] = changed
+    for original in PAYMENT_TABLES:
+        table = at_result(original, base.result_no) if base else original
+        first = FIRST_DAY + ONE_DAY if table.undated and not full else FIRST_DAY
+        source = read_source(connection, table, first, LAST_DAY, secret)
+        stored = read_stored(client, table, first, LAST_DAY) if base else {}
+        outcome.source_count += sum(len(rows) for rows in source.values())
+        outcome.missing_code += sum(1 for rows in source.values() for row in rows if row["intt_cd"] == "")
+        outcome.write()
+        changes[original.name] = {day: source.get(day, []) for day in different_days(table, source, stored)}
     return changes
 
 
@@ -408,33 +388,46 @@ def payment_totals_match(connection, client, result_no: int) -> bool:
     return True
 
 
+def prepare_payment(
+    connection, client, secret: str, read_at: int, base: PaymentResult | None, full: bool, matches, outcome: Outcome
+) -> PaymentResult:
+    for whole in (True,) if full else (False, True):
+        changes = payment_changes(connection, client, base, whole, secret, outcome)
+        result_no = base.result_no if base else 0
+        if base is None or any(changes.values()):
+            result_no = int(connection.execute(text(SOURCE_CLOCK)).scalar())
+            for table in PAYMENT_TABLES:
+                build_payment_table(client, table, result_no, base, changes[table.name])
+        if matches(connection, client, result_no):
+            break
+    else:
+        raise RuntimeError("수납 통계의 합계가 원본과 달라 공개하지 않습니다")
+    outcome.loaded_count += sum(len(rows) for changed in changes.values() for rows in changed.values())
+    outcome.changed_days += sum(len(changed) for changed in changes.values())
+    return PaymentResult(read_at, result_no, read_at if whole else base.full_read_at)
+
+
+def publish_payment(connection, client, lock: dict, result: PaymentResult) -> None:
+    if connection.execute(text(HOLDS_LOCK), lock).scalar() != 1:
+        raise RuntimeError("적재 잠금을 잃어 수납 통계를 공개하지 않습니다")
+    values = (PAYMENT_BASIS, result.read_at, result.result_no, result.full_read_at)
+    insert_rows(client, RESULT_TABLE, [dict(zip(RESULT_COLUMNS, values))])
+
+
 def sync_payment(
     connection, client, secret: str, now: datetime, read_at: int, full_requested: bool, lock: dict, outcome: Outcome
 ) -> PaymentResult:
     latest = latest_result(client)
     if latest and read_at <= latest.read_at:
         raise RuntimeError("원본을 읽은 때가 이미 공개한 결과보다 늦지 않아 공개하지 않습니다")
+    if latest and latest.rolled_back and not full_requested:
+        raise RuntimeError("되돌린 수납 통계를 보여 주는 중이라 공개하지 않습니다. 계산을 고친 뒤 --full 로 푸세요")
     base = None if full_requested else latest
     boundary = latest_full_boundary(now).timestamp() * 1_000_000
     full = base is None or base.full_read_at < boundary
-    for whole in (True,) if full else (False, True):
-        changes = payment_changes(connection, client, base, whole, now, secret, outcome)
-        result_no = base.result_no if base else 0
-        if base is None or any(changes.values()):
-            result_no = int(connection.execute(text(SOURCE_CLOCK)).scalar())
-            for table in PAYMENT_TABLES:
-                build_payment_table(client, table, result_no, base, changes[table.name])
-        if payment_totals_match(connection, client, result_no):
-            break
-    else:
-        raise RuntimeError("수납 통계의 합계가 원본과 달라 공개하지 않습니다")
-    if connection.execute(text(HOLDS_LOCK), lock).scalar() != 1:
-        raise RuntimeError("적재 잠금을 잃어 수납 통계를 공개하지 않습니다")
-    result = PaymentResult(read_at, result_no, read_at if whole else base.full_read_at)
-    values = (PAYMENT_BASIS, result.read_at, result.result_no, result.full_read_at)
-    insert_rows(client, RESULT_TABLE, [dict(zip(RESULT_COLUMNS, values))])
-    outcome.loaded_count += sum(len(rows) for changed in changes.values() for rows in changed.values())
-    outcome.changed_days += sum(len(changed) for changed in changes.values())
+    result = prepare_payment(connection, client, secret, read_at, base, full, payment_totals_match, outcome)
+    publish_payment(connection, client, lock, result)
+    outcome.write()
     return result
 
 
@@ -518,6 +511,7 @@ def run(
             metrics = JobMetrics(job_name=PAYMENT_JOB_NAME, target_date=target_date, started_at=started_at)
             run_payment(connection, client, secret, read_at, full_requested, logger, lock, metrics)
     except Exception as error:
+        write_report(classify(error, LOAD))
         message = first_line(error)
         logger.error("통계 적재 실패: 작업=%s, %s", metrics.job_name, message)
         try:
@@ -561,6 +555,7 @@ def main() -> int:
             if locked is None:
                 raise RuntimeError("적재 잠금을 얻다가 오류가 났습니다")
             if locked != 1:
+                write_report(BUSY)
                 logger.info("앞의 적재가 아직 끝나지 않아 이번 차례는 건너뜁니다")
                 return args.busy_exit_code
             try:
@@ -569,6 +564,7 @@ def main() -> int:
             finally:
                 connection.execute(text("SELECT RELEASE_LOCK(:name)"), lock)
     except Exception as error:
+        write_report(classify(error, UNKNOWN))
         message = first_line(error)
         logger.error("통계 적재를 시작하지 못했습니다: %s", message)
         if client is not None:

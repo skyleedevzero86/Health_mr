@@ -6,6 +6,7 @@ from common.statistics_tables import StatisticsTable
 
 PAYMENT_BASIS = "billed-by-created-date.received-by-transaction-date.v1"
 RESULT_TABLE = "analytics_payment_result"
+ROLLED_BACK = 0
 RESULT_COLUMNS = ("basis", "read_at", "result_no", "full_read_at")
 
 
@@ -14,6 +15,10 @@ class PaymentResult:
     read_at: int
     result_no: int
     full_read_at: int
+
+    @property
+    def rolled_back(self) -> bool:
+        return self.full_read_at == ROLLED_BACK
 
 
 def latest_result(client) -> PaymentResult | None:
@@ -30,9 +35,4 @@ def result_name(table_name: str, result_no: int) -> str:
 
 
 def at_result(table: StatisticsTable, result_no: int) -> StatisticsTable:
-    name = result_name(table.name, result_no)
-    return replace(
-        table,
-        name=name,
-        counted=tuple(replace(count, stored=count.stored.replace(table.name, name)) for count in table.counted),
-    )
+    return replace(table, name=result_name(table.name, result_no))

@@ -12,6 +12,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from common.config import load_settings
 from common.db_mysql import create_mysql_engine, fetch_rows
+from common.job_report import EXTRACT, reports_failure, write_report
 from common.logger import get_logger
 
 
@@ -52,6 +53,7 @@ def save_payload(output_file: Path, rows: list[dict]) -> None:
     output_file.write_text(json.dumps(rows, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
 
+@reports_failure(EXTRACT)
 def main() -> None:
     parser = argparse.ArgumentParser(description="MySQL에서 일별 조회 기록 집계를 추출합니다.")
     parser.add_argument("--target-date", default=default_target_date(), help="대상 날짜(YYYY-MM-DD)")
@@ -68,6 +70,7 @@ def main() -> None:
     output_file = settings.data_dir / "exports" / f"read_audit_daily_{args.target_date}.json"
     save_payload(output_file, rows)
 
+    write_report(source_count=len(rows))
     logger.info("추출 완료: 건수=%s, 출력파일=%s", len(rows), output_file)
 
 

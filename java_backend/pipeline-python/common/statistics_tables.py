@@ -249,7 +249,7 @@ class StatisticsTable:
     numbers: frozenset[str]
     queries: tuple[str, ...]
     days: tuple[tuple[str, str], ...]
-    touched: tuple[str, ...]
+    touched: tuple[str, ...] = ()
     counted: tuple[DayCount, ...] = ()
     stored: Mapping[str, str] = field(default_factory=dict)
     undated: bool = False
@@ -371,21 +371,5 @@ RECEIPT = StatisticsTable(
     numbers=frozenset({"metric_hour", "transaction_count", "amount"}),
     queries=(RECEIPT_QUERY, ZERO_PAID_QUERY, UNDATED_RECEIPT_QUERY),
     days=(("payment_transaction", "created_at"), ("payment", "approval_date")),
-    touched=(
-        "SELECT DISTINCT DATE(p.approval_date) FROM payment p "
-        "WHERE p.last_modified_date >= :since AND p.approval_date < :recent",
-    ),
-    counted=(
-        DayCount(
-            source=(
-                "SELECT DATE(t.created_at), 'ALL', COUNT(*) FROM payment_transaction t "
-                f"WHERE t.created_at >= :first AND t.created_at < :recent AND {RECORDED} GROUP BY DATE(t.created_at)"
-            ),
-            stored=(
-                "SELECT metric_date, 'ALL', sum(transaction_count) FROM analytics_payment_transaction_hourly "
-                "WHERE event IN ('COLLECT', 'REFUND') AND metric_date < %(recent)s GROUP BY metric_date"
-            ),
-        ),
-    ),
     undated=True,
 )

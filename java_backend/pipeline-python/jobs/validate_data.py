@@ -12,6 +12,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from common.config import load_settings
 from common.db_clickhouse import create_clickhouse_client
 from common.db_mysql import create_mysql_engine, day_range, fetch_rows
+from common.job_report import LOAD, MISMATCH, UNKNOWN, reports_failure, write_report
 from common.logger import get_logger
 from common.payment_result import PaymentResult, latest_result, result_name
 from common.read_audit_validation import find_read_audit_mismatches
@@ -192,6 +193,7 @@ def find_institution_mismatches(
     return mismatches, {**mysql_t, **mysql_p, **mysql_r}
 
 
+@reports_failure(UNKNOWN)
 def main() -> None:
     parser = argparse.ArgumentParser(description="MySQL-ClickHouse 데이터 정합성 검증")
     parser.add_argument("--target-date", default=default_target_date(), help="검증 대상 날짜(YYYY-MM-DD)")
@@ -208,6 +210,7 @@ def main() -> None:
 
     result = latest_result(ch_client)
     if result is None:
+        write_report(LOAD)
         logger.warning("공개된 수납 통계가 없어 대조하지 못했습니다")
         sys.exit(1)
 
@@ -243,6 +246,7 @@ def main() -> None:
     ch_r_row = ch_client.query(CLICKHOUSE_READ_AUDIT_SQL, parameters={"target_date": args.target_date}).first_row
     mismatches.extend(find_read_audit_mismatches(mysql_r, {"read_count": ch_r_row[0], "user_count": ch_r_row[1]}))
 
+    write_report(MISMATCH if mismatches else None, checked_count=len(institutions), mismatch_count=len(mismatches))
     if mismatches:
         logger.warning("정합성 불일치 발견 (%s):\n%s", args.target_date, "\n".join(mismatches))
         sys.exit(1)
