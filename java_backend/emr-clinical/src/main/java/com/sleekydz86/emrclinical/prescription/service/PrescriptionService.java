@@ -21,12 +21,14 @@ import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionItemEntity;
 import com.sleekydz86.emrclinical.prescription.repository.PrescriptionRepository;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
+import com.sleekydz86.emrclinical.treatment.service.ClinicalCancelListener;
 import com.sleekydz86.emrclinical.treatment.service.TreatmentService;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import com.sleekydz86.emrclinical.types.PrescriptionType;
 import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import com.sleekydz86.core.audit.service.AuditService;
 import org.springframework.data.domain.Page;
@@ -59,6 +61,9 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     private final AuditService auditService;
     private final PlatformTransactionManager transactionManager;
     
+    @Autowired(required = false)
+    private List<ClinicalCancelListener> cancelListeners = List.of();
+
     @Value("${drug-info.api.validation.enabled:true}")
     private boolean drugValidationEnabled;
     
@@ -439,7 +444,7 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     }
 
     @Transactional
-    public void cancelPrescription(Long prescriptionId, String cancelReason) {
+    public void cancelPrescription(Long actorId, Long prescriptionId, String cancelReason) {
         MedicalActGuard.requireClinician();
         PrescriptionEntity prescription = getPrescriptionForUpdate(prescriptionId);
         if (prescription.isCancelled()) {
@@ -451,6 +456,14 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
             throw new BusinessException(e.getMessage());
         }
         prescriptionRepository.save(prescription);
+        cancelListeners.forEach(listener -> listener.prescriptionCancelled(actorId, prescriptionId, cancelReason));
+    }
+
+    @Transactional
+    public void lockWithTreatment(Long prescriptionId) {
+        treatmentService.lockStatus(prescriptionRepository.findTreatmentIdByIdAndInttCd(prescriptionId, TenantContext.requireTenantId())
+                .orElseThrow(() -> prescriptionNotFound(prescriptionId)));
+        getPrescriptionForUpdate(prescriptionId);
     }
 
     private PrescriptionEntity getPrescriptionForUpdate(Long prescriptionId) {

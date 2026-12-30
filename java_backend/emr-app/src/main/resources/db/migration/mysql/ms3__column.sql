@@ -71,6 +71,13 @@ CREATE INDEX idx_emp_hist_intt_emp_no ON employment_history (intt_cd, employee_n
 CREATE INDEX FKefdaf76hspx40fwary28wy4lx ON employment_history (department_id);
 
 -- ---
+-- account_suspension: 직원 정지 기록
+-- ---
+CREATE UNIQUE INDEX uk_account_suspension_active ON account_suspension (active_owner);
+CREATE INDEX idx_account_suspension_list ON account_suspension (intt_cd, suspended_at);
+CREATE INDEX idx_account_suspension_user ON account_suspension (user_id);
+
+-- ---
 -- user_activity_log: 직원 활동 기록
 -- ---
 CREATE INDEX FKfpiyp2jwuav16fleas03l46fm ON user_activity_log (user_id);
@@ -257,6 +264,50 @@ CREATE INDEX idx_consent_instances_corrects ON consent_instances (corrects_conse
 -- consent_signatures: 전자동의서 서명
 -- ---
 CREATE UNIQUE INDEX uk_consent_signatures_consent ON consent_signatures (consent_id);
+
+-- ---
+-- staff_signature: 직원 서명
+-- ---
+CREATE UNIQUE INDEX uk_staff_signature_version ON staff_signature (intt_cd, user_id, version_no);
+CREATE UNIQUE INDEX uk_staff_signature_active ON staff_signature (active_owner);
+CREATE UNIQUE INDEX uk_staff_signature_object ON staff_signature (object_key);
+CREATE INDEX idx_staff_signature_user ON staff_signature (user_id);
+
+-- ---
+-- medical_license: 의료인의 면허
+-- ---
+CREATE UNIQUE INDEX uk_medical_license_number ON medical_license (license_kind, license_number);
+CREATE UNIQUE INDEX uk_medical_license_professional ON medical_license (professional_id, license_kind);
+
+-- ---
+-- professional_account: 의료인과 로그인 계정의 연결
+-- ---
+CREATE UNIQUE INDEX uk_professional_account_active ON professional_account (active_user);
+CREATE INDEX idx_professional_account_professional ON professional_account (professional_id);
+CREATE INDEX idx_professional_account_user ON professional_account (user_id);
+CREATE INDEX idx_professional_account_list ON professional_account (link_status, link_id);
+
+-- ---
+-- medical_opinion: 의사소견서
+-- ---
+CREATE INDEX idx_medical_opinion_treatment ON medical_opinion (treatment_id);
+CREATE INDEX idx_medical_opinion_patient ON medical_opinion (patient_no);
+CREATE INDEX idx_medical_opinion_doctor ON medical_opinion (doctor_id);
+
+-- ---
+-- signed_document: 서명한 의료 문서
+-- ---
+CREATE UNIQUE INDEX uk_signed_document_version ON signed_document (intt_cd, document_kind, source_id, version_no);
+CREATE UNIQUE INDEX uk_signed_document_active ON signed_document (active_source);
+CREATE INDEX idx_signed_document_patient ON signed_document (patient_no);
+CREATE INDEX idx_signed_document_signature ON signed_document (signature_id);
+CREATE INDEX idx_signed_document_signer ON signed_document (signer_id);
+
+-- ---
+-- signed_document_file: 서명한 의료 문서 파일
+-- ---
+CREATE UNIQUE INDEX uk_signed_document_file_format ON signed_document_file (signed_id, file_format);
+CREATE UNIQUE INDEX uk_signed_document_file_object ON signed_document_file (object_key);
 
 -- ---
 -- diagnosis_certificate: 진단서
@@ -604,6 +655,12 @@ ALTER TABLE employment_history
     ADD CONSTRAINT FKh34rxitnvwfdm3dwup0ocjejl FOREIGN KEY (user_id) REFERENCES user (id);
 
 -- ---
+-- account_suspension_foreign_key: 직원 정지 기록 연결
+-- ---
+ALTER TABLE account_suspension
+    ADD CONSTRAINT fk_account_suspension_user FOREIGN KEY (user_id) REFERENCES user (id);
+
+-- ---
 -- user_activity_log_foreign_key: 직원 활동 기록 연결
 -- ---
 ALTER TABLE user_activity_log
@@ -702,6 +759,56 @@ ALTER TABLE prescription_item
 -- ---
 ALTER TABLE document_versions
     ADD CONSTRAINT fk_document_versions_document FOREIGN KEY (document_id) REFERENCES medical_documents (document_id);
+
+-- ---
+-- staff_signature_foreign_key: 직원 서명 연결
+-- ---
+ALTER TABLE staff_signature
+    ADD CONSTRAINT fk_staff_signature_user FOREIGN KEY (user_id) REFERENCES user (id);
+
+-- ---
+-- medical_professional_foreign_key: 의료인 연결
+-- ---
+ALTER TABLE medical_professional
+    ADD CONSTRAINT fk_medical_professional_creator FOREIGN KEY (created_by) REFERENCES user (id);
+
+-- ---
+-- medical_license_foreign_key: 의료인의 면허 연결
+-- ---
+ALTER TABLE medical_license
+    ADD CONSTRAINT fk_medical_license_professional FOREIGN KEY (professional_id) REFERENCES medical_professional (professional_id);
+ALTER TABLE medical_license
+    ADD CONSTRAINT fk_medical_license_verifier FOREIGN KEY (verified_by) REFERENCES user (id);
+
+-- ---
+-- professional_account_foreign_key: 의료인과 로그인 계정의 연결 연결
+-- ---
+ALTER TABLE professional_account
+    ADD CONSTRAINT fk_professional_account_professional FOREIGN KEY (professional_id) REFERENCES medical_professional (professional_id);
+ALTER TABLE professional_account
+    ADD CONSTRAINT fk_professional_account_user FOREIGN KEY (user_id) REFERENCES user (id);
+
+-- ---
+-- medical_opinion_foreign_key: 의사소견서 연결
+-- ---
+ALTER TABLE medical_opinion
+    ADD CONSTRAINT fk_medical_opinion_treatment FOREIGN KEY (treatment_id) REFERENCES treatments (treatment_id);
+ALTER TABLE medical_opinion
+    ADD CONSTRAINT fk_medical_opinion_doctor FOREIGN KEY (doctor_id) REFERENCES user (id);
+
+-- ---
+-- signed_document_foreign_key: 서명한 의료 문서 연결
+-- ---
+ALTER TABLE signed_document
+    ADD CONSTRAINT fk_signed_document_signature FOREIGN KEY (signature_id) REFERENCES staff_signature (signature_id);
+ALTER TABLE signed_document
+    ADD CONSTRAINT fk_signed_document_signer FOREIGN KEY (signer_id) REFERENCES user (id);
+
+-- ---
+-- signed_document_file_foreign_key: 서명한 의료 문서 파일 연결
+-- ---
+ALTER TABLE signed_document_file
+    ADD CONSTRAINT fk_signed_document_file_document FOREIGN KEY (signed_id) REFERENCES signed_document (signed_id);
 
 -- ---
 -- diagnosis_certificate_foreign_key: 진단서 연결

@@ -125,9 +125,9 @@ class UserApprovalInstitutionTest {
 
         // when then
         assertThrows(NotFoundException.class, () -> userService.retireUser(9L, 5L));
-        assertThrows(NotFoundException.class, () -> userService.deactivateUser(9L, 6L));
+        assertThrows(NotFoundException.class, () -> userService.retireUser(9L, 6L));
         verify(foreign, never()).retire();
-        verify(admin, never()).suspend();
+        verify(admin, never()).retire();
     }
 
     @Test
@@ -138,8 +138,8 @@ class UserApprovalInstitutionTest {
         UserEntity self = waiting("T001");
 
         // when then
-        assertThrows(ForbiddenException.class, () -> userService.deactivateUser(5L, 5L));
-        verify(self, never()).suspend();
+        assertThrows(ForbiddenException.class, () -> userService.retireUser(5L, 5L));
+        verify(self, never()).retire();
     }
 
     @Test
@@ -161,7 +161,7 @@ class UserApprovalInstitutionTest {
     }
 
     @Test
-    @DisplayName("직원 관리 담당자는 권한을 관리하는 담당자와 여러 병원 소속 직원의 계정을 바꾸거나 정지를 풀 수 없다")
+    @DisplayName("직원 관리 담당자는 권한을 관리하는 담당자와 여러 병원 소속 직원의 계정을 바꿀 수 없다")
     void staffManagerCannotTouchManagersOrSharedStaff() {
         // given
         enter(false);
@@ -175,9 +175,8 @@ class UserApprovalInstitutionTest {
 
         // when then
         assertThrows(ForbiddenException.class, () -> userService.retireUser(9L, 5L));
-        assertThrows(ForbiddenException.class, () -> userService.deactivateUser(9L, 7L));
-        assertThrows(ForbiddenException.class, () -> userService.activateUser(9L, 5L));
+        assertThrows(ForbiddenException.class, () -> userService.retireUser(9L, 7L));
         verify(manager, never()).retire();
-        verify(shared, never()).suspend();
+        verify(shared, never()).retire();
     }
 }

@@ -777,6 +777,64 @@ class CrossInstitutionAccessMySqlTest {
         }
     }
 
+    @Test
+    @DisplayName("의료 문서 목록과 발급 이력은 문서마다 정한 역할만 실제 요청으로 열 수 있고 소견서 작성과 문서 취소는 간호사와 약사와 원무에게 403 이다")
+    void medicalDocumentsFollowRole() throws Exception {
+        // given
+        seedWork();
+        Map<String, String> tokens = tokensByRole();
+        Map<String, Set<String>> allowed = new LinkedHashMap<>();
+        allowed.put("/api/medical-documents?kind=PRESCRIPTION", Set.of("DOCTOR", "NURSE", "PHARMACIST", "ADMIN"));
+        allowed.put("/api/medical-documents?kind=OPINION", Set.of("DOCTOR", "NURSE", "STAFF", "ADMIN"));
+        allowed.put("/api/medical-documents?kind=CERTIFICATE", Set.of("DOCTOR", "NURSE", "STAFF", "ADMIN"));
+        allowed.put("/api/medical-documents/history", Set.of("DOCTOR", "NURSE", "PHARMACIST", "STAFF", "ADMIN"));
+
+        for (Map.Entry<String, Set<String>> each : allowed.entrySet()) {
+            for (Map.Entry<String, String> token : tokens.entrySet()) {
+                // when
+                HttpResponse<String> response = get(each.getKey(), token.getValue());
+
+                // then
+                assertThat(response.statusCode()).as(each.getKey() + " " + token.getKey())
+                        .isEqualTo(each.getValue().contains(token.getKey()) ? 200 : 403);
+                assertThat(response.body()).doesNotContain(OTHER_NAME);
+            }
+        }
+        for (Map.Entry<String, String> token : tokens.entrySet()) {
+            if (!Set.of("DOCTOR", "ADMIN").contains(token.getKey())) {
+                assertThat(send("/api/opinions?treatmentId=1", token.getValue(), "{\"diagnosis\":\"감기\",\"diagnosisKind\":\"FINAL\",\"content\":\"양호\"}").statusCode())
+                        .as("소견서 작성 " + token.getKey()).isEqualTo(403);
+                assertThat(send("/api/signed-documents/1/cancel", token.getValue(), "{\"reason\":\"잘못 발급\"}").statusCode())
+                        .as("문서 취소 " + token.getKey()).isEqualTo(403);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("면허 승인과 끝내기와 상태 변경은 시스템 관리자만 되고 본인 확인은 의사와 모든 권한을 가진 시스템 관리자 말고는 403 이다")
+    void licenseFollowsRole() throws Exception {
+        // given
+        seedWork();
+
+        for (Map.Entry<String, String> token : tokensByRole().entrySet()) {
+            boolean admin = token.getKey().equals("ADMIN");
+            boolean doctor = token.getKey().equals("DOCTOR");
+
+            // when then
+            assertThat(get("/api/license-links", token.getValue()).statusCode()).as("목록 " + token.getKey()).isEqualTo(admin ? 200 : 403);
+            assertThat(get("/api/my-license", token.getValue()).statusCode()).as("내 면허 " + token.getKey()).isEqualTo(doctor || admin ? 204 : 403);
+            if (!admin) {
+                assertThat(send("/api/license-links/1/approve", token.getValue(), "{}").statusCode()).as("승인 " + token.getKey()).isEqualTo(403);
+                assertThat(send("/api/license-links/1/close", token.getValue(), "{\"reason\":\"확인 필요\"}").statusCode())
+                        .as("끝내기 " + token.getKey()).isEqualTo(403);
+            }
+            if (!doctor && !admin) {
+                assertThat(send("/api/my-license/1/confirm", token.getValue(), "{\"password\":\"Sign!2345\"}").statusCode())
+                        .as("본인 확인 " + token.getKey()).isEqualTo(403);
+            }
+        }
+    }
+
     private int excelRows(String path, String token) throws Exception {
         HttpResponse<byte[]> response = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path))
                 .header("Authorization", "Bearer " + token).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
@@ -5804,7 +5862,7 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(other).isEqualTo(403);
         assertThat(List.of(stopped, retired)).containsOnly(200);
         assertThat(whileStopped).isEqualTo(401);
-        assertThat(grantWhileStopped).isEqualTo(400);
+        assertThat(grantWhileStopped).as("정지한 병원의 소속이 없어진다").isEqualTo(404);
         assertThat(kept).containsExactly("PARKING_VIEW");
         assertThat(activePermissions(nurse)).isEmpty();
     }

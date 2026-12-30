@@ -80,6 +80,9 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     @Value("${clinical.integration.auto-complete-reservation-on-treatment-complete:true}")
     private boolean autoCompleteReservationOnTreatmentComplete;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private List<ClinicalCancelListener> cancelListeners = List.of();
+
     @Transactional
     public TreatmentEntity createTreatment(TreatmentCreateRequest request) {
 
@@ -498,6 +501,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         treatmentRepository.save(treatment);
         auditService.logAuditRequired(actorId, "UPDATE", "Treatment", String.valueOf(treatmentId),
                 "진행", "취소 사유 " + reason, null, null);
+        cancelListeners.forEach(listener -> listener.treatmentCancelled(actorId, treatmentId, reason));
 
         eventPublisher.publish(new TreatmentCancelledEvent(
                 treatment.getTreatmentId(),

@@ -16,6 +16,7 @@ import com.sleekydz86.emrclinical.diagnosis.repository.DiagnosisCertificateRepos
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.diagnosis.numbering.DiagnosisCertificateNumberIssuer;
+import com.sleekydz86.emrclinical.treatment.service.ClinicalCancelListener;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -39,6 +41,9 @@ public class DiagnosisCertificateService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.sleekydz86.core.event.publisher.EventPublisher eventPublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private List<ClinicalCancelListener> cancelListeners = List.of();
 
     @Transactional
     public DiagnosisCertificateEntity issue(Long userId, DiagnosisCertificateCreateRequest request) {
@@ -122,17 +127,22 @@ public class DiagnosisCertificateService {
     }
 
     @Transactional
+    public DiagnosisCertificateEntity lock(Long certificateId) {
+        return certificateRepository.findByIdAndInttCdForUpdate(certificateId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다: " + certificateId));
+    }
+
+    @Transactional
     public void revoke(Long actorId, Long certificateId, String reason) {
         String revokeReason = CancelReason.require(reason);
-        DiagnosisCertificateEntity certificate = certificateRepository
-                .findByIdAndInttCdForUpdate(certificateId, TenantContext.requireTenantId())
-                .orElseThrow(() -> new NotFoundException("진단서를 찾을 수 없습니다: " + certificateId));
+        DiagnosisCertificateEntity certificate = lock(certificateId);
         if (certificate.getStatus() == DiagnosisCertificateEntity.CertificateStatus.REVOKED) {
             return;
         }
         certificate.revoke();
         auditService.logAuditRequired(actorId, "UPDATE", "DiagnosisCertificate", String.valueOf(certificateId),
                 "발급", "폐기 사유 " + revokeReason, null, null);
+        cancelListeners.forEach(listener -> listener.certificateRevoked(actorId, certificateId, revokeReason));
         if (eventPublisher != null) {
             eventPublisher.publish(new com.sleekydz86.core.event.domain.DiagnosisCertificateRevokedEvent(
                     certificate.getInttCd(), certificate.getCertificateId(), certificate.getCertificateNumber()));

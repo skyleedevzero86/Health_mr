@@ -46,6 +46,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -66,6 +67,7 @@ abstract class ConsistencyMySqlTestSupport {
     static final String OTHER = "T002";
     private static final long HOLD_MILLIS = 1500;
     private static int sequence = 100;
+    private static List<String> installedTables;
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4");
 
@@ -125,6 +127,12 @@ abstract class ConsistencyMySqlTestSupport {
                 }
             }
             JdbcTemplate setup = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            installedTables = filledTables(setup);
+            seed(setup);
+        }
+    }
+
+    private static void seed(JdbcTemplate setup) {
             setup.update("INSERT INTO department (department_code, department_name, department_type) VALUES ('INTERNAL', '내과', 'CLINICAL')");
             for (String institution : List.of(HOME, OTHER)) {
                 setup.update("INSERT INTO institution (institution_code, institution_name, is_active, intt_cd) VALUES (?, ?, true, ?)",
@@ -135,12 +143,31 @@ abstract class ConsistencyMySqlTestSupport {
             }
             setup.update("INSERT INTO user_institution (user_id, institution_id, is_primary) "
                     + "SELECT u.id, i.institution_id, true FROM `user` u JOIN institution i ON i.institution_code = u.intt_cd");
+    }
+
+    private static List<String> filledTables(JdbcTemplate setup) {
+        List<String> tables = setup.queryForList("SELECT table_name FROM information_schema.tables "
+                + "WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'", String.class);
+        return setup.queryForList(tables.stream()
+                .map(table -> "(SELECT '" + table + "' FROM `" + table + "` LIMIT 1)")
+                .collect(Collectors.joining(" UNION ALL ")), String.class);
+    }
+
+    private static void startClean() throws Exception {
+        try (Connection connection = MYSQL.adminConnection()) {
+            JdbcTemplate setup = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            setup.execute("SET FOREIGN_KEY_CHECKS = 0");
+            filledTables(setup).stream().filter(table -> !installedTables.contains(table))
+                    .forEach(table -> setup.update("DELETE FROM `" + table + "`"));
+            setup.execute("SET FOREIGN_KEY_CHECKS = 1");
+            seed(setup);
         }
     }
 
     @BeforeEach
     @SuppressWarnings("unchecked")
-    void enterHome() {
+    void enterHome() throws Exception {
+        startClean();
         jdbc = new JdbcTemplate(dataSource);
         Mockito.when(redisTemplate.opsForValue()).thenReturn(Mockito.mock(ValueOperations.class));
         enter(HOME);
@@ -164,6 +191,16 @@ abstract class ConsistencyMySqlTestSupport {
 
     Long doctor() {
         return jdbc.queryForObject("SELECT id FROM `user` WHERE login_id = ?", Long.class, "doctor-" + TenantContext.getTenantId());
+    }
+
+    void license(Long userId, String number) {
+        jdbc.update("INSERT INTO medical_professional (created_at) VALUES (NOW(6))");
+        jdbc.update("INSERT INTO medical_license (professional_id, license_kind, license_number, license_status, verified_at, verified_by, "
+                + "created_at, updated_at) SELECT MAX(professional_id), 'DOCTOR', ?, 'VALID', NOW(6), ?, NOW(6), NOW(6) FROM medical_professional",
+                number, userId);
+        jdbc.update("INSERT INTO professional_account (intt_cd, professional_id, user_id, link_status, active_user, requested_at, "
+                + "self_confirmed_at, decided_by, decided_at) SELECT ?, MAX(professional_id), ?, 'APPROVED', ?, NOW(6), NOW(6), ?, NOW(6) "
+                + "FROM medical_professional", TenantContext.getTenantId(), userId, userId, userId);
     }
 
     Long patient() {

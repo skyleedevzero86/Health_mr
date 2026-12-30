@@ -91,6 +91,9 @@ public class FinancePermissionService {
         requireGrantable(targetUserId);
         requireReason(reason);
         userQuery.lockMembership(targetUserId, institution);
+        if (!belongs(targetUserId, institution) || userQuery.lockActiveRole(targetUserId).isEmpty()) {
+            throw new BusinessException("사용 중인 직원에게만 권한을 줄 수 있습니다.");
+        }
         if (STAFF_DUTIES.contains(permission) && hasRole(targetUserId, RoleType.STAFF)) {
             throw new BusinessException("원무 직원이 이미 할 수 있는 업무입니다.");
         }
@@ -153,7 +156,17 @@ public class FinancePermissionService {
 
     @Transactional
     public void revokeAll(Long actorId, Long userId, String reason) {
-        for (FinancePermissionGrant grant : grantRepository.findByUserIdAndActiveMarkerOrderByGrantId(userId, 1)) {
+        revokeEach(actorId, grantRepository.findByUserIdAndActiveMarkerOrderByGrantId(userId, 1), reason);
+    }
+
+    @Transactional
+    public void revokeIn(Long actorId, Long userId, String institution, String reason) {
+        revokeEach(actorId, grantRepository.findByUserIdAndActiveMarkerOrderByGrantId(userId, 1).stream()
+                .filter(grant -> institution.equals(grant.getInstitutionCode())).toList(), reason);
+    }
+
+    private void revokeEach(Long actorId, List<FinancePermissionGrant> grants, String reason) {
+        for (FinancePermissionGrant grant : grants) {
             if (grantRepository.revokeIfActive(grant.getGrantId(), grant.getInstitutionCode(), actorId, LocalDateTime.now()) == 1) {
                 auditService.logAuditRequired(actorId, "UPDATE", "FinancePermissionGrant", String.valueOf(grant.getGrantId()),
                         snapshot(grant, true, null), snapshot(grant, false, reason), null, null);

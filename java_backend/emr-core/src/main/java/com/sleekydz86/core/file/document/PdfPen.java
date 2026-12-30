@@ -2,8 +2,11 @@ package com.sleekydz86.core.file.document;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType0Font;
+import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
+import org.apache.pdfbox.util.Matrix;
 import org.springframework.core.io.ClassPathResource;
 
 import java.io.File;
@@ -77,6 +80,24 @@ final class PdfPen {
             }
             baseline -= size * LEADING;
         }
+    }
+
+    void stamp(PDPageContentStream target, String mark, PDRectangle page) throws IOException {
+        float size = Math.min(44, page.getWidth() * 0.85f / width(mark, 1));
+        PDExtendedGraphicsState faint = new PDExtendedGraphicsState();
+        faint.setNonStrokingAlphaConstant(0.28f);
+        target.saveGraphicsState();
+        target.setGraphicsStateParameters(faint);
+        target.setNonStrokingColor(0.8f, 0.1f, 0.1f);
+        for (float height : new float[]{0.72f, 0.4f}) {
+            target.beginText();
+            target.setFont(font, size);
+            target.setTextMatrix(Matrix.getRotateInstance(Math.toRadians(20),
+                    (page.getWidth() - width(mark, size) * 0.94f) / 2, page.getHeight() * height - size));
+            target.showText(mark);
+            target.endText();
+        }
+        target.restoreGraphicsState();
     }
 
     List<String> wrap(String text, float size, float limit) throws IOException {

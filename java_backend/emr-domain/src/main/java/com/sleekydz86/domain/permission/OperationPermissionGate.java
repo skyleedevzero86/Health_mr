@@ -50,4 +50,8 @@ public class OperationPermissionGate {
     public void revokeAll(Long actorId, Long userId, String reason) {
         policies.ifAvailable(policy -> policy.revokeAll(actorId, userId, reason));
     }
+
+    public void revokeIn(Long actorId, Long userId, String institution, String reason) {
+        policies.ifAvailable(policy -> policy.revokeIn(actorId, userId, institution, reason));
+    }
 }

@@ -58,6 +58,11 @@ class DocumentServiceTest {
     void setUp() {
         DocumentObjectStorage storage = new DocumentObjectStorage() {
             @Override
+            public void delete(String objectKey) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public void put(String objectKey, byte[] content, String contentType) {
                 if (files.containsKey(objectKey)) {
                     throw new BusinessException("덮어쓰기 금지");

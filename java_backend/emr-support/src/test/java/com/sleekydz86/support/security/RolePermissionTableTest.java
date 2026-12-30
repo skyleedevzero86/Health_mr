@@ -72,6 +72,7 @@ class RolePermissionTableTest {
             Map.entry("Holiday", HolidayController.class),
             Map.entry("Recess", RecessController.class),
             Map.entry("User", UserController.class),
+            Map.entry("AccountSuspension", com.sleekydz86.domain.user.controller.AccountSuspensionController.class),
             Map.entry("Treatment", TreatmentController.class),
             Map.entry("Prescription", PrescriptionController.class)
     );
@@ -113,6 +114,7 @@ class RolePermissionTableTest {
             "User,getUsersByRole,STAFF,true", "User,getUsersByRole,PHARMACIST,false",
             "User,changeDepartment,ADMIN,true", "User,changeDepartment,STAFF,true",
             "User,changeDepartment,NURSE,false", "User,deleteUser,STAFF,false",
+            "AccountSuspension,list,STAFF,true", "AccountSuspension,list,NURSE,false", "AccountSuspension,explain,DOCTOR,false",
             "Treatment,exportTreatmentsToExcel,DOCTOR,true", "Treatment,exportTreatmentsToExcel,NURSE,true",
             "Treatment,exportTreatmentsToExcel,ADMIN,true", "Treatment,exportTreatmentsToExcel,STAFF,false",
             "Treatment,exportTreatmentsToExcel,PHARMACIST,false",
@@ -160,7 +162,8 @@ class RolePermissionTableTest {
         }
 
         // then
-        assertThat(open).containsExactlyInAnyOrder("Holiday.list", "Recess.list", "User.updateUser", "User.changePassword");
+        assertThat(open).containsExactlyInAnyOrder("Holiday.list", "Recess.list", "User.updateUser", "User.changePassword",
+                "User.getMyProfile", "User.withdraw");
     }
 
     private MockMvc userMvc(UserService userService, Long actorId) {
@@ -176,7 +179,7 @@ class RolePermissionTableTest {
                 return actorId;
             }
         };
-        return MockMvcBuilders.standaloneSetup(new UserController(userService))
+        return MockMvcBuilders.standaloneSetup(new UserController(userService, mock(com.sleekydz86.domain.user.service.AccountSuspensionService.class)))
                 .setCustomArgumentResolvers(authUser)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();

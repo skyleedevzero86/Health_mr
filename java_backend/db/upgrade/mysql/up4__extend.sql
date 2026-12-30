@@ -1257,3 +1257,268 @@ SET @widen_column = IF(
 PREPARE widen_column_statement FROM @widen_column;
 EXECUTE widen_column_statement;
 DEALLOCATE PREPARE widen_column_statement;
+
+-- ---
+-- create_staff_signature_table: 의사가 등록한 자기 서명의 이력을 담는 표를 만든다
+-- 더한 날 2026년 12월 30일
+-- 바꾸는 것은 새 표 하나이고 있던 표와 자료는 바뀌지 않는다
+-- 먼저 직원 표가 있어야 한다
+-- 표가 이미 있으면 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS staff_signature (
+    signature_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '서명 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '기관 코드',
+    user_id BIGINT NOT NULL COMMENT '서명 주인',
+    version_no INT NOT NULL COMMENT '서명 판',
+    method VARCHAR(10) NOT NULL COMMENT 'DRAW 는 직접 그림 UPLOAD 는 사진',
+    object_key VARCHAR(300) NOT NULL COMMENT '저장소 안의 파일 위치',
+    sha256 CHAR(64) NOT NULL COMMENT '서명 그림의 SHA-256 값',
+    size_bytes INT NOT NULL COMMENT '서명 그림 크기',
+    active_owner VARCHAR(40) DEFAULT NULL COMMENT '지금 쓰는 서명만 채우는 값',
+    created_at DATETIME(6) NOT NULL COMMENT '등록한 시각',
+    ended_at DATETIME(6) DEFAULT NULL COMMENT '바꾸거나 멈춘 시각',
+    end_reason VARCHAR(10) DEFAULT NULL COMMENT 'CHANGED 는 변경 STOPPED 는 사용 중지',
+    PRIMARY KEY (signature_id),
+    UNIQUE INDEX uk_staff_signature_version (intt_cd, user_id, version_no),
+    UNIQUE INDEX uk_staff_signature_active (active_owner),
+    UNIQUE INDEX uk_staff_signature_object (object_key),
+    INDEX idx_staff_signature_user (user_id),
+    CONSTRAINT fk_staff_signature_user FOREIGN KEY (user_id) REFERENCES user (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '직원 서명';
+
+-- ---
+-- create_account_suspension_table: 직원을 정지한 사유와 날짜와 처리한 사람을 담는 표를 만든다
+-- 더한 날 2026년 12월 30일
+-- 바꾸는 것은 새 표 하나이고 있던 표와 자료는 바뀌지 않는다
+-- 먼저 직원 표가 있어야 한다
+-- 전에 정지한 직원은 사유를 알 수 없어 채우지 않는다
+-- 표가 이미 있으면 넘어간다
+-- ---
+CREATE TABLE IF NOT EXISTS account_suspension (
+    suspension_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '정지 기록 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '정지한 기관 코드',
+    user_id BIGINT NOT NULL COMMENT '정지된 직원',
+    reason VARCHAR(20) NOT NULL COMMENT 'LEAVE 는 휴직 TRANSFER 는 타 병원 이직 WITHDRAWAL 은 본인 탈퇴 OTHER 는 기타',
+    note VARCHAR(200) DEFAULT NULL COMMENT '참고 내용',
+    scope VARCHAR(20) NOT NULL COMMENT 'ACCOUNT 는 계정 전체 INSTITUTION 은 이 병원만',
+    was_primary BIT(1) NOT NULL COMMENT '정지 전에 대표 병원이었는지',
+    employee_no VARCHAR(30) DEFAULT NULL COMMENT '정지할 때 쓰던 사원번호',
+    active_owner VARCHAR(40) DEFAULT NULL COMMENT '정지 중인 기록만 채우는 값',
+    suspended_at DATETIME(6) NOT NULL COMMENT '정지한 시각',
+    suspended_by BIGINT NOT NULL COMMENT '정지를 처리한 사람',
+    ended_at DATETIME(6) DEFAULT NULL COMMENT '정지가 끝난 시각',
+    ended_by BIGINT DEFAULT NULL COMMENT '정지를 끝낸 사람',
+    end_kind VARCHAR(20) DEFAULT NULL COMMENT 'RETURNED 는 복귀 RETIRED 는 퇴직',
+    new_employee_no VARCHAR(30) DEFAULT NULL COMMENT '복귀하며 새로 받은 사원번호',
+    PRIMARY KEY (suspension_id),
+    UNIQUE INDEX uk_account_suspension_active (active_owner),
+    INDEX idx_account_suspension_list (intt_cd, suspended_at),
+    INDEX idx_account_suspension_user (user_id),
+    CONSTRAINT fk_account_suspension_user FOREIGN KEY (user_id) REFERENCES user (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '직원 정지 기록';
+
+-- ---
+-- add_user_license_number: 직원 표에 의사 면허번호 칸을 더한다
+-- 더한 날짜 2026-12-30
+-- 바꾸는 것은 비워 둘 수 있는 칸 하나뿐이고 있던 직원 자료는 그대로 둔다
+-- 먼저 직원 표가 있어야 한다
+-- 여러 번 실행해도 결과가 같다
+-- ---
+SET @column_count := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'user' AND column_name = 'license_number');
+SET @statement := IF(@column_count = 0, 'ALTER TABLE user ADD COLUMN license_number VARCHAR(20) NULL COMMENT ''의사 면허번호''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- ---
+-- create_signed_document_tables: 서명한 의료 문서와 그 파일을 담는 표 둘을 만든다
+-- 더한 날짜 2026-12-30
+-- 바꾸는 것은 새 표 둘뿐이고 있던 표와 자료는 그대로 둔다
+-- 먼저 직원 표와 직원 서명 표가 있어야 한다
+-- 여러 번 실행해도 결과가 같다
+-- ---
+CREATE TABLE IF NOT EXISTS signed_document (
+    signed_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '서명 문서 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '기관 코드',
+    document_kind VARCHAR(20) NOT NULL COMMENT 'PRESCRIPTION 은 처방전 OPINION 은 의사소견서 CERTIFICATE 는 진단서',
+    source_id BIGINT NOT NULL COMMENT '처방 번호나 소견서 번호나 진단서 번호',
+    version_no INT NOT NULL COMMENT '문서 판',
+    patient_no BIGINT NOT NULL COMMENT '환자 번호',
+    status VARCHAR(12) NOT NULL COMMENT 'ISSUED 는 발급 SUPERSEDED 는 새 판으로 바뀜 CANCELLED 는 취소',
+    active_source VARCHAR(60) DEFAULT NULL COMMENT '지금 유효한 문서만 채우는 값',
+    content_sha256 CHAR(64) NOT NULL COMMENT '서명한 내용의 SHA-256 값',
+    sign_method VARCHAR(12) NOT NULL COMMENT 'IMAGE 는 그림 서명이며 인증서 전자서명이 아님',
+    signature_id BIGINT NOT NULL COMMENT '발급할 때 쓴 서명',
+    signer_id BIGINT NOT NULL COMMENT '서명한 의사',
+    signer_name VARCHAR(50) NOT NULL COMMENT '발급 당시 의사 이름',
+    license_number VARCHAR(20) NOT NULL COMMENT '발급 당시 면허번호',
+    institution_name VARCHAR(100) NOT NULL COMMENT '발급 당시 병원 이름',
+    institution_address VARCHAR(200) DEFAULT NULL COMMENT '발급 당시 병원 주소',
+    institution_tel VARCHAR(20) DEFAULT NULL COMMENT '발급 당시 병원 전화번호',
+    signed_at DATETIME(6) NOT NULL COMMENT '서명한 시각',
+    ended_at DATETIME(6) DEFAULT NULL COMMENT '취소하거나 새 판으로 바뀐 시각',
+    ended_by BIGINT DEFAULT NULL COMMENT '취소하거나 새 판을 만든 사람',
+    cancel_reason VARCHAR(200) DEFAULT NULL COMMENT '취소 사유',
+    PRIMARY KEY (signed_id),
+    UNIQUE INDEX uk_signed_document_version (intt_cd, document_kind, source_id, version_no),
+    UNIQUE INDEX uk_signed_document_active (active_source),
+    INDEX idx_signed_document_patient (patient_no),
+    INDEX idx_signed_document_signature (signature_id),
+    INDEX idx_signed_document_signer (signer_id),
+    CONSTRAINT fk_signed_document_signature FOREIGN KEY (signature_id) REFERENCES staff_signature (signature_id),
+    CONSTRAINT fk_signed_document_signer FOREIGN KEY (signer_id) REFERENCES user (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '서명한 의료 문서';
+
+CREATE TABLE IF NOT EXISTS signed_document_file (
+    file_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '파일 번호',
+    signed_id BIGINT NOT NULL COMMENT '서명 문서 번호',
+    file_format VARCHAR(10) NOT NULL COMMENT 'PDF 는 발급 원본 DOCX 와 HWP 는 서명 없는 편집용 사본',
+    object_key VARCHAR(300) NOT NULL COMMENT '저장소 안의 파일 위치',
+    sha256 CHAR(64) NOT NULL COMMENT '파일의 SHA-256 값',
+    size_bytes INT NOT NULL COMMENT '파일 크기',
+    PRIMARY KEY (file_id),
+    UNIQUE INDEX uk_signed_document_file_format (signed_id, file_format),
+    UNIQUE INDEX uk_signed_document_file_object (object_key),
+    CONSTRAINT fk_signed_document_file_document FOREIGN KEY (signed_id) REFERENCES signed_document (signed_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '서명한 의료 문서 파일';
+
+-- ---
+-- create_medical_opinion_table: 의사소견서를 담는 표를 만든다
+-- 더한 날짜 2026-12-30
+-- 바꾸는 것은 새 표 하나뿐이고 있던 표와 자료는 그대로 둔다
+-- 먼저 진료 표와 직원 표가 있어야 한다
+-- 여러 번 실행해도 결과가 같다
+-- ---
+CREATE TABLE IF NOT EXISTS medical_opinion (
+    opinion_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '소견서 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '기관 코드',
+    treatment_id BIGINT NOT NULL COMMENT '진료 번호',
+    patient_no BIGINT NOT NULL COMMENT '환자 번호',
+    doctor_id BIGINT NOT NULL COMMENT '작성한 의사',
+    diagnosis VARCHAR(200) NOT NULL COMMENT '병명',
+    content TEXT NOT NULL COMMENT '소견',
+    diagnosis_kind VARCHAR(10) NOT NULL COMMENT 'CLINICAL 은 임상적 FINAL 은 최종',
+    onset_date DATE DEFAULT NULL COMMENT '발병일',
+    admission_from DATE DEFAULT NULL COMMENT '입원 시작일',
+    admission_to DATE DEFAULT NULL COMMENT '입원 종료일',
+    visit_from DATE DEFAULT NULL COMMENT '통원 시작일',
+    visit_to DATE DEFAULT NULL COMMENT '통원 종료일',
+    device_name VARCHAR(100) DEFAULT NULL COMMENT '보조기명',
+    device_from DATE DEFAULT NULL COMMENT '보조기 사용 시작일',
+    device_to DATE DEFAULT NULL COMMENT '보조기 사용 종료일',
+    submit_to VARCHAR(100) DEFAULT NULL COMMENT '제출처',
+    note TEXT DEFAULT NULL COMMENT '참고사항',
+    revision_no INT NOT NULL COMMENT '고칠 때마다 하나씩 느는 번호',
+    created_at DATETIME(6) NOT NULL COMMENT '작성한 시각',
+    updated_at DATETIME(6) NOT NULL COMMENT '마지막으로 고친 시각',
+    PRIMARY KEY (opinion_id),
+    INDEX idx_medical_opinion_treatment (treatment_id),
+    INDEX idx_medical_opinion_patient (patient_no),
+    INDEX idx_medical_opinion_doctor (doctor_id),
+    CONSTRAINT fk_medical_opinion_treatment FOREIGN KEY (treatment_id) REFERENCES treatments (treatment_id),
+    CONSTRAINT fk_medical_opinion_doctor FOREIGN KEY (doctor_id) REFERENCES user (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '의사소견서';
+
+-- ---
+-- create_medical_professional_tables: 의료인과 면허와 로그인 계정의 연결을 담는 표 셋을 만들고 직원 표의 면허번호를 옮긴다
+-- 더한 날짜 2026-12-30
+-- 바꾸는 것은 새 표 셋뿐이다 직원 표의 면허번호 칸은 되돌릴 때를 위해 지우지 않으며 이제 앱이 읽지 않는다
+-- 먼저 직원 표에 면허번호 칸이 있어야 한다
+-- 같은 면허번호를 쓰는 직원이 둘 이상이거나 어느 병원 직원인지 모르면 새 표를 만들기 전에 멈춘다 그때는 사람이 먼저 확인한다
+-- 옮긴 면허는 확인 전이고 연결은 요청 상태라 본인 확인과 관리자 승인 뒤에 서명할 수 있다
+-- 여러 번 실행해도 결과가 같다
+-- ---
+-- 1. 같은 면허번호가 있으면 없는 표를 읽게 해서 멈춘다
+SET @duplicate_count := (SELECT COUNT(*) FROM (SELECT TRIM(license_number) AS number FROM user
+    WHERE TRIM(license_number) <> '' GROUP BY TRIM(license_number) HAVING COUNT(*) > 1) duplicated);
+SET @statement := IF(@duplicate_count > 0, 'SELECT 1 FROM duplicate_license_number_needs_check', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- 2. 병원을 모르는 직원에게 면허번호가 있으면 멈춘다
+SET @homeless_count := (SELECT COUNT(*) FROM user u WHERE TRIM(u.license_number) <> '' AND COALESCE(u.intt_cd,
+    (SELECT MIN(i.institution_code) FROM user_institution ui JOIN institution i ON i.institution_id = ui.institution_id
+     WHERE ui.user_id = u.id)) IS NULL);
+SET @statement := IF(@homeless_count > 0, 'SELECT 1 FROM license_holder_without_institution', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- 3. 새 표를 만든다
+CREATE TABLE IF NOT EXISTS medical_professional (
+    professional_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '의료인 번호이고 로그인 계정이 바뀌어도 그대로다',
+    created_at DATETIME(6) NOT NULL COMMENT '만든 시각',
+    created_by BIGINT DEFAULT NULL COMMENT '만든 사람이고 옮겨 온 자료는 비어 있다',
+    PRIMARY KEY (professional_id),
+    CONSTRAINT fk_medical_professional_creator FOREIGN KEY (created_by) REFERENCES user (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '의료인';
+
+CREATE TABLE IF NOT EXISTS medical_license (
+    license_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '면허 기록 번호',
+    professional_id BIGINT NOT NULL COMMENT '면허 주인인 의료인',
+    license_kind VARCHAR(20) NOT NULL COMMENT 'DOCTOR 는 의사 DENTIST 는 치과의사 KOREAN_MEDICINE 은 한의사',
+    license_number VARCHAR(20) NOT NULL COMMENT '면허번호',
+    license_status VARCHAR(12) NOT NULL COMMENT 'VALID 는 유효 SUSPENDED 는 자격정지 REVOKED 는 취소이고 퇴사와 관계없다',
+    issued_on DATE DEFAULT NULL COMMENT '면허 발급일',
+    verified_at DATETIME(6) DEFAULT NULL COMMENT '관리자가 면허증을 보고 확인한 시각',
+    verified_by BIGINT DEFAULT NULL COMMENT '확인한 관리자',
+    created_at DATETIME(6) NOT NULL COMMENT '등록한 시각',
+    updated_at DATETIME(6) NOT NULL COMMENT '마지막으로 바뀐 시각',
+    PRIMARY KEY (license_id),
+    UNIQUE INDEX uk_medical_license_number (license_kind, license_number),
+    UNIQUE INDEX uk_medical_license_professional (professional_id, license_kind),
+    CONSTRAINT fk_medical_license_professional FOREIGN KEY (professional_id) REFERENCES medical_professional (professional_id),
+    CONSTRAINT fk_medical_license_verifier FOREIGN KEY (verified_by) REFERENCES user (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '의료인의 면허';
+
+CREATE TABLE IF NOT EXISTS professional_account (
+    link_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '연결 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '연결을 요청한 기관 코드',
+    professional_id BIGINT NOT NULL COMMENT '의료인 번호',
+    user_id BIGINT NOT NULL COMMENT '로그인 계정',
+    link_status VARCHAR(12) NOT NULL COMMENT 'REQUESTED 는 요청 APPROVED 는 승인 REJECTED 는 거절 ENDED 는 끝남',
+    active_user BIGINT DEFAULT NULL COMMENT '요청 중이거나 승인된 연결만 채우는 계정 번호',
+    requested_by BIGINT DEFAULT NULL COMMENT '요청한 사람이고 옮겨 온 자료는 비어 있다',
+    requested_at DATETIME(6) NOT NULL COMMENT '요청한 시각',
+    self_confirmed_at DATETIME(6) DEFAULT NULL COMMENT '본인이 비밀번호로 확인한 시각',
+    decided_by BIGINT DEFAULT NULL COMMENT '승인하거나 거절하거나 끝낸 사람',
+    decided_at DATETIME(6) DEFAULT NULL COMMENT '승인하거나 거절하거나 끝낸 시각',
+    decide_reason VARCHAR(200) DEFAULT NULL COMMENT '거절하거나 끝낸 사유',
+    PRIMARY KEY (link_id),
+    UNIQUE INDEX uk_professional_account_active (active_user),
+    INDEX idx_professional_account_professional (professional_id),
+    INDEX idx_professional_account_user (user_id),
+    INDEX idx_professional_account_list (link_status, link_id),
+    CONSTRAINT fk_professional_account_professional FOREIGN KEY (professional_id) REFERENCES medical_professional (professional_id),
+    CONSTRAINT fk_professional_account_user FOREIGN KEY (user_id) REFERENCES user (id),
+    CONSTRAINT chk_professional_account_active CHECK (((link_status IN ('REQUESTED', 'APPROVED')) = (active_user IS NOT NULL))),
+    CONSTRAINT chk_professional_account_approved CHECK (((link_status <> 'APPROVED') OR ((self_confirmed_at IS NOT NULL) AND (decided_by IS NOT NULL) AND (decided_at IS NOT NULL))))
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '의료인과 로그인 계정의 연결';
+
+-- 4. 아직 옮기지 않은 면허번호마다 의료인을 하나씩 만든다
+-- 넣는 문장 셋은 함께 확정된다 도중에 오류가 나면 ROLLBACK 을 먼저 실행한 뒤 원인을 고친다
+START TRANSACTION;
+SET @professional_base := (SELECT COALESCE(MAX(professional_id), 0) FROM medical_professional);
+INSERT INTO medical_professional (professional_id, created_at)
+SELECT @professional_base + u.id, NOW(6) FROM user u
+WHERE TRIM(u.license_number) <> ''
+  AND NOT EXISTS (SELECT 1 FROM medical_license l WHERE l.license_kind = 'DOCTOR' AND l.license_number = CONVERT(TRIM(u.license_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci)
+  AND NOT EXISTS (SELECT 1 FROM professional_account a WHERE a.user_id = u.id);
+
+-- 5. 면허를 확인 전으로 옮긴다
+INSERT INTO medical_license (professional_id, license_kind, license_number, license_status, created_at, updated_at)
+SELECT p.professional_id, 'DOCTOR', TRIM(u.license_number), 'VALID', NOW(6), NOW(6)
+FROM user u JOIN medical_professional p ON p.professional_id = @professional_base + u.id
+WHERE TRIM(u.license_number) <> ''
+  AND NOT EXISTS (SELECT 1 FROM medical_license l WHERE l.license_kind = 'DOCTOR' AND l.license_number = CONVERT(TRIM(u.license_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci);
+
+-- 6. 연결을 요청 상태로 옮긴다
+INSERT INTO professional_account (intt_cd, professional_id, user_id, link_status, active_user, requested_at)
+SELECT COALESCE(u.intt_cd, (SELECT MIN(i.institution_code) FROM user_institution ui
+    JOIN institution i ON i.institution_id = ui.institution_id WHERE ui.user_id = u.id)),
+    l.professional_id, u.id, 'REQUESTED', u.id, NOW(6)
+FROM user u JOIN medical_license l ON l.license_kind = 'DOCTOR' AND l.license_number = CONVERT(TRIM(u.license_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci
+WHERE NOT EXISTS (SELECT 1 FROM professional_account a WHERE a.user_id = u.id);
+COMMIT;

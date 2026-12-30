@@ -5,6 +5,7 @@ import io.minio.GetObjectArgs;
 import io.minio.GetObjectResponse;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
 import io.minio.errors.ErrorResponseException;
 
@@ -61,6 +62,15 @@ public class MinioDocumentObjectStorage implements DocumentObjectStorage {
             throw new BusinessException("문서 파일 위치를 확인하지 못했습니다.", e);
         } catch (Exception e) {
             throw new BusinessException("문서 파일 위치를 확인하지 못했습니다.", e);
+        }
+    }
+
+    @Override
+    public void delete(String objectKey) {
+        try {
+            client.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(objectKey).build());
+        } catch (Exception e) {
+            throw new BusinessException("문서 파일을 지우지 못했습니다.", e);
         }
     }
 }

@@ -7,4 +7,6 @@ public interface DocumentObjectStorage {
     byte[] get(String objectKey);
 
     boolean exists(String objectKey);
+
+    void delete(String objectKey);
 }

@@ -140,7 +140,7 @@ class PrescriptionStateTransitionTest {
         verify(auditService).logAuditRequired(7L, "UPDATE", "Prescription", "1",
                 "조제 전 상태 PRESCRIBED", "조제 완료", null, null);
         assertEquals(PrescriptionStatus.DISPENSED, prescription.getPrescriptionStatus());
-        assertThrows(BusinessException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+        assertThrows(BusinessException.class, () -> prescriptionService.cancelPrescription(7L, 1L, "사유"));
         assertEquals(PrescriptionStatus.DISPENSED, prescription.getPrescriptionStatus());
     }
 
@@ -149,7 +149,7 @@ class PrescriptionStateTransitionTest {
     void cancelledPrescriptionCannotBePrescribedNorDispensed() {
         // given
         addItem();
-        prescriptionService.cancelPrescription(1L, "환자 요청");
+        prescriptionService.cancelPrescription(7L, 1L, "환자 요청");
 
         // when
         BusinessException prescribe = assertThrows(BusinessException.class, () -> prescriptionService.prescribePrescription(1L));
@@ -185,7 +185,7 @@ class PrescriptionStateTransitionTest {
         // when
         NotFoundException prescribe = assertThrows(NotFoundException.class, () -> prescriptionService.prescribePrescription(99L));
         NotFoundException dispense = assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(7L, 99L));
-        NotFoundException cancel = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(99L, "사유"));
+        NotFoundException cancel = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(7L, 99L, "사유"));
 
         // then
         assertNotNull(prescribe);
@@ -204,7 +204,7 @@ class PrescriptionStateTransitionTest {
         // when
         NotFoundException prescribe = assertThrows(NotFoundException.class, () -> prescriptionService.prescribePrescription(1L));
         NotFoundException dispense = assertThrows(NotFoundException.class, () -> prescriptionService.dispensePrescription(7L, 1L));
-        NotFoundException cancel = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+        NotFoundException cancel = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(7L, 1L, "사유"));
 
         // then
         assertNotNull(prescribe);
@@ -223,7 +223,7 @@ class PrescriptionStateTransitionTest {
         // when
         Exception prescribe = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.prescribePrescription(1L));
         Exception dispense = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.dispensePrescription(7L, 1L));
-        Exception cancel = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+        Exception cancel = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> prescriptionService.cancelPrescription(7L, 1L, "사유"));
 
         // then
         assertNotNull(prescribe);
@@ -237,11 +237,11 @@ class PrescriptionStateTransitionTest {
     void repeatedCancelSucceedsWithoutSavingOrOverwritingReason() {
         // given
         addItem();
-        prescriptionService.cancelPrescription(1L, "첫 사유");
+        prescriptionService.cancelPrescription(7L, 1L, "첫 사유");
 
         // when
-        prescriptionService.cancelPrescription(1L, "다른 사유");
-        prescriptionService.cancelPrescription(1L, "또 다른 사유");
+        prescriptionService.cancelPrescription(7L, 1L, "다른 사유");
+        prescriptionService.cancelPrescription(7L, 1L, "또 다른 사유");
 
         // then
         assertEquals(PrescriptionStatus.CANCELLED, prescription.getPrescriptionStatus());
@@ -254,12 +254,12 @@ class PrescriptionStateTransitionTest {
     void repeatedCancelStillAppliesInstitutionScopeAndLockQuery() {
         // given
         addItem();
-        prescriptionService.cancelPrescription(1L, "사유");
+        prescriptionService.cancelPrescription(7L, 1L, "사유");
         com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T002"));
         com.sleekydz86.core.tenant.TenantContext.setTenantId("T002");
 
         // when
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(1L, "사유"));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> prescriptionService.cancelPrescription(7L, 1L, "사유"));
 
         // then
         assertNotNull(thrown);

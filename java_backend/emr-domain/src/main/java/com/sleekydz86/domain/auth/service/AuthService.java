@@ -68,7 +68,8 @@ public class AuthService {
 
         String institutionCode = request.getInttCd().trim();
         String employeeNo = request.getEmployeeNo().trim();
-        if (userRepository.existsByInttCdAndEmployeeNo(institutionCode, employeeNo)) {
+        if (userRepository.existsByInttCdAndEmployeeNo(institutionCode, employeeNo)
+                || employmentHistoryRepository.existsByInttCdAndEmployeeNo(institutionCode, employeeNo)) {
             throw new DuplicateException("해당 기관에 이미 등록된 사원번호입니다.");
         }
 
@@ -141,7 +142,7 @@ public class AuthService {
         if (!user.canLogin()) {
             String message = switch (user.getAccountStatus()) {
                 case WAITING_APPROVAL -> "관리자 승인 대기 중인 계정입니다.";
-                case SUSPENDED -> "사용이 중지된 계정입니다. 관리자에게 문의하세요.";
+                case SUSPENDED -> "정지된 계정입니다. 시스템 운영자에게 연락해 주세요.";
                 case RETIRED -> "퇴직 처리된 계정입니다.";
                 case ACTIVE -> "로그인할 수 없는 계정입니다.";
             };

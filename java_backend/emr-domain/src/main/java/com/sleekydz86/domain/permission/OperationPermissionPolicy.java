@@ -13,4 +13,6 @@ public interface OperationPermissionPolicy {
     List<Long> holders(String institution, OperationPermission permission);
 
     void revokeAll(Long actorId, Long userId, String reason);
+
+    void revokeIn(Long actorId, Long userId, String institution, String reason);
 }

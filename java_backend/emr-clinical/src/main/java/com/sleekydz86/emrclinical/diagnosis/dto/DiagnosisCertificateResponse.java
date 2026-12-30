@@ -14,6 +14,7 @@ public class DiagnosisCertificateResponse {
     private Long certificateId;
     private String certificateNumber;
     private String patientName;
+    private Long doctorId;
     private String doctorName;
     private String kcdCode;
     private String diagnosisName;
@@ -28,6 +29,7 @@ public class DiagnosisCertificateResponse {
                 .certificateId(entity.getCertificateId())
                 .certificateNumber(entity.getCertificateNumber())
                 .patientName(entity.getPatient().getPatientName())
+                .doctorId(entity.getDoctor().getId())
                 .doctorName(entity.getDoctor().getName())
                 .kcdCode(entity.getKcdCode().getCode())
                 .diagnosisName(entity.getDiagnosisName())

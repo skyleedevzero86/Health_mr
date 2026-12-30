@@ -24,6 +24,9 @@ public interface PrescriptionRepository extends BaseRepository<PrescriptionEntit
     Optional<PrescriptionEntity> findByIdAndInttCdForUpdate(@Param("prescriptionId") Long prescriptionId,
             @Param("inttCd") String inttCd);
 
+    @Query("SELECT p.prescriptionId FROM Prescription p WHERE p.treatmentEntity.treatmentId = :treatmentId AND p.inttCd = :inttCd ORDER BY p.prescriptionId")
+    List<Long> findIdsByTreatmentIdAndInttCd(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);
+
     @Query("SELECT p.treatmentEntity.treatmentId FROM Prescription p WHERE p.prescriptionId = :prescriptionId AND p.inttCd = :inttCd")
     Optional<Long> findTreatmentIdByIdAndInttCd(@Param("prescriptionId") Long prescriptionId, @Param("inttCd") String inttCd);
 

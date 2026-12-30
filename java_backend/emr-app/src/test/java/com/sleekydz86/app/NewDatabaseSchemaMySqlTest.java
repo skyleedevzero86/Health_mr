@@ -73,11 +73,11 @@ class NewDatabaseSchemaMySqlTest {
         applyBundle();
 
         // then
-        assertThat(rows(uniqueColumns)).hasSize(55).doesNotHaveDuplicates()
+        assertThat(rows(uniqueColumns)).hasSize(66).doesNotHaveDuplicates()
                 .contains("patient:rrn_hmac", "board_like:board_id,user_id", "board_view:board_id,user_id", "disability:patient_no",
-                        "equipment_integration:equipment_id", "holiday:holiday_date", "medical_fee:treatment_id,medical_type_id", "payment:treatment_id", "treatments:check_in_id");
-        assertThat(rows("SELECT constraint_name FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE()")).hasSize(80);
-        assertThat(rows("SELECT constraint_name FROM information_schema.check_constraints WHERE constraint_schema = DATABASE()")).hasSize(9);
+                        "equipment_integration:equipment_id", "holiday:holiday_date", "medical_fee:treatment_id,medical_type_id", "medical_license:license_kind,license_number", "medical_license:professional_id,license_kind", "payment:treatment_id", "professional_account:active_user", "signed_document:active_source", "staff_signature:active_owner", "treatments:check_in_id");
+        assertThat(rows("SELECT constraint_name FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE()")).hasSize(92);
+        assertThat(rows("SELECT constraint_name FROM information_schema.check_constraints WHERE constraint_schema = DATABASE()")).hasSize(11);
     }
 
     private static void applyBundle() throws Exception {

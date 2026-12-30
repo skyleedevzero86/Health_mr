@@ -45,6 +45,10 @@ public interface UserInstitutionRepository extends BaseRepository<UserInstitutio
             + "(SELECT i.institution_id FROM institution i WHERE i.institution_code = :institutionCode) FOR UPDATE", nativeQuery = true)
     List<Long> lockMembership(@Param("userId") Long userId, @Param("institutionCode") String institutionCode);
 
+    @Query(value = "SELECT ui.user_institution_id FROM user_institution ui WHERE ui.user_id = :userId "
+            + "ORDER BY ui.user_institution_id FOR UPDATE", nativeQuery = true)
+    List<Long> lockMemberships(@Param("userId") Long userId);
+
     @Query("SELECT COUNT(ui) FROM UserInstitution ui WHERE ui.user.id = :userId")
     long countByUserId(@Param("userId") Long userId);
 

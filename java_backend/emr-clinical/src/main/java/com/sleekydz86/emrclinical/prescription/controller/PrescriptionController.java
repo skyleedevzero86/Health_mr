@@ -227,14 +227,15 @@ public class PrescriptionController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "처방 취소")
+    @Operation(summary = "처방 취소", description = "이 처방으로 발급한 서명 처방전도 같은 사유로 함께 취소한다")
     @PostMapping("/{prescriptionId}/cancel")
     @AuthRole({"DOCTOR", "ADMIN"})
     @AuditLog(action = AuditLog.ActionType.DELETE)
     public ResponseEntity<Void> cancelPrescription(
+            @AuthUser Long actorId,
             @PathVariable Long prescriptionId,
             @Valid @RequestBody PrescriptionCancelRequest request) {
-        prescriptionService.cancelPrescription(prescriptionId, request.getCancelReason());
+        prescriptionService.cancelPrescription(actorId, prescriptionId, request.getCancelReason());
         return ResponseEntity.ok().build();
     }
 

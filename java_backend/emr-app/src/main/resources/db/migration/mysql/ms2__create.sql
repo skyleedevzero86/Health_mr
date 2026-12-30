@@ -145,6 +145,7 @@ CREATE TABLE user (
     role VARCHAR(20) NOT NULL,
     tel_num VARCHAR(500) DEFAULT NULL,
     department_id BIGINT DEFAULT NULL,
+    license_number VARCHAR(20) DEFAULT NULL COMMENT '의사 면허번호',
     PRIMARY KEY (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
@@ -181,6 +182,28 @@ CREATE TABLE employment_history (
     user_id BIGINT NOT NULL,
     PRIMARY KEY (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ---
+-- account_suspension: 직원 정지 기록
+-- ---
+CREATE TABLE account_suspension (
+    suspension_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '정지 기록 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '정지한 기관 코드',
+    user_id BIGINT NOT NULL COMMENT '정지된 직원',
+    reason VARCHAR(20) NOT NULL COMMENT 'LEAVE 는 휴직 TRANSFER 는 타 병원 이직 WITHDRAWAL 은 본인 탈퇴 OTHER 는 기타',
+    note VARCHAR(200) DEFAULT NULL COMMENT '참고 내용',
+    scope VARCHAR(20) NOT NULL COMMENT 'ACCOUNT 는 계정 전체 INSTITUTION 은 이 병원만',
+    was_primary BIT(1) NOT NULL COMMENT '정지 전에 대표 병원이었는지',
+    employee_no VARCHAR(30) DEFAULT NULL COMMENT '정지할 때 쓰던 사원번호',
+    active_owner VARCHAR(40) DEFAULT NULL COMMENT '정지 중인 기록만 채우는 값',
+    suspended_at DATETIME(6) NOT NULL COMMENT '정지한 시각',
+    suspended_by BIGINT NOT NULL COMMENT '정지를 처리한 사람',
+    ended_at DATETIME(6) DEFAULT NULL COMMENT '정지가 끝난 시각',
+    ended_by BIGINT DEFAULT NULL COMMENT '정지를 끝낸 사람',
+    end_kind VARCHAR(20) DEFAULT NULL COMMENT 'RETURNED 는 복귀 RETIRED 는 퇴직',
+    new_employee_no VARCHAR(30) DEFAULT NULL COMMENT '복귀하며 새로 받은 사원번호',
+    PRIMARY KEY (suspension_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '직원 정지 기록';
 
 -- ---
 -- user_activity_log: 직원 활동 기록
@@ -713,6 +736,142 @@ CREATE TABLE consent_signatures (
     created_at DATETIME(6) NOT NULL COMMENT '저장한 시각',
     PRIMARY KEY (signature_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '전자동의서 서명';
+
+-- ---
+-- staff_signature: 직원 서명
+-- ---
+CREATE TABLE staff_signature (
+    signature_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '서명 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '기관 코드',
+    user_id BIGINT NOT NULL COMMENT '서명 주인',
+    version_no INT NOT NULL COMMENT '서명 판',
+    method VARCHAR(10) NOT NULL COMMENT 'DRAW 는 직접 그림 UPLOAD 는 사진',
+    object_key VARCHAR(300) NOT NULL COMMENT '저장소 안의 파일 위치',
+    sha256 CHAR(64) NOT NULL COMMENT '서명 그림의 SHA-256 값',
+    size_bytes INT NOT NULL COMMENT '서명 그림 크기',
+    active_owner VARCHAR(40) DEFAULT NULL COMMENT '지금 쓰는 서명만 채우는 값',
+    created_at DATETIME(6) NOT NULL COMMENT '등록한 시각',
+    ended_at DATETIME(6) DEFAULT NULL COMMENT '바꾸거나 멈춘 시각',
+    end_reason VARCHAR(10) DEFAULT NULL COMMENT 'CHANGED 는 변경 STOPPED 는 사용 중지',
+    PRIMARY KEY (signature_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '직원 서명';
+
+-- ---
+-- medical_professional: 의료인
+-- ---
+CREATE TABLE medical_professional (
+    professional_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '의료인 번호이고 로그인 계정이 바뀌어도 그대로다',
+    created_at DATETIME(6) NOT NULL COMMENT '만든 시각',
+    created_by BIGINT DEFAULT NULL COMMENT '만든 사람이고 옮겨 온 자료는 비어 있다',
+    PRIMARY KEY (professional_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '의료인';
+
+-- ---
+-- medical_license: 의료인의 면허
+-- ---
+CREATE TABLE medical_license (
+    license_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '면허 기록 번호',
+    professional_id BIGINT NOT NULL COMMENT '면허 주인인 의료인',
+    license_kind VARCHAR(20) NOT NULL COMMENT 'DOCTOR 는 의사 DENTIST 는 치과의사 KOREAN_MEDICINE 은 한의사',
+    license_number VARCHAR(20) NOT NULL COMMENT '면허번호',
+    license_status VARCHAR(12) NOT NULL COMMENT 'VALID 는 유효 SUSPENDED 는 자격정지 REVOKED 는 취소이고 퇴사와 관계없다',
+    issued_on DATE DEFAULT NULL COMMENT '면허 발급일',
+    verified_at DATETIME(6) DEFAULT NULL COMMENT '관리자가 면허증을 보고 확인한 시각',
+    verified_by BIGINT DEFAULT NULL COMMENT '확인한 관리자',
+    created_at DATETIME(6) NOT NULL COMMENT '등록한 시각',
+    updated_at DATETIME(6) NOT NULL COMMENT '마지막으로 바뀐 시각',
+    PRIMARY KEY (license_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '의료인의 면허';
+
+-- ---
+-- professional_account: 의료인과 로그인 계정의 연결
+-- ---
+CREATE TABLE professional_account (
+    link_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '연결 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '연결을 요청한 기관 코드',
+    professional_id BIGINT NOT NULL COMMENT '의료인 번호',
+    user_id BIGINT NOT NULL COMMENT '로그인 계정',
+    link_status VARCHAR(12) NOT NULL COMMENT 'REQUESTED 는 요청 APPROVED 는 승인 REJECTED 는 거절 ENDED 는 끝남',
+    active_user BIGINT DEFAULT NULL COMMENT '요청 중이거나 승인된 연결만 채우는 계정 번호',
+    requested_by BIGINT DEFAULT NULL COMMENT '요청한 사람이고 옮겨 온 자료는 비어 있다',
+    requested_at DATETIME(6) NOT NULL COMMENT '요청한 시각',
+    self_confirmed_at DATETIME(6) DEFAULT NULL COMMENT '본인이 비밀번호로 확인한 시각',
+    decided_by BIGINT DEFAULT NULL COMMENT '승인하거나 거절하거나 끝낸 사람',
+    decided_at DATETIME(6) DEFAULT NULL COMMENT '승인하거나 거절하거나 끝낸 시각',
+    decide_reason VARCHAR(200) DEFAULT NULL COMMENT '거절하거나 끝낸 사유',
+    PRIMARY KEY (link_id),
+    CONSTRAINT chk_professional_account_active CHECK (((link_status IN ('REQUESTED', 'APPROVED')) = (active_user IS NOT NULL))),
+    CONSTRAINT chk_professional_account_approved CHECK (((link_status <> 'APPROVED') OR ((self_confirmed_at IS NOT NULL) AND (decided_by IS NOT NULL) AND (decided_at IS NOT NULL))))
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '의료인과 로그인 계정의 연결';
+
+-- ---
+-- medical_opinion: 의사소견서
+-- ---
+CREATE TABLE medical_opinion (
+    opinion_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '소견서 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '기관 코드',
+    treatment_id BIGINT NOT NULL COMMENT '진료 번호',
+    patient_no BIGINT NOT NULL COMMENT '환자 번호',
+    doctor_id BIGINT NOT NULL COMMENT '작성한 의사',
+    diagnosis VARCHAR(200) NOT NULL COMMENT '병명',
+    content TEXT NOT NULL COMMENT '소견',
+    diagnosis_kind VARCHAR(10) NOT NULL COMMENT 'CLINICAL 은 임상적 FINAL 은 최종',
+    onset_date DATE DEFAULT NULL COMMENT '발병일',
+    admission_from DATE DEFAULT NULL COMMENT '입원 시작일',
+    admission_to DATE DEFAULT NULL COMMENT '입원 종료일',
+    visit_from DATE DEFAULT NULL COMMENT '통원 시작일',
+    visit_to DATE DEFAULT NULL COMMENT '통원 종료일',
+    device_name VARCHAR(100) DEFAULT NULL COMMENT '보조기명',
+    device_from DATE DEFAULT NULL COMMENT '보조기 사용 시작일',
+    device_to DATE DEFAULT NULL COMMENT '보조기 사용 종료일',
+    submit_to VARCHAR(100) DEFAULT NULL COMMENT '제출처',
+    note TEXT DEFAULT NULL COMMENT '참고사항',
+    revision_no INT NOT NULL COMMENT '고칠 때마다 하나씩 느는 번호',
+    created_at DATETIME(6) NOT NULL COMMENT '작성한 시각',
+    updated_at DATETIME(6) NOT NULL COMMENT '마지막으로 고친 시각',
+    PRIMARY KEY (opinion_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '의사소견서';
+
+-- ---
+-- signed_document: 서명한 의료 문서
+-- ---
+CREATE TABLE signed_document (
+    signed_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '서명 문서 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '기관 코드',
+    document_kind VARCHAR(20) NOT NULL COMMENT 'PRESCRIPTION 은 처방전 OPINION 은 의사소견서 CERTIFICATE 는 진단서',
+    source_id BIGINT NOT NULL COMMENT '처방 번호나 소견서 번호나 진단서 번호',
+    version_no INT NOT NULL COMMENT '문서 판',
+    patient_no BIGINT NOT NULL COMMENT '환자 번호',
+    status VARCHAR(12) NOT NULL COMMENT 'ISSUED 는 발급 SUPERSEDED 는 새 판으로 바뀜 CANCELLED 는 취소',
+    active_source VARCHAR(60) DEFAULT NULL COMMENT '지금 유효한 문서만 채우는 값',
+    content_sha256 CHAR(64) NOT NULL COMMENT '서명한 내용의 SHA-256 값',
+    sign_method VARCHAR(12) NOT NULL COMMENT 'IMAGE 는 그림 서명이며 인증서 전자서명이 아님',
+    signature_id BIGINT NOT NULL COMMENT '발급할 때 쓴 서명',
+    signer_id BIGINT NOT NULL COMMENT '서명한 의사',
+    signer_name VARCHAR(50) NOT NULL COMMENT '발급 당시 의사 이름',
+    license_number VARCHAR(20) NOT NULL COMMENT '발급 당시 면허번호',
+    institution_name VARCHAR(100) NOT NULL COMMENT '발급 당시 병원 이름',
+    institution_address VARCHAR(200) DEFAULT NULL COMMENT '발급 당시 병원 주소',
+    institution_tel VARCHAR(20) DEFAULT NULL COMMENT '발급 당시 병원 전화번호',
+    signed_at DATETIME(6) NOT NULL COMMENT '서명한 시각',
+    ended_at DATETIME(6) DEFAULT NULL COMMENT '취소하거나 새 판으로 바뀐 시각',
+    ended_by BIGINT DEFAULT NULL COMMENT '취소하거나 새 판을 만든 사람',
+    cancel_reason VARCHAR(200) DEFAULT NULL COMMENT '취소 사유',
+    PRIMARY KEY (signed_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '서명한 의료 문서';
+
+-- ---
+-- signed_document_file: 서명한 의료 문서 파일
+-- ---
+CREATE TABLE signed_document_file (
+    file_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '파일 번호',
+    signed_id BIGINT NOT NULL COMMENT '서명 문서 번호',
+    file_format VARCHAR(10) NOT NULL COMMENT 'PDF 는 발급 원본 DOCX 와 HWP 는 서명 없는 편집용 사본',
+    object_key VARCHAR(300) NOT NULL COMMENT '저장소 안의 파일 위치',
+    sha256 CHAR(64) NOT NULL COMMENT '파일의 SHA-256 값',
+    size_bytes INT NOT NULL COMMENT '파일 크기',
+    PRIMARY KEY (file_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '서명한 의료 문서 파일';
 
 -- ---
 -- diagnosis_certificate: 진단서

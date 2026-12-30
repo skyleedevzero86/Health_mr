@@ -99,6 +99,10 @@ class SurveyMySqlTest {
         @Override
         public void revokeAll(Long actorId, Long userId, String reason) {
         }
+
+        @Override
+        public void revokeIn(Long actorId, Long userId, String institution, String reason) {
+        }
     }
 
     @Autowired

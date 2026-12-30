@@ -70,6 +70,11 @@ class ConsentConfirmDocumentIsolationTest {
 
         DocumentObjectStorage storage = new DocumentObjectStorage() {
             @Override
+            public void delete(String objectKey) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
             public void put(String objectKey, byte[] content, String contentType) {
                 files.put(objectKey, content.clone());
             }

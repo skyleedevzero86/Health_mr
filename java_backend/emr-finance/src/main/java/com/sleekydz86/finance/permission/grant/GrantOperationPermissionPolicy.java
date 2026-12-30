@@ -38,4 +38,9 @@ public class GrantOperationPermissionPolicy implements OperationPermissionPolicy
     public void revokeAll(Long actorId, Long userId, String reason) {
         permissionService.revokeAll(actorId, userId, reason);
     }
+
+    @Override
+    public void revokeIn(Long actorId, Long userId, String institution, String reason) {
+        permissionService.revokeIn(actorId, userId, institution, reason);
+    }
 }

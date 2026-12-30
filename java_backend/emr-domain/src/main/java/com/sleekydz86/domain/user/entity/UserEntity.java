@@ -17,6 +17,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
+import org.hibernate.annotations.DynamicUpdate;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -28,6 +29,7 @@ import java.time.LocalDateTime;
         @UniqueConstraint(name = "uk_user_institution_employee", columnNames = {"intt_cd", "employee_no"})
 })
 @Getter
+@DynamicUpdate
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @NotInstitutionOwned
 public class UserEntity extends BaseEntity {
@@ -174,6 +176,20 @@ public class UserEntity extends BaseEntity {
             throw new IllegalStateException("이미 퇴직 처리된 계정입니다.");
         }
         this.accountStatus = AccountStatus.SUSPENDED;
+    }
+
+    public void returnToApproval() {
+        if (this.accountStatus != AccountStatus.SUSPENDED) {
+            throw new IllegalStateException("정지된 계정만 승인 대기로 되돌릴 수 있습니다.");
+        }
+        this.accountStatus = AccountStatus.WAITING_APPROVAL;
+    }
+
+    public void reissueEmployeeNo(String newEmployeeNo) {
+        if (newEmployeeNo == null || newEmployeeNo.isBlank()) {
+            throw new IllegalArgumentException("새 사원번호는 필수입니다.");
+        }
+        this.employeeNo = newEmployeeNo.trim();
     }
 
     public void retire() {

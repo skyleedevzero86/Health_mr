@@ -57,7 +57,7 @@ class CancelledTreatmentPrescriptionMySqlTest extends ConsistencyMySqlTestSuppor
         Throwable prescribe = catchThrowable(() -> prescriptionService.prescribePrescription(prescriptionId));
         Throwable register = catchThrowable(() -> prescription(treatmentId));
         String kept = status(prescriptionId);
-        prescriptionService.cancelPrescription(prescriptionId, "진료 취소");
+        prescriptionService.cancelPrescription(7L, prescriptionId, "진료 취소");
 
         // then
         assertThat(prescribe).isInstanceOf(BusinessException.class).hasMessageContaining(CANCELLED);

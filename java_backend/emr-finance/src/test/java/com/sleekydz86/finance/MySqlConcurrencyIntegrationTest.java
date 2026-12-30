@@ -569,7 +569,7 @@ class MySqlConcurrencyIntegrationTest {
 
         // when
         // then
-        assertThatThrownBy(() -> prescriptionService.cancelPrescription(prescription.getPrescriptionId(), "cancel"))
+        assertThatThrownBy(() -> prescriptionService.cancelPrescription(7L, prescription.getPrescriptionId(), "cancel"))
                 .isInstanceOf(BusinessException.class);
     }
 
