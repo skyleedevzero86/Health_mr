@@ -48,4 +48,11 @@ public interface ExaminationResultRepository extends BaseRepository<ExaminationR
             + "WHERE r.examinationResultId = :id AND r.cancelledAt IS NULL")
     int cancelIfActive(@Param("id") Long id, @Param("actorId") Long actorId,
                        @Param("at") java.time.LocalDateTime at, @Param("reason") String reason);
+
+    @Query("SELECT r.treatmentEntity.treatmentId FROM Examination_Result r WHERE r.examinationResultId = :id AND r.inttCd = :inttCd")
+    Optional<Long> findTreatmentId(@Param("id") Long id, @Param("inttCd") String inttCd);
+
+    @Query("SELECT r FROM Examination_Result r JOIN FETCH r.examinationEntity WHERE r.treatmentEntity.treatmentId = :treatmentId "
+            + "AND r.inttCd = :inttCd AND r.confirmedAt IS NOT NULL ORDER BY r.examinationDate, r.examinationResultId")
+    List<ExaminationResultEntity> findConfirmed(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);
 }

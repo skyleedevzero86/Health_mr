@@ -82,6 +82,7 @@ public class MedicalTypeService implements BaseService<MedicalTypeEntity, Long> 
                 .medicalTypeDescription(request.getMedicalTypeDescription())
                 .isActive(true)
                 .build();
+        medicalType.updateCoverageKind(request.getCoverageKind());
 
         MedicalTypeEntity saved = medicalTypeRepository.save(medicalType);
 
@@ -112,6 +113,9 @@ public class MedicalTypeService implements BaseService<MedicalTypeEntity, Long> 
         medicalType.updateInfo(request.getMedicalTypeName(), request.getMedicalTypeDescription());
         if (request.getMedicalTypeFee() != null) {
             medicalType.updateFee(Money.of(request.getMedicalTypeFee()));
+        }
+        if (request.getCoverageKind() != null) {
+            medicalType.updateCoverageKind(request.getCoverageKind());
         }
 
         MedicalTypeEntity saved = medicalTypeRepository.save(medicalType);

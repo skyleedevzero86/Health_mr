@@ -33,8 +33,9 @@ public class PatientController {
     @PostMapping("/register")
     @AuthRole(roles = {"STAFF", "DOCTOR", "NURSE", "ADMIN"})
     public ResponseEntity<PatientDetailResponse> registerPatient(
+            @AuthUser Long actorId,
             @Valid @RequestBody PatientRegisterRequest request) {
-        PatientEntity patient = patientService.registerPatient(request);
+        PatientEntity patient = patientService.registerPatient(actorId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(PatientDetailResponse.from(patient));
     }
 
@@ -115,9 +116,10 @@ public class PatientController {
     @PutMapping("/{patientNo}")
     @AuthRole(roles = {"DOCTOR", "NURSE", "ADMIN"})
     public ResponseEntity<PatientDetailResponse> updatePatient(
+            @AuthUser Long actorId,
             @PathVariable Long patientNo,
             @Valid @RequestBody PatientUpdateRequest request) {
-        PatientEntity patient = patientService.updatePatient(patientNo, request);
+        PatientEntity patient = patientService.updatePatient(actorId, patientNo, request);
         return ResponseEntity.ok(PatientDetailResponse.from(patient));
     }
 
@@ -125,8 +127,8 @@ public class PatientController {
     @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @DeleteMapping("/{patientNo}")
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Void> deletePatient(@PathVariable Long patientNo) {
-        patientService.deletePatient(patientNo);
+    public ResponseEntity<Void> deletePatient(@AuthUser Long actorId, @PathVariable Long patientNo) {
+        patientService.deletePatient(actorId, patientNo);
         return ResponseEntity.noContent().build();
     }
 

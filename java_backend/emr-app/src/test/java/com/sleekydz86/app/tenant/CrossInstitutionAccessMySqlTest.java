@@ -778,7 +778,7 @@ class CrossInstitutionAccessMySqlTest {
     }
 
     @Test
-    @DisplayName("의료 문서 목록과 발급 이력은 문서마다 정한 역할만 실제 요청으로 열 수 있고 소견서 작성과 문서 취소는 간호사와 약사와 원무에게 403 이다")
+    @DisplayName("의료 문서 목록과 발급 이력은 문서마다 정한 역할만 실제 요청으로 열 수 있고 소견서 작성은 의사만 되며 문서 취소는 간호사와 약사와 의무기록에게 403 이다")
     void medicalDocumentsFollowRole() throws Exception {
         // given
         seedWork();
@@ -787,7 +787,10 @@ class CrossInstitutionAccessMySqlTest {
         allowed.put("/api/medical-documents?kind=PRESCRIPTION", Set.of("DOCTOR", "NURSE", "PHARMACIST", "ADMIN"));
         allowed.put("/api/medical-documents?kind=OPINION", Set.of("DOCTOR", "NURSE", "STAFF", "ADMIN"));
         allowed.put("/api/medical-documents?kind=CERTIFICATE", Set.of("DOCTOR", "NURSE", "STAFF", "ADMIN"));
-        allowed.put("/api/medical-documents/history", Set.of("DOCTOR", "NURSE", "PHARMACIST", "STAFF", "ADMIN"));
+        allowed.put("/api/medical-documents?kind=VISIT_CONFIRMATION", Set.of("DOCTOR", "NURSE", "STAFF", "ADMIN"));
+        allowed.put("/api/medical-documents?kind=FEE_DETAIL", Set.of("STAFF", "ADMIN"));
+        allowed.put("/api/medical-documents?kind=EXAM_RESULT", Set.of("DOCTOR", "NURSE", "MEDICAL_RECORDS", "ADMIN"));
+        allowed.put("/api/medical-documents/history", Set.of("DOCTOR", "NURSE", "PHARMACIST", "STAFF", "MEDICAL_RECORDS", "ADMIN"));
 
         for (Map.Entry<String, Set<String>> each : allowed.entrySet()) {
             for (Map.Entry<String, String> token : tokens.entrySet()) {
@@ -805,9 +808,58 @@ class CrossInstitutionAccessMySqlTest {
                 assertThat(send("/api/opinions?treatmentId=1", token.getValue(), "{\"diagnosis\":\"감기\",\"diagnosisKind\":\"FINAL\",\"content\":\"양호\"}").statusCode())
                         .as("소견서 작성 " + token.getKey()).isEqualTo(403);
                 assertThat(send("/api/signed-documents/1/cancel", token.getValue(), "{\"reason\":\"잘못 발급\"}").statusCode())
-                        .as("문서 취소 " + token.getKey()).isEqualTo(403);
+                        .as("문서 취소 " + token.getKey()).isEqualTo("STAFF".equals(token.getKey()) ? 404 : 403);
             }
         }
+    }
+
+    @Test
+    @DisplayName("원무는 의사가 서명한 문서를 실제 요청으로 취소할 수 없고 변경 전 내역서는 관리자와 원무도 받거나 인쇄할 수 없으며 다른 병원에는 없는 문서로 보인다")
+    void endedAndSignedDocumentsAreGuarded() throws Exception {
+        // given
+        jdbc.update("INSERT INTO staff_signature (intt_cd, user_id, version_no, method, object_key, sha256, size_bytes, created_at) "
+                + "VALUES (?, ?, 1, 'DRAW', 'signatures/T001/guard.png', REPEAT('a', 64), 10, NOW(6))", HOME, homeDoctor);
+        Long signature = jdbc.queryForObject("SELECT MAX(signature_id) FROM staff_signature", Long.class);
+        jdbc.update("INSERT INTO signed_document (intt_cd, document_kind, source_id, version_no, patient_no, status, active_source, content_sha256, sign_method, "
+                + "signature_id, signer_id, signer_name, license_number, institution_name, signed_at, issued_by, issuer_name) "
+                + "VALUES (?, 'OPINION', 1, 1, ?, 'ISSUED', 'T001:OPINION:1', REPEAT('b', 64), 'IMAGE', ?, ?, '정해인', '10001', '한빛병원', NOW(6), ?, '정해인')",
+                HOME, homePatientA, signature, homeDoctor, homeDoctor);
+        Long signed = jdbc.queryForObject("SELECT MAX(signed_id) FROM signed_document", Long.class);
+        jdbc.update("INSERT INTO signed_document (intt_cd, document_kind, source_id, version_no, patient_no, status, active_source, content_sha256, sign_method, "
+                + "institution_name, signed_at, issued_by, issuer_name) "
+                + "VALUES (?, 'FEE_DETAIL', 1, 1, ?, 'ISSUED', 'T001:FEE_DETAIL:1', REPEAT('c', 64), 'NONE', '한빛병원', NOW(6), ?, '최지우')",
+                HOME, homePatientA, homeStaff);
+        Long ended = jdbc.queryForObject("SELECT MAX(signed_id) FROM signed_document", Long.class);
+        java.io.ByteArrayOutputStream paper = new java.io.ByteArrayOutputStream();
+        try (org.apache.pdfbox.pdmodel.PDDocument page = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            page.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            page.save(paper);
+        }
+        jdbc.update("INSERT INTO signed_document_file (signed_id, file_format, object_key, sha256, size_bytes) VALUES (?, 'PDF', 'signed/guard.pdf', SHA2(?, 256), ?)",
+                ended, paper.toByteArray(), paper.size());
+        org.mockito.Mockito.when(documentObjectStorage.get("signed/guard.pdf")).thenReturn(paper.toByteArray());
+        String desk = token(homeStaff, "STAFF", HOME);
+        String otherDesk = token(otherStaff, "STAFF", OTHER);
+        assertThat(get("/api/signed-documents/" + ended + "/file?format=pdf", desk).statusCode()).isEqualTo(200);
+        assertThat(send("/api/signed-documents/print", desk, "{\"signedIds\":[" + ended + "]}").statusCode()).isEqualTo(200);
+        jdbc.update("UPDATE signed_document SET status = 'SUPERSEDED', active_source = NULL, ended_at = NOW(6), ended_by = ?, cancel_reason = '진료비 수정' WHERE signed_id = ?",
+                homeStaff, ended);
+
+        // when
+        HttpResponse<String> cancelled = send("/api/signed-documents/" + signed + "/cancel", desk, "{\"reason\":\"잘못 발급\"}");
+
+        // then
+        assertThat(cancelled.statusCode()).isEqualTo(403);
+        for (String token : List.of(desk, adminOf(HOME))) {
+            HttpResponse<String> file = get("/api/signed-documents/" + ended + "/file?format=pdf", token);
+            assertThat(file.statusCode()).isEqualTo(400);
+            assertThat(file.body()).contains("변경 전");
+            assertThat(send("/api/signed-documents/print", token, "{\"signedIds\":[" + ended + "]}").statusCode()).isEqualTo(400);
+        }
+        assertThat(get("/api/signed-documents/" + ended + "/file?format=pdf", otherDesk).statusCode()).isEqualTo(404);
+        assertThat(get("/api/signed-documents/" + ended + "/pages", otherDesk).statusCode()).isEqualTo(404);
+        assertThat(send("/api/signed-documents/" + ended + "/cancel", otherDesk, "{\"reason\":\"잘못 발급\"}").statusCode()).isEqualTo(404);
+        assertThat(jdbc.queryForList("SELECT status FROM signed_document ORDER BY signed_id", String.class)).containsExactly("ISSUED", "SUPERSEDED");
     }
 
     @Test
@@ -6076,7 +6128,7 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(otherByTreatment).isEqualTo(404);
         assertThat(otherByCheckIn.statusCode()).isEqualTo(200);
         assertThat(json.readTree(otherByCheckIn.body())).isEmpty();
-        assertThat(statuses).hasSize(6).containsOnly(403);
+        assertThat(statuses).as("허용되지 않은 두 직군은 403 이고 토큰이 없으면 401").containsExactly(403, 403, 401, 403, 403, 401);
     }
 
     private HttpResponse<String> reserveWithKey(String token, String requestKey, Long patientNo, Long doctor,

@@ -45,6 +45,13 @@ public class StatisticsDatabase implements AutoCloseable {
               AND status = 'SUCCESS'
             """;
 
+    private static final String LOAD_STATE_SQL = """
+            SELECT toUnixTimestamp(maxIf(started_at, status = 'SUCCESS' AND job_name <> 'sync_payment_statistics')) AS succeeded,
+                   countIf(status = 'FAILED' AND started_at > now() - INTERVAL 1 DAY) AS failed
+            FROM etl_job_execution
+            WHERE job_name IN ('sync_statistics', 'sync_statistics_all', 'sync_payment_statistics')
+            """;
+
     private static final String PAYMENT_RESULT_SQL = """
             SELECT result_no,
                    intDiv(maxIf(read_at, full_read_at > 0) OVER (PARTITION BY result_no), 1000000) AS reflected,
@@ -73,6 +80,11 @@ public class StatisticsDatabase implements AutoCloseable {
             throw new BaseException(ErrorCode.STATISTICS_UNAVAILABLE, "통계 자료를 아직 한 번도 모으지 않았습니다. 관리자에게 알려 주세요.");
         }
         return times.reflection();
+    }
+
+    public StatisticsLoadState loadState() {
+        return read(() -> jdbc.query(LOAD_STATE_SQL, new MapSqlParameterSource(),
+                (rs, rowNum) -> new StatisticsLoadState(rs.getLong("succeeded"), rs.getLong("failed")))).getFirst();
     }
 
     public StatisticsResult paymentResult(String basis) {

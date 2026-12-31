@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.dto;
 
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -25,5 +26,13 @@ public class ExaminationUpdateRequest {
     private String examinationPrice;
 
     private Boolean clearEquipment;
-}
 
+    @Size(max = 30, message = "검사코드는 30자까지 입력할 수 있습니다.")
+    private String examinationCode;
+
+    @Size(max = 30, message = "결과 단위는 30자까지 입력할 수 있습니다.")
+    private String resultUnit;
+
+    @Size(max = 100, message = "참고치는 100자까지 입력할 수 있습니다.")
+    private String referenceRange;
+}

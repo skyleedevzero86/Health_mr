@@ -6,16 +6,16 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class PatientFhirMapper {
-    public Patient toFhir(PatientEntity source) {
+    public Patient toFhir(PatientEntity source, FhirContact contact) {
         Patient target = new Patient();
         target.setId(String.valueOf(source.getPatientNoValue()));
-        target.addIdentifier().setSystem("urn:oid:kr-emr:patient-number").setValue(String.valueOf(source.getPatientNoValue()));
+        target.addIdentifier().setSystem("urn:kr-emr:patient-number").setValue(String.valueOf(source.getPatientNoValue()));
         target.addName().setText(source.getPatientName());
         target.setGender(toGender(source.getPatientGender()));
         if (source.getPatientBirth() != null) target.setBirthDate(java.sql.Date.valueOf(source.getPatientBirth()));
-        if (source.getPatientAddress() != null) target.addAddress(new Address().setText(source.getPatientAddress()));
-        if (source.getPatientTelValue() != null) target.addTelecom(new ContactPoint().setSystem(ContactPoint.ContactPointSystem.PHONE).setValue(source.getPatientTelValue()));
-        if (source.getPatientEmailValue() != null) target.addTelecom(new ContactPoint().setSystem(ContactPoint.ContactPointSystem.EMAIL).setValue(source.getPatientEmailValue()));
+        if (contact.address() != null) target.addAddress(new Address().setText(contact.address()));
+        if (contact.phone() != null) target.addTelecom(new ContactPoint().setSystem(ContactPoint.ContactPointSystem.PHONE).setValue(contact.phone()));
+        if (contact.email() != null) target.addTelecom(new ContactPoint().setSystem(ContactPoint.ContactPointSystem.EMAIL).setValue(contact.email()));
         return target;
     }
 

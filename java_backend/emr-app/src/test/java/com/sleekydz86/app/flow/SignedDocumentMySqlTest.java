@@ -933,6 +933,7 @@ class SignedDocumentMySqlTest extends ConsistencyMySqlTestSupport {
 
         // when
         Throwable stopped = whileOpen(() -> documentService.issue(doctor, first), stop);
+        boolean stopWaited = secondWaited;
         String issued = jdbc.queryForObject("SELECT status FROM signed_document", String.class);
         TenantContext.setAdmin(true);
         licenseService.changeStatus(admin, linkId, LicenseStatus.VALID);
@@ -941,6 +942,7 @@ class SignedDocumentMySqlTest extends ConsistencyMySqlTestSupport {
 
         // then
         assertThat(stopped).isNull();
+        assertThat(stopWaited).isTrue();
         assertThat(issued).isEqualTo("ISSUED");
         assertThat(refused).isInstanceOf(BusinessException.class).hasMessageContaining("면허번호");
         assertThat(count()).isEqualTo(1);
@@ -1033,12 +1035,21 @@ class SignedDocumentMySqlTest extends ConsistencyMySqlTestSupport {
                 .extracting(MedicalDocumentItem::sourceId).contains(certificateId);
         assertThatThrownBy(() -> searchService.sources(desk, KIND, all, first)).isInstanceOf(ForbiddenException.class);
         assertThatThrownBy(() -> searchService.sources(pharmacist, SignedDocumentKind.OPINION, all, first)).isInstanceOf(ForbiddenException.class);
-        assertThatThrownBy(() -> searchService.issued(records, null, all, first)).isInstanceOf(ForbiddenException.class);
+        assertThat(searchService.issued(records, null, all, first).getContent()).isEmpty();
+        for (SignedDocumentKind kind : SignedDocumentKind.values()) {
+            if (kind != SignedDocumentKind.EXAM_RESULT) {
+                assertThatThrownBy(() -> searchService.issued(records, kind, all, first)).as(kind.name()).isInstanceOf(ForbiddenException.class);
+                assertThatThrownBy(() -> searchService.sources(records, kind, all, first)).as(kind.name()).isInstanceOf(ForbiddenException.class);
+            }
+        }
+        assertThatThrownBy(() -> searchService.sources(doctor(), SignedDocumentKind.FEE_DETAIL, all, first)).isInstanceOf(ForbiddenException.class);
         assertThat(jdbc.queryForList("SELECT CONCAT_WS(' ', entity_id, before_data, after_data, reason) FROM audit_log WHERE entity_type = 'SIGNED_DOCUMENT'",
                 String.class)).anyMatch(row -> row.startsWith("list:OPINION")).anyMatch(row -> row.endsWith("patient:" + patientNo)).noneMatch(row -> row.contains("남도현"));
         enter(OTHER);
         for (SignedDocumentKind kind : SignedDocumentKind.values()) {
-            assertThat(searchService.sources(doctor(), kind, all, first).getContent()).isEmpty();
+            if (kind != SignedDocumentKind.FEE_DETAIL) {
+                assertThat(searchService.sources(doctor(), kind, all, first).getContent()).isEmpty();
+            }
         }
         assertThat(searchService.issued(doctor(), null, all, first).getContent()).isEmpty();
     }
@@ -1050,7 +1061,7 @@ class SignedDocumentMySqlTest extends ConsistencyMySqlTestSupport {
 
     private static MedicalDocumentSearch find(Long patientNo, String patientName, String doctorName, LocalDate from, LocalDate to,
                                               Boolean signed, MedicalDocumentState state) {
-        return new MedicalDocumentSearch(patientNo, patientName, doctorName, from, to, signed, state);
+        return new MedicalDocumentSearch(patientNo, patientName, doctorName, null, null, from, to, signed, state);
     }
 
     private Long certificate(Long patientNo) {

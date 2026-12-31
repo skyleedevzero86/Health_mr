@@ -268,6 +268,11 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
                 .orElseThrow(() -> new NotFoundException("진료를 찾을 수 없습니다. ID: " + treatmentId));
     }
 
+    public List<TreatmentEntity> completedVisits(Long patientNo, Long doctorId, java.time.LocalDate from, java.time.LocalDate to) {
+        return treatmentRepository.findCompletedVisits(patientNo, doctorId, TenantContext.requireTenantId(),
+                from.atStartOfDay(), to.plusDays(1).atStartOfDay());
+    }
+
     public Page<TreatmentEntity> getTreatmentsByPatientNo(Long patientNo, Pageable pageable) {
 
         patientService.getPatientInInstitution(patientNo);

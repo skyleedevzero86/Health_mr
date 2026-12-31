@@ -1,5 +1,6 @@
 package com.sleekydz86.support.healthcheckup.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -15,6 +16,7 @@ public class HealthCheckupInstitutionRecommendationResponse {
     private Double latitude;
     private Double longitude;
     private String phoneNumber;
+    @Schema(description = "실제 거리가 아니라 주소의 시도와 시군구가 같은지로 매긴 가까운 정도. 작을수록 가깝다")
     private Double distance;
     private Double recommendationScore;
 }

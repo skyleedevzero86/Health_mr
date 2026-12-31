@@ -35,6 +35,7 @@ public class HealthCheckupInstitutionService {
 
     private static final String CACHE_PREFIX = "health-checkup:institution:";
     private static final long CACHE_TTL = 86400;
+    static final String CACHE_VERSION_KEY = "health-checkup:institution-version";
 
     public Page<HealthCheckupInstitutionResponse> searchInstitutions(
             HealthCheckupInstitutionSearchRequest request) {
@@ -203,23 +204,24 @@ public class HealthCheckupInstitutionService {
         if (address == null || address.isBlank()) {
             return "";
         }
-        if (address.startsWith("서울")) return "서울";
-        if (address.startsWith("부산")) return "부산";
-        if (address.startsWith("대구")) return "대구";
-        if (address.startsWith("인천")) return "인천";
-        if (address.startsWith("광주")) return "광주";
-        if (address.startsWith("대전")) return "대전";
-        if (address.startsWith("울산")) return "울산";
-        if (address.startsWith("세종")) return "세종";
-        if (address.startsWith("경기")) return "경기";
-        if (address.startsWith("강원")) return "강원";
-        if (address.startsWith("충북")) return "충북";
-        if (address.startsWith("충남")) return "충남";
-        if (address.startsWith("전북")) return "전북";
-        if (address.startsWith("전남")) return "전남";
-        if (address.startsWith("경북")) return "경북";
-        if (address.startsWith("경남")) return "경남";
-        if (address.startsWith("제주")) return "제주";
+        String region = HealthCheckupInstitutionImportService.shortRegion(address);
+        if (region.startsWith("서울")) return "서울";
+        if (region.startsWith("부산")) return "부산";
+        if (region.startsWith("대구")) return "대구";
+        if (region.startsWith("인천")) return "인천";
+        if (region.startsWith("광주")) return "광주";
+        if (region.startsWith("대전")) return "대전";
+        if (region.startsWith("울산")) return "울산";
+        if (region.startsWith("세종")) return "세종";
+        if (region.startsWith("경기")) return "경기";
+        if (region.startsWith("강원")) return "강원";
+        if (region.startsWith("충북")) return "충북";
+        if (region.startsWith("충남")) return "충남";
+        if (region.startsWith("전북")) return "전북";
+        if (region.startsWith("전남")) return "전남";
+        if (region.startsWith("경북")) return "경북";
+        if (region.startsWith("경남")) return "경남";
+        if (region.startsWith("제주")) return "제주";
         return "";
     }
 
@@ -227,23 +229,24 @@ public class HealthCheckupInstitutionService {
         if (address == null || address.isBlank()) {
             return null;
         }
-        if (address.startsWith("서울")) return "11";
-        if (address.startsWith("부산")) return "26";
-        if (address.startsWith("대구")) return "27";
-        if (address.startsWith("인천")) return "28";
-        if (address.startsWith("광주")) return "29";
-        if (address.startsWith("대전")) return "30";
-        if (address.startsWith("울산")) return "31";
-        if (address.startsWith("세종")) return "36";
-        if (address.startsWith("경기")) return "41";
-        if (address.startsWith("강원")) return "42";
-        if (address.startsWith("충북")) return "43";
-        if (address.startsWith("충남")) return "44";
-        if (address.startsWith("전북")) return "45";
-        if (address.startsWith("전남")) return "46";
-        if (address.startsWith("경북")) return "47";
-        if (address.startsWith("경남")) return "48";
-        if (address.startsWith("제주")) return "50";
+        String region = HealthCheckupInstitutionImportService.shortRegion(address);
+        if (region.startsWith("서울")) return "11";
+        if (region.startsWith("부산")) return "26";
+        if (region.startsWith("대구")) return "27";
+        if (region.startsWith("인천")) return "28";
+        if (region.startsWith("광주")) return "29";
+        if (region.startsWith("대전")) return "30";
+        if (region.startsWith("울산")) return "31";
+        if (region.startsWith("세종")) return "36";
+        if (region.startsWith("경기")) return "41";
+        if (region.startsWith("강원")) return "42";
+        if (region.startsWith("충북")) return "43";
+        if (region.startsWith("충남")) return "44";
+        if (region.startsWith("전북")) return "45";
+        if (region.startsWith("전남")) return "46";
+        if (region.startsWith("경북")) return "47";
+        if (region.startsWith("경남")) return "48";
+        if (region.startsWith("제주")) return "50";
         return null;
     }
 
@@ -260,7 +263,8 @@ public class HealthCheckupInstitutionService {
     }
 
     private String buildCacheKey(HealthCheckupInstitutionSearchRequest request) {
-        return CACHE_PREFIX + 
+        Object version = redisTemplate.opsForValue().get(CACHE_VERSION_KEY);
+        return CACHE_PREFIX + (version != null ? version : "") + ":" +
                 (request.getRegionCode() != null ? request.getRegionCode() : "") + ":" +
                 (request.getInstitutionType() != null ? request.getInstitutionType() : "") + ":" +
                 (request.getInstitutionName() != null ? request.getInstitutionName() : "") + ":" +

@@ -1,5 +1,6 @@
 package com.sleekydz86.care.signeddocument.repository;
 
+import java.time.LocalDate;
 import com.sleekydz86.care.signeddocument.dto.MedicalDocumentItem;
 import com.sleekydz86.care.signeddocument.dto.MedicalDocumentSearch;
 import com.sleekydz86.care.signeddocument.dto.MedicalDocumentState;
@@ -29,18 +30,31 @@ public class MedicalDocumentQuery {
 
     private final EntityManager entityManager;
 
-    private record Source(String id, String status, String treatment, String writtenAt, String from, String where) {
+    private record Source(String id, String status, String treatment, String writtenAt, String start, String end, boolean day,
+                          String from, String where) {
     }
 
     private static Source sourceOf(SignedDocumentKind kind) {
         return switch (kind) {
             case PRESCRIPTION -> new Source("s.prescriptionId", "s.prescriptionStatus", "s.treatmentEntity.treatmentId",
-                    "s.prescriptionDate", "Prescription s JOIN s.patientEntity p JOIN s.prescriptionDoc u",
+                    "s.prescriptionDate", "s.treatmentEntity.treatmentDate", "s.treatmentEntity.treatmentDate", false,
+                    "Prescription s JOIN s.patientEntity p JOIN s.prescriptionDoc u",
                     " AND s.prescriptionStatus <> :pending");
-            case OPINION -> new Source("s.opinionId", "'WRITTEN'", "s.treatmentId", "s.createdAt",
-                    "MedicalOpinion s JOIN Patient p ON p.patientNo.value = s.patientNo JOIN User u ON u.id = s.doctorId", "");
+            case OPINION -> new Source("s.opinionId", "'WRITTEN'", "s.treatmentId", "s.createdAt", "t.treatmentDate", "t.treatmentDate", false,
+                    "MedicalOpinion s JOIN Treatments t ON t.treatmentId = s.treatmentId JOIN Patient p ON p.patientNo.value = s.patientNo JOIN User u ON u.id = s.doctorId", "");
             case CERTIFICATE -> new Source("s.certificateId", "s.status", "NULLIF(1, 1)", "s.issuedAt",
-                    "DiagnosisCertificateEntity s JOIN s.patient p JOIN s.doctor u", "");
+                    "s.diagnosisDate", "s.diagnosisDate", true, "DiagnosisCertificateEntity s JOIN s.patient p JOIN s.doctor u", "");
+            case VISIT_CONFIRMATION -> new Source("s.confirmationId", "'WRITTEN'", "NULLIF(1, 1)", "s.createdAt",
+                    "s.visitFrom", "s.visitTo", true,
+                    "VisitConfirmation s JOIN Patient p ON p.patientNo.value = s.patientNo JOIN User u ON u.id = s.doctorId", "");
+            case FEE_DETAIL -> new Source("s.paymentId", "s.paymentStatus", "t.treatmentId", "s.createdDate",
+                    "t.treatmentDate", "t.treatmentDate", false,
+                    "Payment s JOIN s.treatmentEntity t JOIN t.patientEntity p JOIN t.treatmentDoc u", "");
+            case EXAM_RESULT -> new Source("s.treatmentId", "s.treatmentStatus", "s.treatmentId", "s.treatmentDate",
+                    "s.treatmentDate", "s.treatmentDate", false,
+                    "Treatments s JOIN s.patientEntity p JOIN s.treatmentDoc u",
+                    " AND EXISTS (SELECT 1 FROM Examination_Result r WHERE r.treatmentEntity.treatmentId = s.treatmentId"
+                            + " AND r.inttCd = s.inttCd AND r.cancelledAt IS NULL AND r.confirmedAt IS NOT NULL)");
         };
     }
 
@@ -54,10 +68,10 @@ public class MedicalDocumentQuery {
             values.put("pending", PrescriptionStatus.PENDING);
         }
         String from = " FROM " + source.from() + LATEST.formatted(source.id()) + " WHERE s.inttCd = :institution"
-                + source.where() + conditions(search, "u.name", values);
+                + source.where() + treated(source, search, values) + conditions(search, "u.name", values);
         String select = "SELECT :kind, " + source.id() + ", " + source.status() + ", " + source.treatment()
                 + ", p.patientNo.value, p.patientName, u.id, u.name, " + source.writtenAt()
-                + ", d.signedId, d.versionNo, d.status, d.signedAt, d.endedAt, d.cancelReason";
+                + ", d.signedId, d.versionNo, d.status, d.signedAt, d.endedAt, d.cancelReason, d.issuerName";
         return page(select, from, " ORDER BY " + source.writtenAt() + " DESC, " + source.id() + " DESC", values, pageable);
     }
 
@@ -69,8 +83,22 @@ public class MedicalDocumentQuery {
         String from = " FROM SignedDocument d JOIN Patient p ON p.patientNo.value = d.patientNo"
                 + " WHERE d.inttCd = :institution AND d.documentKind IN :kinds" + conditions(search, "d.signerName", values);
         String select = "SELECT d.documentKind, d.sourceId, 'ISSUED', NULLIF(1, 1), p.patientNo.value, p.patientName, d.signerId, d.signerName,"
-                + " d.signedAt, d.signedId, d.versionNo, d.status, d.signedAt, d.endedAt, d.cancelReason";
+                + " d.signedAt, d.signedId, d.versionNo, d.status, d.signedAt, d.endedAt, d.cancelReason, d.issuerName";
         return page(select, from, " ORDER BY d.signedAt DESC, d.signedId DESC", values, pageable);
+    }
+
+    private static String treated(Source source, MedicalDocumentSearch search, Map<String, Object> values) {
+        String where = "";
+        if (search.treatedFrom() != null) {
+            where += " AND " + source.end() + " >= :treatedFrom";
+            values.put("treatedFrom", source.day() ? search.treatedFrom() : search.treatedFrom().atStartOfDay());
+        }
+        if (search.treatedTo() != null) {
+            LocalDate next = search.treatedTo().plusDays(1);
+            where += " AND " + source.start() + " < :treatedTo";
+            values.put("treatedTo", source.day() ? next : next.atStartOfDay());
+        }
+        return where;
     }
 
     private static String conditions(MedicalDocumentSearch search, String doctorName, Map<String, Object> values) {
@@ -124,7 +152,7 @@ public class MedicalDocumentQuery {
                 row[3] == null ? null : ((Number) row[3]).longValue(), (Long) row[4], (String) row[5], (Long) row[6], (String) row[7],
                 (LocalDateTime) row[8], (Long) row[9], (Integer) row[10],
                 row[11] == null ? MedicalDocumentState.NOT_ISSUED : MedicalDocumentState.valueOf(row[11].toString()),
-                (LocalDateTime) row[12], (LocalDateTime) row[13], (String) row[14]);
+                (LocalDateTime) row[12], (LocalDateTime) row[13], (String) row[14], (String) row[15]);
     }
 
     private static boolean hasText(String value) {

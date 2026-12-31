@@ -86,7 +86,7 @@ public class ContractController {
         ));
     }
 
-    @Operation(summary = "계약처 수정")
+    @Operation(summary = "계약처 수정", description = "계약처 코드는 바꿀 수 없다. 다른 코드를 보내면 400 으로 답한다.")
     @PutMapping("/{contractCode}")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> updateContract(

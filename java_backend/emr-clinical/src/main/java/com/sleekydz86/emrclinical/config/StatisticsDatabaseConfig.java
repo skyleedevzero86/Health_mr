@@ -2,6 +2,7 @@ package com.sleekydz86.emrclinical.config;
 
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.SingleSendDataSource;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsDatabase;
+import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsLoadMetrics;
 import com.sleekydz86.emrclinical.treatment.statistics.clickhouse.StatisticsResultUses;
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.beans.factory.ObjectProvider;
@@ -18,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
 
 @Configuration(proxyBeanMethods = false)
@@ -69,6 +71,12 @@ public class StatisticsDatabaseConfig {
         useTransaction.setTimeout(USE_TIMEOUT_SECONDS);
         StatisticsResultUses uses = new StatisticsResultUses(useJdbc, useTransaction, clickHouse);
         return new StatisticsDatabase(clickHouse, singleSendPool(address, username, password), uses);
+    }
+
+    @Bean
+    public StatisticsLoadMetrics statisticsLoadMetrics(StatisticsDatabase database) {
+        return new StatisticsLoadMetrics(database::loadState,
+                task -> Thread.ofVirtual().name("statistics-load-state").start(task), Clock.systemUTC());
     }
 
     private static HikariDataSource singleSendPool(String address, String username, String password) {

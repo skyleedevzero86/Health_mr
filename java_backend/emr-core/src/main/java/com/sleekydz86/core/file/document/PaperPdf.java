@@ -1,5 +1,6 @@
 package com.sleekydz86.core.file.document;
 
+import org.apache.pdfbox.multipdf.PDFMergerUtility;
 import com.sleekydz86.core.file.document.DocumentColumn.Align;
 import com.sleekydz86.core.file.document.PaperSheet.Cell;
 import com.sleekydz86.core.file.document.PaperSheet.Kind;
@@ -23,7 +24,6 @@ public final class PaperPdf {
 
     private static final float SIDE = 15 * PdfPen.MILLIMETER;
     private static final float BOTTOM = 18 * PdfPen.MILLIMETER;
-    private static final float WIDTH = PDRectangle.A4.getWidth() - SIDE * 2;
     private static final float TEXT = 9.5f;
     private static final float LINE = TEXT * PdfPen.LEADING;
     private static final float TITLE = 22;
@@ -42,6 +42,8 @@ public final class PaperPdf {
 
     private final PDDocument document;
     private final PdfPen pen;
+    private final PDRectangle size;
+    private final float full;
     private final Look look;
     private final byte[] signature;
     private final String issued;
@@ -54,8 +56,12 @@ public final class PaperPdf {
         this.pen = new PdfPen(document);
         this.signature = signature;
         this.issued = issued;
+        this.size = style == PaperSheet.Style.STATEMENT
+                ? new PDRectangle(PDRectangle.A4.getHeight(), PDRectangle.A4.getWidth()) : PDRectangle.A4;
+        this.full = size.getWidth() - SIDE * 2;
         this.look = switch (style) {
             case PRESCRIPTION -> new Look(new Color(74, 121, 186), Color.WHITE, new Color(190, 215, 243), true);
+            case STATEMENT -> new Look(new Color(110, 110, 110), new Color(240, 240, 240), new Color(226, 226, 226), true);
             case OPINION -> new Look(new Color(200, 198, 170), new Color(245, 245, 236), new Color(224, 222, 200), false);
         };
         newPage();
@@ -70,6 +76,18 @@ public final class PaperPdf {
             number(document, paper.pen, sheet);
             stamp(document, paper.pen, mark);
             return bytes(document);
+        }
+    }
+
+    public static byte[] merge(List<byte[]> files) throws IOException {
+        try (PDDocument merged = new PDDocument()) {
+            PDFMergerUtility merger = new PDFMergerUtility();
+            for (byte[] file : files) {
+                try (PDDocument document = Loader.loadPDF(file)) {
+                    merger.appendDocument(merged, document);
+                }
+            }
+            return bytes(merged);
         }
     }
 
@@ -92,7 +110,7 @@ public final class PaperPdf {
 
     private void draw(PaperSheet sheet) throws IOException {
         String title = String.join(" ", sheet.title().split(""));
-        pen.text(List.of(title), SIDE, y, WIDTH, TITLE * 2, TITLE, true, Align.CENTER);
+        pen.text(List.of(title), SIDE, y, full, TITLE * 2, TITLE, true, Align.CENTER);
         y -= TITLE * 2 + GAP;
         for (PaperSheet.Block block : sheet.blocks()) {
             switch (block) {
@@ -103,7 +121,7 @@ public final class PaperPdf {
         }
         if (signature != null) {
             need(ROW);
-            pen.text(List.of(PaperSheet.IMAGE_SIGNATURE_NOTE), SIDE, y, WIDTH, ROW, 8, false, Align.LEFT);
+            pen.text(List.of(PaperSheet.IMAGE_SIGNATURE_NOTE), SIDE, y, full, ROW, 8, false, Align.LEFT);
         }
     }
 
@@ -193,19 +211,19 @@ public final class PaperPdf {
         List<List<String>> wrapped = new ArrayList<>();
         int most = 1;
         for (int i = 0; i < shares.length; i++) {
-            List<String> lines = lines(texts.get(i), WIDTH * shares[i] / sum);
+            List<String> lines = lines(texts.get(i), full * shares[i] / sum);
             wrapped.add(lines);
             most = Math.max(most, lines.size());
         }
         float whole = most * LINE + 6;
-        need(whole <= PDRectangle.A4.getHeight() - SIDE - BOTTOM - ROW * 3 ? Math.max(ROW, whole) : ROW * 3);
+        need(whole <= size.getHeight() - SIDE - BOTTOM - ROW * 3 ? Math.max(ROW, whole) : ROW * 3);
         for (int from = 0; from < most; ) {
             int count = Math.min(most - from, Math.max(1, (int) ((y - BOTTOM - 6) / LINE)));
             float height = Math.max(ROW, count * LINE + 6);
             float x = SIDE;
             for (int i = 0; i < shares.length; i++) {
                 List<String> lines = wrapped.get(i);
-                float width = WIDTH * shares[i] / sum;
+                float width = full * shares[i] / sum;
                 frame(x, y, width, height, columns == null ? look.head() : null);
                 pen.text(lines.subList(Math.min(from, lines.size()), Math.min(from + count, lines.size())), x, y, width, height,
                         TEXT, columns == null, columns == null ? Align.CENTER : columns.get(i).align());
@@ -220,14 +238,14 @@ public final class PaperPdf {
     }
 
     private void section(PaperSheet.Section section) throws IOException {
-        float label = section.beside() ? WIDTH * BESIDE : 0;
+        float label = section.beside() ? full * BESIDE : 0;
         need(Math.max(ROW * 3, section.leastHeight()));
         if (!section.beside()) {
-            frame(SIDE, y, WIDTH, ROW, look.head());
-            pen.text(List.of(section.label()), SIDE, y, WIDTH, ROW, TEXT, true, Align.LEFT);
+            frame(SIDE, y, full, ROW, look.head());
+            pen.text(List.of(section.label()), SIDE, y, full, ROW, TEXT, true, Align.LEFT);
             y -= ROW;
         }
-        List<String> left = lines(section.value(), WIDTH - label);
+        List<String> left = lines(section.value(), full - label);
         float least = section.leastHeight();
         do {
             int fit = Math.max(1, (int) ((y - BOTTOM - 8) / LINE));
@@ -239,8 +257,8 @@ public final class PaperPdf {
                 frame(SIDE, y, label, height, look.label());
                 pen.text(lines(section.label(), label), SIDE, y, label, height, TEXT, true, Align.CENTER);
             }
-            frame(SIDE + label, y, WIDTH - label, height, null);
-            pen.text(part, SIDE + label, y, WIDTH - label, part.size() * LINE + 8, TEXT, false, Align.LEFT);
+            frame(SIDE + label, y, full - label, height, null);
+            pen.text(part, SIDE + label, y, full - label, part.size() * LINE + 8, TEXT, false, Align.LEFT);
             y -= height;
             if (!left.isEmpty()) {
                 newPage();
@@ -269,11 +287,11 @@ public final class PaperPdf {
         canvas.restoreGraphicsState();
     }
 
-    private static float[] edges(List<Integer> widths) {
+    private float[] edges(List<Integer> widths) {
         float sum = widths.stream().mapToInt(Integer::intValue).sum();
         float[] left = new float[widths.size() + 1];
         for (int i = 0; i < widths.size(); i++) {
-            left[i + 1] = left[i] + WIDTH * widths.get(i) / sum;
+            left[i + 1] = left[i] + full * widths.get(i) / sum;
         }
         return left;
     }
@@ -304,10 +322,10 @@ public final class PaperPdf {
         if (pen.canvas() != null) {
             pen.canvas().close();
         }
-        PDPage page = new PDPage(PDRectangle.A4);
+        PDPage page = new PDPage(size);
         document.addPage(page);
         pen.use(new PDPageContentStream(document, page));
-        y = PDRectangle.A4.getHeight() - SIDE;
+        y = size.getHeight() - SIDE;
         repeatHeading();
     }
 
@@ -328,7 +346,7 @@ public final class PaperPdf {
                     PDPageContentStream.AppendMode.APPEND, true, true)) {
                 pen.use(canvas);
                 pen.text(List.of(sheet.title() + " " + sheet.number() + "   " + (i + 1) + " / " + pages + " 쪽"),
-                        SIDE, BOTTOM - 8, WIDTH, ROW, 8, false, Align.CENTER);
+                        SIDE, BOTTOM - 8, document.getPage(i).getMediaBox().getWidth() - SIDE * 2, ROW, 8, false, Align.CENTER);
             }
         }
     }

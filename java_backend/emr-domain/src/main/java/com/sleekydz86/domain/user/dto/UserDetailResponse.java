@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.user.dto;
 
+import com.sleekydz86.core.security.masking.annotation.Sensitive;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.type.Gender;
 import com.sleekydz86.domain.user.type.RoleType;
@@ -17,7 +18,9 @@ public record UserDetailResponse(
         String name,
         Gender gender,
         String address,
+        @Sensitive(type = Sensitive.MaskingType.EMAIL)
         String email,
+        @Sensitive(type = Sensitive.MaskingType.PHONE)
         String telNum,
         LocalDateTime birth,
         LocalDateTime hireDate,
@@ -26,19 +29,19 @@ public record UserDetailResponse(
         String departmentName,
         String inttCd
 ) {
-    public static UserDetailResponse from(UserEntity entity) {
+    public static UserDetailResponse from(UserEntity entity, boolean personalInfo) {
         return UserDetailResponse.builder()
                 .id(entity.getId())
                 .employeeNo(entity.getEmployeeNo())
                 .role(entity.getRole())
                 .accountStatus(entity.getAccountStatus())
-                .loginId(entity.getLoginIdValue())
+                .loginId(personalInfo ? entity.getLoginIdValue() : null)
                 .name(entity.getName())
                 .gender(entity.getGender())
-                .address(entity.getAddress())
+                .address(personalInfo ? entity.getAddress() : null)
                 .email(entity.getEmailValue())
                 .telNum(entity.getTelNumValue())
-                .birth(entity.getBirth())
+                .birth(personalInfo ? entity.getBirth() : null)
                 .hireDate(entity.getHireDate())
                 .registerDate(entity.getCreatedDate())
                 .departmentId(entity.getDepartment() != null ? entity.getDepartment().getId() : null)

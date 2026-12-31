@@ -43,6 +43,10 @@ public class MedicalFeeEntity extends BaseEntity {
     @Min(value = 1, message = "수량은 1 이상이어야 합니다.")
     private Integer quantity;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "coverage_kind", columnDefinition = "VARCHAR(20)")
+    private CoverageKind coverageKind;
+
     @Builder
     private MedicalFeeEntity(
             Long medicalFeeId,
@@ -57,6 +61,7 @@ public class MedicalFeeEntity extends BaseEntity {
         this.treatmentEntity = treatmentEntity;
         this.medicalFeeAmount = medicalFeeAmount != null ? medicalFeeAmount : calculateFeeFromType();
         this.quantity = quantity != null ? quantity : 1;
+        this.coverageKind = medicalTypeEntity.getCoverageKind();
     }
 
     private void validate(MedicalTypeEntity medicalTypeEntity, TreatmentEntity treatmentEntity, Integer quantity) {
@@ -108,6 +113,7 @@ public class MedicalFeeEntity extends BaseEntity {
             throw new IllegalArgumentException("진료 유형은 필수입니다.");
         }
         this.medicalTypeEntity = newMedicalTypeEntity;
+        this.coverageKind = newMedicalTypeEntity.getCoverageKind();
     }
 }
 

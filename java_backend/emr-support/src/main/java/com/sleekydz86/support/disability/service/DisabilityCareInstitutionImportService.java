@@ -1,5 +1,6 @@
 package com.sleekydz86.support.disability.service;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.support.disability.entity.DisabilityCareInstitutionEntity;
 import com.sleekydz86.support.disability.repository.DisabilityCareInstitutionRepository;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,9 @@ public class DisabilityCareInstitutionImportService {
     public void importFromCsv(String csvFilePath) {
         try {
             List<DisabilityCareInstitutionEntity> institutions = parseCsvFile(csvFilePath);
+            if (institutions.isEmpty()) {
+                throw new BusinessException("파일에 넣을 의료기관이 없어 기존 자료를 그대로 둡니다.");
+            }
 
             institutionRepository.deleteAll();
 

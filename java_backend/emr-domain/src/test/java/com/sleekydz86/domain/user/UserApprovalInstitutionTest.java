@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach;
 import com.sleekydz86.domain.user.repository.EmploymentHistoryRepository;
 import com.sleekydz86.domain.permission.OperationPermissionGate;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -20,6 +21,8 @@ import com.sleekydz86.domain.user.type.RoleType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -41,8 +44,10 @@ class UserApprovalInstitutionTest {
     @Mock UserRepository userRepository;
     @Mock UserInstitutionRepository userInstitutionRepository;
     @Mock EmploymentHistoryRepository employmentHistoryRepository;
+    @Mock com.sleekydz86.domain.user.repository.AccountSuspensionRepository suspensionRepository;
     @Mock AuditService auditService;
     @Mock OperationPermissionGate permissions;
+    @Mock com.sleekydz86.domain.department.service.InstitutionDepartmentService institutionDepartmentService;
     @InjectMocks UserService userService;
 
     @AfterEach
@@ -89,6 +94,22 @@ class UserApprovalInstitutionTest {
         // then
         verify(user).approve(eq(RoleType.ADMIN), any());
         verify(auditService).logAuditRequired(eq(1L), eq("APPROVE"), eq("User"), eq("5"), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RoleType.class, names = {"DOCTOR", "NURSE", "STAFF", "PHARMACIST", "MEDICAL_RECORDS"})
+    @DisplayName("시스템 관리자가 아닌 역할은 소속 병원이 없거나 비어 있으면 승인되지 않는다")
+    void staffNeedsInstitution(RoleType role) {
+        // given
+        enter(true);
+        UserEntity user = waiting("T001");
+
+        // when then
+        assertThat(assertThrows(BusinessException.class, () -> userService.approveUserWithInstitutions(1L, request(role, null))).getMessage()).contains("소속 병원");
+        assertThat(assertThrows(BusinessException.class, () -> userService.approveUserWithInstitutions(1L, request(role, List.of()))).getMessage()).contains("소속 병원");
+        verify(user, never()).approve(any(), any());
+        verify(userInstitutionRepository, never()).deleteByUserId(any());
+        verifyNoInteractions(auditService);
     }
 
     @Test

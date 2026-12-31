@@ -30,18 +30,30 @@ public record UserResponse(
         String departmentName
 ) {
     public static UserResponse from(UserEntity entity) {
+        return from(entity, true, true);
+    }
+
+    public static UserResponse forManager(UserEntity entity, boolean admin) {
+        return from(entity, true, admin);
+    }
+
+    public static UserResponse forColleague(UserEntity entity, boolean admin) {
+        return from(entity, admin, admin);
+    }
+
+    private static UserResponse from(UserEntity entity, boolean loginId, boolean personalInfo) {
         return UserResponse.builder()
                 .id(entity.getId())
                 .employeeNo(entity.getEmployeeNo())
                 .role(entity.getRole())
                 .accountStatus(entity.getAccountStatus())
-                .loginId(entity.getLoginIdValue())
+                .loginId(loginId ? entity.getLoginIdValue() : null)
                 .name(entity.getName())
                 .gender(entity.getGender())
-                .address(entity.getAddress())
+                .address(personalInfo ? entity.getAddress() : null)
                 .email(entity.getEmailValue())
                 .telNum(entity.getTelNumValue())
-                .birth(entity.getBirth())
+                .birth(personalInfo ? entity.getBirth() : null)
                 .hireDate(entity.getHireDate())
                 .registerDate(entity.getCreatedDate())
                 .departmentId(entity.getDepartment() != null ? entity.getDepartment().getId() : null)

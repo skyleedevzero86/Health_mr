@@ -1,5 +1,7 @@
 package com.sleekydz86.support.examination.journal.controller;
 
+import jakarta.validation.Valid;
+import com.sleekydz86.support.examination.journal.dto.ExaminationUnconfirmRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,9 +34,9 @@ public class ExaminationResultController {
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
-    public ResponseEntity<Map<String, Object>> registerResult(@RequestBody ExaminationResultRegisterRequest request) {
+    public ResponseEntity<Map<String, Object>> registerResult(@AuthUser Long actorId, @RequestBody ExaminationResultRegisterRequest request) {
         try {
-            ExaminationResultResponse response = resultService.registerResult(request);
+            ExaminationResultResponse response = resultService.registerResult(actorId, request);
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                     "message", "검사 결과가 등록되었습니다.",
                     "data", response
@@ -150,10 +152,11 @@ public class ExaminationResultController {
     @PutMapping("/{resultId}")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updateResult(
+            @AuthUser Long actorId,
             @PathVariable Long resultId,
             @RequestBody ExaminationResultUpdateRequest request) {
         try {
-            ExaminationResultResponse response = resultService.updateResult(resultId, request);
+            ExaminationResultResponse response = resultService.updateResult(actorId, resultId, request);
             return ResponseEntity.ok(Map.of(
                     "message", "검사 결과가 수정되었습니다.",
                     "data", response
@@ -187,5 +190,21 @@ public class ExaminationResultController {
             ));
         }
     }
-}
 
+    @Operation(summary = "검사 결과 확정",
+            description = "의사만 확정한다. 확정할 때의 단위와 참고치를 함께 남긴다. 확정한 결과는 고치거나 지울 수 없고 검사결과지에는 확정한 결과만 들어간다")
+    @PostMapping("/{resultId}/confirm")
+    @AuthRole({ "DOCTOR" })
+    public ResponseEntity<ExaminationResultResponse> confirm(@AuthUser Long userId, @PathVariable("resultId") Long resultId) {
+        return ResponseEntity.ok(resultService.confirm(userId, resultId));
+    }
+
+    @Operation(summary = "검사 결과 확정 풀기",
+            description = "의사가 까닭을 적고 푼다. 이미 발급한 그 진료의 검사결과지는 함께 취소된다")
+    @PostMapping("/{resultId}/unconfirm")
+    @AuthRole({ "DOCTOR" })
+    public ResponseEntity<ExaminationResultResponse> unconfirm(@AuthUser Long userId, @PathVariable("resultId") Long resultId,
+                                                               @Valid @RequestBody ExaminationUnconfirmRequest request) {
+        return ResponseEntity.ok(resultService.unconfirm(userId, resultId, request.reason()));
+    }
+}

@@ -121,16 +121,18 @@ public class HealthCheckupInstitutionController {
         ));
     }
 
-    @Operation(summary = "건강검진 기관 CSV 가져오기")
+    @Operation(summary = "건강검진 기관 CSV 가져오기", description = "공공데이터포털의 검진기관별 검진유형내역 파일을 그대로 올린다. 제목 줄로 칸을 찾고 주소 칸이 없으면 시도와 시군구를 주소로 쓴다. 맞는 칸이 없으면 넣어 둔 자료를 그대로 둔다")
     @PostMapping("/import")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> importFromCsv(
             @RequestParam("file") MultipartFile file) {
         try {
             String tempFilePath = saveTempFile(file);
-            importService.importFromCsv(tempFilePath);
-
-            Files.deleteIfExists(Paths.get(tempFilePath));
+            try {
+                importService.importFromCsv(tempFilePath);
+            } finally {
+                Files.deleteIfExists(Paths.get(tempFilePath));
+            }
 
             return ResponseEntity.ok(Map.of(
                 "message", "데이터 임포트 성공"

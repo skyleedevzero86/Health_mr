@@ -243,6 +243,7 @@ public class ConsentService {
                     throw new BusinessException("정정 대상 동의서가 확정 상태가 아닙니다.");
                 }
                 Long documentId = version.getDocument().getDocumentId();
+                documentService.lockActive(documentId);
                 if (instanceRepository.attachDocument(consentId, documentId, version.getVersionNo(),
                         version.getSha256()) == 0) {
                     throw new BusinessException("확정 문서를 동의서에 연결하지 못했습니다.");

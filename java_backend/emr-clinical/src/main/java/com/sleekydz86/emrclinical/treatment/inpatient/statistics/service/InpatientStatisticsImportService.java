@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.inpatient.statistics.service;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.emrclinical.treatment.inpatient.statistics.entity.InpatientStatisticsEntity;
 import com.sleekydz86.emrclinical.treatment.inpatient.statistics.repository.InpatientStatisticsRepository;
 import lombok.RequiredArgsConstructor;
@@ -17,29 +18,62 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class InpatientStatisticsImportService {
 
+    private static final String ALL_TYPES = "전체";
+    private static final List<String> YEAR_TITLES = List.of("연도", "진료년도");
+    private static final List<String> REGION_TITLES = List.of("시도", "지역");
+    private static final List<String> REGION_CODE_TITLES = List.of("지역코드");
+    private static final List<String> TYPE_TITLES = List.of("진료형태별", "종별");
+    private static final List<String> VISIT_TITLES = List.of("내원", "입내원일수");
+    private static final List<String> BENEFIT_TITLES = List.of("진료", "급여일수");
+    private static final List<String> FEE_TITLES = List.of("총진료비", "진료비");
+    private static final List<String> BENEFIT_FEE_TITLES = List.of("공단부담", "급여비");
+
     private final InpatientStatisticsRepository statisticsRepository;
+    private final RegionCodeExtractor regionCodeExtractor;
+    private final StatisticsCacheVersion cacheVersion;
 
     @Transactional
     public void importFromXls(String xlsFilePath) {
         try {
             List<InpatientStatisticsEntity> statistics = parseXlsFile(xlsFilePath);
+            if (statistics.isEmpty()) {
+                throw new BusinessException("파일에 넣을 통계가 없어 기존 자료를 그대로 둡니다.");
+            }
 
-            statisticsRepository.deleteAll();
-
-            statisticsRepository.saveAll(statistics);
+            replaceSameRows(statistics);
+            cacheVersion.renewAfterCommit(InpatientStatisticsService.CACHE_PREFIX);
 
             log.info("입원일수 통계 데이터 임포트 완료: {}건", statistics.size());
         } catch (Exception e) {
             log.error("XLS 파일 임포트 실패", e);
             throw new RuntimeException("XLS 파일 임포트 실패: " + e.getMessage());
         }
+    }
+
+    private void replaceSameRows(List<InpatientStatisticsEntity> statistics) {
+        Map<RowKey, InpatientStatisticsEntity> incoming = new LinkedHashMap<>();
+        statistics.forEach(entity -> incoming.put(RowKey.of(entity), entity));
+        Set<String> years = statistics.stream().map(InpatientStatisticsEntity::getStatisticsYear).collect(Collectors.toSet());
+
+        List<Long> replaced = statisticsRepository.findByStatisticsYearIn(years).stream()
+                .filter(saved -> incoming.containsKey(RowKey.of(saved)))
+                .map(InpatientStatisticsEntity::getStatisticsId)
+                .toList();
+        if (!replaced.isEmpty()) {
+            statisticsRepository.deleteAllByIdInBatch(replaced);
+        }
+        statisticsRepository.saveAll(incoming.values());
     }
 
     private List<InpatientStatisticsEntity> parseXlsFile(String xlsFilePath) {
@@ -49,15 +83,13 @@ public class InpatientStatisticsImportService {
              Workbook workbook = WorkbookFactory.create(is)) {
 
             Sheet sheet = workbook.getSheetAt(0);
+            Layout layout = findLayout(sheet);
 
-            int startRow = findDataStartRow(sheet);
-            int endRow = sheet.getLastRowNum();
-
-            for (int i = startRow; i <= endRow; i++) {
+            for (int i = layout.firstDataRow(); i <= sheet.getLastRowNum(); i++) {
                 Row row = sheet.getRow(i);
                 if (row == null) continue;
 
-                InpatientStatisticsEntity entity = parseRow(row);
+                InpatientStatisticsEntity entity = parseRow(row, layout);
                 if (entity != null) {
                     statistics.add(entity);
                 }
@@ -82,53 +114,74 @@ public class InpatientStatisticsImportService {
         }
     }
 
-    private int findDataStartRow(Sheet sheet) {
+    private Layout findLayout(Sheet sheet) {
+        long feeUnit = 1;
         for (int i = 0; i <= sheet.getLastRowNum(); i++) {
-            Row row = sheet.getRow(i);
-            if (row == null) continue;
+            List<String> titles = texts(sheet.getRow(i));
+            if (titles.stream().anyMatch(title -> title.contains("단위") && title.contains("천원"))) {
+                feeUnit = 1000;
+            }
+            int yearAt = position(List.of(titles), YEAR_TITLES);
+            int regionAt = position(List.of(titles), REGION_TITLES);
+            if (yearAt < 0 || regionAt < 0) {
+                continue;
+            }
+            List<String> next = texts(sheet.getRow(i + 1));
+            boolean twoLines = next.size() > yearAt && !next.get(yearAt).matches("\\d{4}");
+            List<List<String>> lines = twoLines ? List.of(next, titles) : List.of(titles);
+            Layout layout = new Layout(i + lines.size(), feeUnit, yearAt, regionAt,
+                    position(lines, REGION_CODE_TITLES), position(lines, TYPE_TITLES),
+                    position(lines, VISIT_TITLES), position(lines, BENEFIT_TITLES),
+                    position(lines, FEE_TITLES), position(lines, BENEFIT_FEE_TITLES));
+            if (layout.visitAt() >= 0 && layout.benefitAt() >= 0 && layout.feeAt() >= 0 && layout.benefitFeeAt() >= 0) {
+                return layout;
+            }
+        }
+        throw new BusinessException("제목 줄에서 연도와 시도와 일수와 진료비 칸을 찾지 못해 기존 자료를 그대로 둡니다.");
+    }
 
-            Cell cell = row.getCell(0);
-            if (cell != null) {
-                String cellValue = getCellValueAsString(cell);
-                if (cellValue != null && (cellValue.contains("연도") || cellValue.matches("\\d{4}"))) {
-                    return i + 1;
+    private List<String> texts(Row row) {
+        List<String> texts = new ArrayList<>();
+        for (int i = 0; row != null && i < row.getLastCellNum(); i++) {
+            String text = getCellValueAsString(row.getCell(i));
+            texts.add(text == null ? "" : text);
+        }
+        return texts;
+    }
+
+    private static int position(List<List<String>> lines, List<String> names) {
+        for (String name : names) {
+            for (List<String> line : lines) {
+                if (line.contains(name)) {
+                    return line.indexOf(name);
                 }
             }
         }
-        return 0;
+        return -1;
     }
 
-    private InpatientStatisticsEntity parseRow(Row row) {
-        try {
-            String year = getCellValueAsString(row.getCell(0));
-            String institutionType = getCellValueAsString(row.getCell(1));
-            String regionCode = getCellValueAsString(row.getCell(2));
-            String regionName = getCellValueAsString(row.getCell(3));
-            Long visitDays = parseLong(getCellValueAsString(row.getCell(4)));
-            Long benefitDays = parseLong(getCellValueAsString(row.getCell(5)));
-            Long medicalFee = parseLong(getCellValueAsString(row.getCell(6)));
-            Long benefitFee = parseLong(getCellValueAsString(row.getCell(7)));
-
-            if (year == null || institutionType == null) {
-                return null;
-            }
-
-            return InpatientStatisticsEntity.builder()
-                    .statisticsYear(year)
-                    .institutionType(institutionType)
-                    .regionCode(regionCode)
-                    .regionName(regionName)
-                    .visitDays(visitDays)
-                    .benefitDays(benefitDays)
-                    .medicalFee(medicalFee)
-                    .benefitFee(benefitFee)
-                    .dataSource("국민건강보험공단")
-                    .dataDate(LocalDate.now())
-                    .build();
-        } catch (Exception e) {
-            log.warn("행 파싱 실패: row={}, error={}", row.getRowNum(), e.getMessage());
+    private InpatientStatisticsEntity parseRow(Row row, Layout layout) {
+        String year = getCellValueAsString(row.getCell(layout.yearAt()));
+        String regionName = getCellValueAsString(row.getCell(layout.regionAt()));
+        String type = layout.typeAt() < 0 ? ALL_TYPES : getCellValueAsString(row.getCell(layout.typeAt()));
+        if (year == null || !year.matches("\\d{4}") || regionName == null || regionName.isBlank() || type == null || type.isBlank()) {
             return null;
         }
+
+        return InpatientStatisticsEntity.builder()
+                .statisticsYear(year)
+                .institutionType(type)
+                .regionCode(layout.regionCodeAt() < 0
+                        ? regionCodeExtractor.extractRegionCode(regionName)
+                        : getCellValueAsString(row.getCell(layout.regionCodeAt())))
+                .regionName(regionName)
+                .visitDays(parseLong(getCellValueAsString(row.getCell(layout.visitAt()))))
+                .benefitDays(parseLong(getCellValueAsString(row.getCell(layout.benefitAt()))))
+                .medicalFee(parseLong(getCellValueAsString(row.getCell(layout.feeAt()))) * layout.feeUnit())
+                .benefitFee(parseLong(getCellValueAsString(row.getCell(layout.benefitFeeAt()))) * layout.feeUnit())
+                .dataSource("국민건강보험공단")
+                .dataDate(LocalDate.now())
+                .build();
     }
 
     private String getCellValueAsString(Cell cell) {
@@ -167,5 +220,21 @@ public class InpatientStatisticsImportService {
             return 0L;
         }
     }
-}
 
+    private record Layout(int firstDataRow, long feeUnit, int yearAt, int regionAt, int regionCodeAt, int typeAt,
+                          int visitAt, int benefitAt, int feeAt, int benefitFeeAt) {
+    }
+
+    private record RowKey(String year, String region, String type) {
+
+        private static RowKey of(InpatientStatisticsEntity entity) {
+            return new RowKey(entity.getStatisticsYear(),
+                    regionOf(entity), entity.getInstitutionType());
+        }
+    }
+
+    static String regionOf(InpatientStatisticsEntity entity) {
+        return String.valueOf(entity.getRegionCode() == null || entity.getRegionCode().isBlank()
+                ? entity.getRegionName() : entity.getRegionCode());
+    }
+}

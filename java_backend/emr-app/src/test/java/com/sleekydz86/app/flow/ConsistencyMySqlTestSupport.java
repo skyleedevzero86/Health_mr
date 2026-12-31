@@ -67,6 +67,7 @@ abstract class ConsistencyMySqlTestSupport {
     static final String OTHER = "T002";
     private static final long HOLD_MILLIS = 1500;
     private static int sequence = 100;
+    boolean secondWaited;
     private static List<String> installedTables;
 
     static final MySqlTarget MYSQL = MySqlTarget.of("mysql:8.4");
@@ -143,6 +144,7 @@ abstract class ConsistencyMySqlTestSupport {
             }
             setup.update("INSERT INTO user_institution (user_id, institution_id, is_primary) "
                     + "SELECT u.id, i.institution_id, true FROM `user` u JOIN institution i ON i.institution_code = u.intt_cd");
+            setup.update("INSERT INTO institution_department (institution_id, department_id, is_active) SELECT i.institution_id, d.id, 1 FROM institution i CROSS JOIN department d");
     }
 
     private static List<String> filledTables(JdbcTemplate setup) {
@@ -229,6 +231,7 @@ abstract class ConsistencyMySqlTestSupport {
         CountDownLatch firstDone = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
+        secondWaited = false;
         try {
             Future<?> opened = pool.submit(() -> inHome(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
                 first.run();
@@ -244,7 +247,8 @@ abstract class ConsistencyMySqlTestSupport {
             try {
                 refused.get(HOLD_MILLIS, TimeUnit.MILLISECONDS);
             } catch (TimeoutException waiting) {
-                assertThat(refused.isDone()).isFalse();
+                secondWaited = !refused.isDone();
+                assertThat(secondWaited).isTrue();
             }
             release.countDown();
             opened.get(30, TimeUnit.SECONDS);

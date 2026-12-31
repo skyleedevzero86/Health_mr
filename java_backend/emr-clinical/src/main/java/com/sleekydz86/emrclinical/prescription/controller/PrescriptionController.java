@@ -57,7 +57,7 @@ public class PrescriptionController {
                 .body(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
     }
 
-    @Operation(summary = "처방 상세 조회")
+    @Operation(summary = "처방 상세 조회", description = "의사 연락처와 이메일은 시스템 관리자가 아니면 일부를 가린다")
     @GetMapping("/{prescriptionId}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionDetailResponse> getPrescriptionDetail(
@@ -102,7 +102,7 @@ public class PrescriptionController {
     }
 
 
-    @Operation(summary = "진료의 처방 조회")
+    @Operation(summary = "진료의 처방 조회", description = "처방이 여러 건이면 취소하지 않은 것 가운데 가장 최근 처방을 줍니다. 모두 취소했으면 가장 최근에 취소한 처방을 줍니다. 모두 보려면 목록 주소를 씁니다.")
     @GetMapping("/treatment/{treatmentId}")
     @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
     public ResponseEntity<PrescriptionResponse> getPrescriptionByTreatment(
@@ -111,6 +111,17 @@ public class PrescriptionController {
             @RequestParam(value = "reason", required = false) String reason) {
         PrescriptionEntity prescription = prescriptionService.readPrescriptionByTreatmentId(userId, treatmentId, reason);
         return ResponseEntity.ok(PrescriptionResponse.from(prescription));
+    }
+
+    @Operation(summary = "진료의 처방 목록 조회", description = "한 진료의 모든 처방을 줍니다. 취소한 처방은 뒤에 나옵니다.")
+    @GetMapping("/treatment/{treatmentId}/list")
+    @AuthRole({"DOCTOR", "ADMIN", "NURSE", "PHARMACIST"})
+    public ResponseEntity<List<PrescriptionResponse>> getPrescriptionsByTreatment(
+            @AuthUser Long userId,
+            @PathVariable Long treatmentId,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return ResponseEntity.ok(prescriptionService.readPrescriptionsByTreatmentId(userId, treatmentId, reason).stream()
+                .map(PrescriptionResponse::from).toList());
     }
 
     @Operation(summary = "환자의 처방 목록 조회")

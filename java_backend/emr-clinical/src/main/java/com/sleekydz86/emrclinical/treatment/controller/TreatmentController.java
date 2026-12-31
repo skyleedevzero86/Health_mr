@@ -65,7 +65,7 @@ public class TreatmentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(TreatmentResponse.from(treatment));
     }
 
-    @Operation(summary = "진료 상세 조회")
+    @Operation(summary = "진료 상세 조회", description = "의사 연락처와 이메일은 시스템 관리자가 아니면 일부를 가린다")
     @GetMapping("/{treatmentId}")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentDetailResponse> getTreatmentDetail(

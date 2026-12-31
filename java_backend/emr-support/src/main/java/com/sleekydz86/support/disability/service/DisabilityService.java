@@ -1,8 +1,10 @@
 package com.sleekydz86.support.disability.service;
 
+import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.institution.service.InstitutionService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -29,6 +31,7 @@ public class DisabilityService {
     private final PatientService patientService;
     private final DisabilityCareInstitutionService careInstitutionService;
     private final AuditService auditService;
+    private final InstitutionService institutionService;
 
     @Transactional
     public DisabilityEntity registerDisability(DisabilityRegisterRequest request) {
@@ -37,7 +40,7 @@ public class DisabilityService {
 
       DisabilityEntity existingDisability = disabilityRepository.findByPatientEntity(patient);
         if (existingDisability != null) {
-            throw new IllegalStateException("이미 해당 환자에 대한 장애인 정보가 등록되어 있습니다.");
+            throw new DuplicateException("이미 해당 환자에 대한 장애인 정보가 등록되어 있습니다.");
         }
 
         Boolean needsAssistiveDevice = "Y".equalsIgnoreCase(request.getDisabilityDeviceYN()) || 
@@ -60,6 +63,10 @@ public class DisabilityService {
     }
 
     public DisabilityResponse toResponse(DisabilityEntity entity) {
+        return toResponse(entity, institutionService.findNameByCode(entity.getPatientEntity().getInttCd()));
+    }
+
+    private DisabilityResponse toResponse(DisabilityEntity entity, String institutionName) {
         PatientEntity patient = entity.getPatientEntity();
         return new DisabilityResponse(
                 entity.getDisabilityId(),
@@ -69,7 +76,8 @@ public class DisabilityService {
                 entity.getDisabilityType(),
                 entity.getDisabilityDeviceYNValue(),
                 entity.getDisabilityDeviceType(),
-                patient.getInttCd());
+                patient.getInttCd(),
+                institutionName);
     }
 
     @Transactional
@@ -108,14 +116,13 @@ public class DisabilityService {
     }
 
     public List<DisabilityResponse> readAllDisabilities() {
+        String institutionCode = TenantContext.requireTenantId();
+        String institutionName = institutionService.findNameByCode(institutionCode);
         List<DisabilityEntity> disabilityEntities =
-                disabilityRepository.findAllByPatientInstitution(TenantContext.requireTenantId());
+                disabilityRepository.findAllByPatientInstitution(institutionCode);
 
         return disabilityEntities.stream()
-                .map(disabilityEntity -> {
-                    PatientEntity patient = disabilityEntity.getPatientEntity();
-                    return toResponse(disabilityEntity);
-                })
+                .map(disabilityEntity -> toResponse(disabilityEntity, institutionName))
                 .toList();
     }
 
@@ -153,6 +160,7 @@ public class DisabilityService {
                                 : disabilityEntity.getDisabilityDeviceType())
                 .build();
 
+        updatedEntity.setCreatedDate(disabilityEntity.getCreatedDate());
         return disabilityRepository.save(updatedEntity);
     }
 

@@ -164,6 +164,20 @@ CREATE TABLE user_institution (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- ---
+-- institution_department: 병원마다 쓰는 부서
+-- ---
+CREATE TABLE institution_department (
+    institution_department_id BIGINT NOT NULL AUTO_INCREMENT,
+    created_date DATETIME(6) DEFAULT NULL,
+    intt_cd VARCHAR(10) DEFAULT NULL,
+    last_modified_date DATETIME(6) DEFAULT NULL,
+    is_active BIT(1) NOT NULL COMMENT '지금 쓰는지',
+    institution_id BIGINT NOT NULL,
+    department_id BIGINT NOT NULL,
+    PRIMARY KEY (institution_department_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+-- ---
 -- employment_history: 직원 재직 이력
 -- ---
 CREATE TABLE employment_history (
@@ -435,6 +449,7 @@ CREATE TABLE medical_type (
     medical_type_description TEXT,
     medical_type_fee BIGINT NOT NULL,
     medical_type_name VARCHAR(255) NOT NULL,
+    coverage_kind VARCHAR(20) DEFAULT NULL COMMENT 'COVERED 는 급여 FULL_SELF_PAY 는 전액본인부담 NON_COVERED 는 비급여이고 비어 있으면 모름',
     PRIMARY KEY (medical_type_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
@@ -833,31 +848,53 @@ CREATE TABLE medical_opinion (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '의사소견서';
 
 -- ---
+-- visit_confirmation: 진료확인서 발급 대상
+-- ---
+CREATE TABLE visit_confirmation (
+    confirmation_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '진료확인서 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '기관 코드',
+    patient_no BIGINT NOT NULL COMMENT '환자 번호',
+    doctor_id BIGINT NOT NULL COMMENT '확인하는 담당 의사',
+    visit_from DATE NOT NULL COMMENT '확인할 진료의 시작일',
+    visit_to DATE NOT NULL COMMENT '확인할 진료의 종료일',
+    purpose VARCHAR(100) DEFAULT NULL COMMENT '용도',
+    created_by BIGINT NOT NULL COMMENT '작성자',
+    created_at DATETIME(6) NOT NULL COMMENT '작성 시각',
+    updated_at DATETIME(6) NOT NULL COMMENT '마지막으로 바뀐 시각',
+    revision INT NOT NULL COMMENT '수정 번호',
+    PRIMARY KEY (confirmation_id),
+    CONSTRAINT chk_visit_confirmation_period CHECK ((visit_from <= visit_to))
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '진료확인서 발급 대상';
+
+-- ---
 -- signed_document: 서명한 의료 문서
 -- ---
 CREATE TABLE signed_document (
     signed_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '서명 문서 번호',
     intt_cd VARCHAR(10) NOT NULL COMMENT '기관 코드',
-    document_kind VARCHAR(20) NOT NULL COMMENT 'PRESCRIPTION 은 처방전 OPINION 은 의사소견서 CERTIFICATE 는 진단서',
-    source_id BIGINT NOT NULL COMMENT '처방 번호나 소견서 번호나 진단서 번호',
+    document_kind VARCHAR(20) NOT NULL COMMENT 'PRESCRIPTION 은 처방전 OPINION 은 의사소견서 CERTIFICATE 는 진단서 VISIT_CONFIRMATION 은 진료확인서 FEE_DETAIL 은 세부산정내역서 EXAM_RESULT 는 검사결과지',
+    source_id BIGINT NOT NULL COMMENT '문서의 원본 번호이고 검사결과지는 진료 번호 세부산정내역서는 수납 번호',
     version_no INT NOT NULL COMMENT '문서 판',
     patient_no BIGINT NOT NULL COMMENT '환자 번호',
     status VARCHAR(12) NOT NULL COMMENT 'ISSUED 는 발급 SUPERSEDED 는 새 판으로 바뀜 CANCELLED 는 취소',
     active_source VARCHAR(60) DEFAULT NULL COMMENT '지금 유효한 문서만 채우는 값',
     content_sha256 CHAR(64) NOT NULL COMMENT '서명한 내용의 SHA-256 값',
-    sign_method VARCHAR(12) NOT NULL COMMENT 'IMAGE 는 그림 서명이며 인증서 전자서명이 아님',
-    signature_id BIGINT NOT NULL COMMENT '발급할 때 쓴 서명',
-    signer_id BIGINT NOT NULL COMMENT '서명한 의사',
-    signer_name VARCHAR(50) NOT NULL COMMENT '발급 당시 의사 이름',
-    license_number VARCHAR(20) NOT NULL COMMENT '발급 당시 면허번호',
+    sign_method VARCHAR(12) NOT NULL COMMENT 'IMAGE 는 그림 서명이며 인증서 전자서명이 아님 NONE 은 서명이 없는 문서',
+    signature_id BIGINT DEFAULT NULL COMMENT '발급할 때 쓴 서명이고 서명 없는 문서는 비어 있다',
+    signer_id BIGINT DEFAULT NULL COMMENT '서명한 의사이고 서명 없는 문서는 비어 있다',
+    signer_name VARCHAR(50) DEFAULT NULL COMMENT '발급 당시 의사 이름이고 서명 없는 문서는 비어 있다',
+    license_number VARCHAR(20) DEFAULT NULL COMMENT '발급 당시 면허번호이고 서명 없는 문서는 비어 있다',
     institution_name VARCHAR(100) NOT NULL COMMENT '발급 당시 병원 이름',
     institution_address VARCHAR(200) DEFAULT NULL COMMENT '발급 당시 병원 주소',
     institution_tel VARCHAR(20) DEFAULT NULL COMMENT '발급 당시 병원 전화번호',
-    signed_at DATETIME(6) NOT NULL COMMENT '서명한 시각',
+    signed_at DATETIME(6) NOT NULL COMMENT '발급한 시각',
     ended_at DATETIME(6) DEFAULT NULL COMMENT '취소하거나 새 판으로 바뀐 시각',
     ended_by BIGINT DEFAULT NULL COMMENT '취소하거나 새 판을 만든 사람',
     cancel_reason VARCHAR(200) DEFAULT NULL COMMENT '취소 사유',
-    PRIMARY KEY (signed_id)
+    issued_by BIGINT NOT NULL COMMENT '발급한 사람',
+    issuer_name VARCHAR(50) NOT NULL COMMENT '발급 당시 발급한 사람 이름',
+    PRIMARY KEY (signed_id),
+    CONSTRAINT chk_signed_document_signature CHECK (((document_kind = 'FEE_DETAIL') AND (sign_method = 'NONE') AND (signature_id IS NULL) AND (signer_id IS NULL) AND (signer_name IS NULL) AND (license_number IS NULL)) OR ((document_kind <> 'FEE_DETAIL') AND (sign_method = 'IMAGE') AND (signature_id IS NOT NULL) AND (signer_id IS NOT NULL) AND (signer_name IS NOT NULL) AND (license_number IS NOT NULL)))
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '서명한 의료 문서';
 
 -- ---
@@ -917,7 +954,7 @@ CREATE TABLE contract (
     contract_discount BIGINT DEFAULT NULL,
     contract_end_date DATE DEFAULT NULL,
     contract_manager VARCHAR(50) DEFAULT NULL,
-    contract_manager_email VARCHAR(100) DEFAULT NULL,
+    contract_manager_email VARCHAR(500) DEFAULT NULL,
     contract_manager_tel VARCHAR(500) DEFAULT NULL,
     contract_name VARCHAR(255) NOT NULL,
     contract_relationship VARCHAR(255) NOT NULL,
@@ -956,6 +993,7 @@ CREATE TABLE medical_fee (
     quantity INT NOT NULL,
     medical_type_id BIGINT NOT NULL,
     treatment_id BIGINT NOT NULL,
+    coverage_kind VARCHAR(20) DEFAULT NULL COMMENT '진료비를 넣을 때의 급여 구분',
     PRIMARY KEY (medical_fee_id),
     CONSTRAINT medical_fee_chk_1 CHECK ((quantity >= 1))
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
@@ -1168,6 +1206,9 @@ CREATE TABLE examination (
     examination_price BIGINT NOT NULL,
     examination_type VARCHAR(50) NOT NULL,
     equipment_id BIGINT DEFAULT NULL,
+    examination_code VARCHAR(30) DEFAULT NULL COMMENT '검사코드',
+    result_unit VARCHAR(30) DEFAULT NULL COMMENT '결과 단위',
+    reference_range VARCHAR(100) DEFAULT NULL COMMENT '참고치',
     PRIMARY KEY (examination_id),
     CONSTRAINT examination_chk_1 CHECK ((examination_price >= 0))
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
@@ -1206,7 +1247,12 @@ CREATE TABLE examination_result (
     cancelled_at DATETIME(6) DEFAULT NULL,
     cancelled_by BIGINT DEFAULT NULL,
     cancel_reason VARCHAR(200) DEFAULT NULL,
-    PRIMARY KEY (examination_result_id)
+    result_unit VARCHAR(30) DEFAULT NULL COMMENT '확정할 때의 결과 단위',
+    reference_range VARCHAR(100) DEFAULT NULL COMMENT '확정할 때의 참고치',
+    confirmed_at DATETIME(6) DEFAULT NULL COMMENT '결과를 확정한 시각',
+    confirmed_by BIGINT DEFAULT NULL COMMENT '결과를 확정한 의사',
+    PRIMARY KEY (examination_result_id),
+    CONSTRAINT chk_examination_result_confirm CHECK (((confirmed_at IS NULL) = (confirmed_by IS NULL)))
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
 -- ---

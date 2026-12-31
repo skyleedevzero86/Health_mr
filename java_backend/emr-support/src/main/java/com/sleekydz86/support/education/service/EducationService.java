@@ -1,6 +1,7 @@
 package com.sleekydz86.support.education.service;
 
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.domain.institution.service.InstitutionService;
 import com.sleekydz86.domain.permission.EducationPermissionPolicy;
 import org.springframework.beans.factory.ObjectProvider;
 import java.util.function.Predicate;
@@ -39,11 +40,14 @@ public class EducationService {
     private final EducationRecordRepository recordRepository;
     private final ObjectProvider<EducationPermissionPolicy> permissionPolicy;
     private final AuditService auditService;
+    private final InstitutionService institutionService;
 
     @Transactional(readOnly = true)
     public List<CourseResponse> listCourses() {
         String institution = TenantContext.requireTenantId();
-        return courseRepository.findAllByInstitution(institution).stream().map(CourseResponse::from).toList();
+        String institutionName = institutionService.findNameByCode(institution);
+        return courseRepository.findAllByInstitution(institution).stream()
+                .map(course -> CourseResponse.from(course, institutionName)).toList();
     }
 
     public CourseResponse createCourse(Long actorId, CourseRequest request) {
@@ -59,21 +63,23 @@ public class EducationService {
                 .title(request.title().trim()).mandatory(request.mandatory()).dueDate(request.dueDate()).build());
         auditService.logAuditRequired(actorId, "CREATE", "EducationCourse", String.valueOf(saved.getCourseId()),
                 null, "교육 과정 등록", null, null);
-        return CourseResponse.from(saved);
+        return CourseResponse.from(saved, currentInstitutionName());
     }
 
     @Transactional(readOnly = true)
     public List<RecordResponse> listMine(Long userId) {
         String institution = TenantContext.requireTenantId();
-        return recordRepository.findMine(userId, institution).stream().map(RecordResponse::from).toList();
+        String institutionName = institutionService.findNameByCode(institution);
+        return recordRepository.findMine(userId, institution).stream().map(record -> RecordResponse.from(record, institutionName)).toList();
     }
 
     @Transactional(readOnly = true)
     public List<RecordResponse> listPending(Long actorId) {
         String institution = TenantContext.requireTenantId();
         require(policy -> policy.canReview(actorId), "교육 이수를 확인할 권한이 없습니다.");
+        String institutionName = institutionService.findNameByCode(institution);
         return recordRepository.findByInstitutionAndStatus(institution, EducationStatus.SUBMITTED).stream()
-                .map(RecordResponse::from).toList();
+                .map(record -> RecordResponse.from(record, institutionName)).toList();
     }
 
     public RecordResponse submit(Long userId, SubmitRequest request) {
@@ -92,13 +98,18 @@ public class EducationService {
         EducationRecordEntity existing = recordRepository.findByCourseAndUser(course.getCourseId(), userId, institution).orElse(null);
         if (existing == null) {
             return RecordResponse.from(recordRepository.save(EducationRecordEntity.builder()
-                    .course(course).userId(userId).completedDate(request.completedDate()).content(request.content()).build()));
+                    .course(course).userId(userId).completedDate(request.completedDate()).content(request.content()).build()),
+                    currentInstitutionName());
         }
         if (existing.getStatus() != EducationStatus.REJECTED) {
             throw new BusinessException("이미 제출했거나 확인된 기록은 다시 제출할 수 없습니다.");
         }
         existing.resubmit(request.completedDate(), request.content());
-        return RecordResponse.from(recordRepository.save(existing));
+        return RecordResponse.from(recordRepository.save(existing), currentInstitutionName());
+    }
+
+    private String currentInstitutionName() {
+        return institutionService.findNameByCode(TenantContext.requireTenantId());
     }
 
     public void confirm(Long reviewerId, Long recordId) {

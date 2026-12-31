@@ -32,6 +32,12 @@ dependencies {
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.2")
 
     testRuntimeOnly("com.h2database:h2")
+    testImplementation("org.apache.pdfbox:pdfbox:3.0.8")
+    testImplementation("ca.uhn.hapi.fhir:hapi-fhir-structures-r4:8.10.1")
+    testImplementation("ca.uhn.hapi.fhir:hapi-fhir-validation:8.10.1")
+    testImplementation("ca.uhn.hapi.fhir:hapi-fhir-validation-resources-r4:8.10.1")
+    testImplementation("ca.uhn.hapi.fhir:hapi-fhir-caching-caffeine:8.10.1")
+    testImplementation("io.minio:minio:8.5.17")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation(platform("org.testcontainers:testcontainers-bom:1.21.2"))
     testImplementation("org.testcontainers:junit-jupiter")

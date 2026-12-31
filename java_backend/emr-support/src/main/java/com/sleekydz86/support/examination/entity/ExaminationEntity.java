@@ -41,6 +41,15 @@ public class ExaminationEntity extends BaseEntity {
     @Min(value = 0, message = "검사 가격은 0 이상이어야 합니다.")
     private Long examinationPrice;
 
+    @Column(name = "examination_code", length = 30)
+    private String examinationCode;
+
+    @Column(name = "result_unit", length = 30)
+    private String resultUnit;
+
+    @Column(name = "reference_range", length = 100)
+    private String referenceRange;
+
     @Builder
     private ExaminationEntity(
             Long examinationId,
@@ -85,6 +94,16 @@ public class ExaminationEntity extends BaseEntity {
         if (location != null && !location.isBlank()) {
             this.examinationLocation = location;
         }
+    }
+
+    public void updateResultInfo(String code, String unit, String range) {
+        this.examinationCode = code == null ? this.examinationCode : optional(code);
+        this.resultUnit = unit == null ? this.resultUnit : optional(unit);
+        this.referenceRange = range == null ? this.referenceRange : optional(range);
+    }
+
+    private static String optional(String value) {
+        return value.isBlank() ? null : value.strip();
     }
 
     public void updateConstraints(String constraints) {

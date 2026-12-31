@@ -30,7 +30,7 @@ public class InpatientStatisticsController {
     private final InpatientStatisticsService statisticsService;
     private final InpatientStatisticsImportService importService;
 
-    @Operation(summary = "입원 통계 검색")
+    @Operation(summary = "입원 통계 검색", description = "급여일수는 내원한 날과 약을 처방한 날을 합치고 겹친 날은 하루로 셉니다. 취소한 처방은 빼고 셉니다.")
     @GetMapping("/search")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatistics(
@@ -52,7 +52,7 @@ public class InpatientStatisticsController {
         ));
     }
 
-    @Operation(summary = "연도별 입원 통계 조회")
+    @Operation(summary = "연도별 입원 통계 조회", description = "급여일수는 내원한 날과 약을 처방한 날을 합치고 겹친 날은 하루로 셉니다. 취소한 처방은 빼고 셉니다.")
     @GetMapping("/by-year")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatisticsByYear(
@@ -66,7 +66,7 @@ public class InpatientStatisticsController {
         ));
     }
 
-    @Operation(summary = "지역별 입원 통계 조회")
+    @Operation(summary = "지역별 입원 통계 조회", description = "급여일수는 내원한 날과 약을 처방한 날을 합치고 겹친 날은 하루로 셉니다. 취소한 처방은 빼고 셉니다.")
     @GetMapping("/by-region")
     @AuthRole({"STAFF", "ADMIN", "DOCTOR"})
     public ResponseEntity<Map<String, Object>> getStatisticsByRegion(
@@ -82,7 +82,7 @@ public class InpatientStatisticsController {
         ));
     }
 
-    @Operation(summary = "입원 통계 엑셀 가져오기")
+    @Operation(summary = "입원 통계 엑셀 가져오기", description = "공단 건강보험대상자 진료실적 엑셀을 제목 줄로 칸을 찾아 넣습니다. 연도와 시도와 진료형태가 같은 줄만 바꾸고 나머지는 그대로 둡니다. 단위가 천원인 파일은 원으로 바꾸어 저장합니다. 맞는 칸이 없으면 거절합니다.")
     @PostMapping("/import")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> importFromXls(

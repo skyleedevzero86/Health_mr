@@ -17,6 +17,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 
 import javax.sql.DataSource;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -24,6 +26,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,6 +54,28 @@ class StatisticsDatabaseTest {
     @AfterEach
     void clear() {
         TenantContext.clear();
+    }
+
+    @Test
+    @DisplayName("적재 상태는 파이프라인이 남기는 세 작업의 실패를 모두 세고 지연은 진료 통계의 성공으로 잰다")
+    void loadStateCountsEveryLoadingJob() throws Exception {
+        // given
+        Path pipeline = Path.of("../pipeline-python/jobs/sync_statistics.py");
+        List<String> names = Pattern.compile("(?m)^(?:JOB_NAME|FULL_JOB_NAME|PAYMENT_JOB_NAME) = \"(\\w+)\"")
+                .matcher(Files.readString(pipeline)).results().map(found -> found.group(1)).toList();
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        when(jdbc.query(sql.capture(), any(SqlParameterSource.class), any(RowMapper.class)))
+                .thenReturn(List.of(new StatisticsLoadState(1L, 2L)));
+
+        // when
+        StatisticsLoadState state = database.loadState();
+
+        // then
+        assertThat(state.failures()).isEqualTo(2L);
+        assertThat(names).hasSize(3);
+        String jobs = sql.getValue().substring(sql.getValue().indexOf("job_name IN"));
+        assertThat(names).allSatisfy(name -> assertThat(jobs).contains("'" + name + "'"));
+        assertThat(sql.getValue()).contains("status = 'SUCCESS' AND job_name <> 'sync_payment_statistics'");
     }
 
     @Test

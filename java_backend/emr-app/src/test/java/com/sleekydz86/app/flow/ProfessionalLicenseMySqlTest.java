@@ -381,6 +381,85 @@ class ProfessionalLicenseMySqlTest extends ConsistencyMySqlTestSupport {
     }
 
     @Test
+    @DisplayName("다른 병원에서 휴직 중인 겸직 의사를 퇴직 처리하면 계정은 퇴직되지 않고 휴직한 병원으로 복귀할 수 있다")
+    void retiringDoctorOnLeaveElsewhereKeepsThatLeave() {
+        // given
+        worksInBoth();
+        asAdmin(OTHER);
+        suspensionService.suspend(admin, doctor, SuspensionReason.LEAVE, null);
+        asAdmin(HOME);
+
+        // when
+        suspensionService.retire(admin, doctor);
+
+        // then
+        assertThat(jdbc.queryForObject("SELECT account_status FROM `user` WHERE id = ?", String.class, doctor)).isEqualTo("SUSPENDED");
+        assertThat(jdbc.queryForList("SELECT CONCAT(intt_cd, ' ', reason) FROM account_suspension WHERE user_id = ? AND active_owner IS NOT NULL ORDER BY intt_cd",
+                String.class, doctor)).containsExactly(HOME + " TRANSFER", OTHER + " LEAVE");
+        assertThat(activeInstitutions("staff_signature", "active_owner IS NOT NULL")).containsExactly(OTHER);
+        assertThat(activeInstitutions("finance_permission_grant", "active_marker = 1")).containsExactly(OTHER);
+        asAdmin(OTHER);
+        suspensionService.restore(admin, doctor, null);
+        assertThat(jdbc.queryForObject("SELECT account_status FROM `user` WHERE id = ?", String.class, doctor)).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForList("SELECT i.institution_code FROM user_institution m JOIN institution i ON i.institution_id = m.institution_id WHERE m.user_id = ?",
+                String.class, doctor)).containsExactly(OTHER);
+    }
+
+    @Test
+    @DisplayName("주 소속이 아닌 병원에서 휴직 중이어도 그 병원에서 퇴직 처리할 수 있고 휴직할 때 적은 메모는 남는다")
+    void retiringSuspendedDoctorAtSecondHospital() {
+        // given
+        worksInBoth();
+        asAdmin(OTHER);
+        suspensionService.suspend(admin, doctor, SuspensionReason.LEAVE, "봄까지 휴직");
+
+        // when
+        suspensionService.retire(admin, doctor);
+
+        // then
+        assertThat(jdbc.queryForObject("SELECT CONCAT(intt_cd, ' ', reason, ' ', note) FROM account_suspension WHERE user_id = ?", String.class, doctor))
+                .isEqualTo(OTHER + " TRANSFER 봄까지 휴직");
+        assertThat(activeInstitutions("staff_signature", "active_owner IS NOT NULL")).containsExactly(HOME);
+        assertThat(activeInstitutions("finance_permission_grant", "active_marker = 1")).containsExactly(HOME);
+        assertThat(jdbc.queryForObject("SELECT account_status FROM `user` WHERE id = ?", String.class, doctor)).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    @DisplayName("한 병원에서 휴직하고 다른 병원에서 퇴직한 의사를 휴직한 병원에서도 퇴직 처리하면 계정이 퇴직된다")
+    void retiringFromBothHospitalsRetiresAccount() {
+        // given
+        worksInBoth();
+        asAdmin(OTHER);
+        suspensionService.suspend(admin, doctor, SuspensionReason.LEAVE, null);
+        asAdmin(HOME);
+        suspensionService.retire(admin, doctor);
+        asAdmin(OTHER);
+
+        // when
+        suspensionService.retire(admin, doctor);
+
+        // then
+        assertThat(jdbc.queryForObject("SELECT account_status FROM `user` WHERE id = ?", String.class, doctor)).isEqualTo("RETIRED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_suspension WHERE user_id = ? AND active_owner IS NOT NULL", Integer.class, doctor)).isZero();
+        assertThat(activeInstitutions("staff_signature", "active_owner IS NOT NULL")).isEmpty();
+        assertThat(activeInstitutions("finance_permission_grant", "active_marker = 1")).isEmpty();
+    }
+
+    private void worksInBoth() {
+        jdbc.update("INSERT INTO user_institution (user_id, institution_id, is_primary) "
+                + "SELECT ?, institution_id, false FROM institution WHERE institution_code = ?", doctor, OTHER);
+        for (String institution : List.of(HOME, OTHER)) {
+            signature(doctor, institution);
+            jdbc.update("INSERT INTO finance_permission_grant (intt_cd, user_id, permission, active_marker, granted_by, granted_at, grant_reason) "
+                    + "VALUES (?, ?, 'PAYMENT_VIEW', 1, ?, NOW(6), '업무 분담')", institution, doctor, admin);
+        }
+    }
+
+    private List<String> activeInstitutions(String table, String active) {
+        return jdbc.queryForList("SELECT intt_cd FROM " + table + " WHERE user_id = ? AND " + active, String.class, doctor);
+    }
+
+    @Test
     @DisplayName("자격정지로 바꾸면 이 면허를 쓰는 모든 계정이 서명할 수 없고 유효로 되돌리면 다시 쓴다")
     void suspendedLicenseStopsEveryAccount() {
         // given

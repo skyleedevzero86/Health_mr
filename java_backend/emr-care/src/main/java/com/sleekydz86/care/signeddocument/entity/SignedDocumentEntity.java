@@ -56,17 +56,23 @@ public class SignedDocumentEntity {
     @Column(name = "sign_method", nullable = false, updatable = false, columnDefinition = "VARCHAR(12)")
     private SignMethod signMethod;
 
-    @Column(name = "signature_id", nullable = false, updatable = false)
+    @Column(name = "signature_id", updatable = false)
     private Long signatureId;
 
-    @Column(name = "signer_id", nullable = false, updatable = false)
+    @Column(name = "signer_id", updatable = false)
     private Long signerId;
 
-    @Column(name = "signer_name", nullable = false, length = 50, updatable = false)
+    @Column(name = "signer_name", length = 50, updatable = false)
     private String signerName;
 
-    @Column(name = "license_number", nullable = false, length = 20, updatable = false)
+    @Column(name = "license_number", length = 20, updatable = false)
     private String licenseNumber;
+
+    @Column(name = "issued_by", nullable = false, updatable = false)
+    private Long issuedBy;
+
+    @Column(name = "issuer_name", nullable = false, length = 50, updatable = false)
+    private String issuerName;
 
     @Column(name = "institution_name", nullable = false, length = 100, updatable = false)
     private String institutionName;
@@ -90,8 +96,11 @@ public class SignedDocumentEntity {
     private String cancelReason;
 
     public static SignedDocumentEntity issue(String inttCd, SignedDocumentKind kind, Long sourceId, int versionNo,
-                                             Long patientNo, PaperSheet sheet, Long signatureId, Long signerId,
-                                             LocalDateTime signedAt) {
+                                             Long patientNo, PaperSheet sheet, Long signatureId, Long issuerId,
+                                             String issuerName, LocalDateTime signedAt) {
+        if (kind.signed() != (signatureId != null)) {
+            throw new IllegalArgumentException("서명 정보가 문서 종류와 맞지 않습니다.");
+        }
         SignedDocumentEntity document = new SignedDocumentEntity();
         document.inttCd = inttCd;
         document.documentKind = kind;
@@ -101,11 +110,15 @@ public class SignedDocumentEntity {
         document.status = SignedDocumentStatus.ISSUED;
         document.activeSource = sourceKey(inttCd, kind, sourceId);
         document.contentSha256 = sheet.contentSha256();
-        document.signMethod = SignMethod.IMAGE;
-        document.signatureId = signatureId;
-        document.signerId = signerId;
-        document.signerName = sheet.signer().name();
-        document.licenseNumber = sheet.signer().license();
+        document.signMethod = kind.signed() ? SignMethod.IMAGE : SignMethod.NONE;
+        document.issuedBy = issuerId;
+        document.issuerName = issuerName;
+        if (kind.signed()) {
+            document.signatureId = signatureId;
+            document.signerId = issuerId;
+            document.signerName = sheet.signer().name();
+            document.licenseNumber = sheet.signer().license();
+        }
         document.institutionName = sheet.signer().institution();
         document.institutionAddress = sheet.signer().address();
         document.institutionTel = sheet.signer().tel();
@@ -117,8 +130,9 @@ public class SignedDocumentEntity {
         return inttCd + ":" + kind + ":" + sourceId;
     }
 
-    public void supersede(Long actorId) {
+    public void supersede(Long actorId, String reason) {
         end(SignedDocumentStatus.SUPERSEDED, actorId);
+        cancelReason = reason;
     }
 
     public void cancel(Long actorId, String reason) {

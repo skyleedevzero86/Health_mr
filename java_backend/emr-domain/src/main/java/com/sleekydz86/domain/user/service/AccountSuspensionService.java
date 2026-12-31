@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -49,6 +50,7 @@ import java.util.stream.Stream;
 public class AccountSuspensionService {
 
     private static final String RETIRED_HERE = "이 병원만 퇴직 처리";
+    private static final int MAX_INSTITUTIONS = 3;
 
     private final AccountSuspensionRepository suspensionRepository;
     private final UserService userService;
@@ -95,20 +97,22 @@ public class AccountSuspensionService {
     public void retire(Long actorId, Long userId) {
         userService.requireAnotherAdmin(actorId, userId);
         lock(userId);
-        UserEntity user = userService.getManageableUser(actorId, userId);
+        String institution = TenantContext.requireTenantId();
+        Optional<AccountSuspensionEntity> suspended = activeHere(institution, userId);
+        UserEntity user = manageable(actorId, userId, suspended.isPresent());
         if (!user.isAdmin() && user.getAccountStatus() != AccountStatus.RETIRED
-                && worksElsewhere(userId, TenantContext.requireTenantId())) {
-            activeHere(TenantContext.requireTenantId(), userId).ifPresentOrElse(suspension -> leaveSuspended(actorId, user, suspension),
+                && staysElsewhere(userId, institution)) {
+            suspended.ifPresentOrElse(suspension -> leaveSuspended(actorId, user, suspension),
                     () -> stop(actorId, user, SuspensionReason.TRANSFER, RETIRED_HERE, "RETIRE_INSTITUTION"));
             return;
         }
-        userService.retireUser(actorId, userId);
+        userService.retireLocked(actorId, user);
     }
 
     private void leaveSuspended(Long actorId, UserEntity user, AccountSuspensionEntity suspension) {
         Map<String, Object> before = snapshot(user, suspension);
         if (!suspension.getReason().leavesInstitution()) {
-            suspension.explain(SuspensionReason.TRANSFER, RETIRED_HERE);
+            suspension.explain(SuspensionReason.TRANSFER, suspension.getNote() == null ? RETIRED_HERE : suspension.getNote());
         }
         revokePermissions(actorId, suspension);
         audit(actorId, "RETIRE_INSTITUTION", user, before, suspension);
@@ -157,6 +161,11 @@ public class AccountSuspensionService {
         UserEntity user = manageable(actorId, userId, suspension != null);
         Map<String, Object> before = snapshot(user, suspension);
         AccountStatus previous = user.getAccountStatus();
+        boolean waiting = previous == AccountStatus.WAITING_APPROVAL;
+        boolean releaseOnly = waiting || previous == AccountStatus.RETIRED && suspension != null;
+        if (waiting && suspension == null) {
+            throw new BusinessException("승인 대기 중인 직원은 먼저 승인해 주세요.");
+        }
         String issued = employeeNo == null || employeeNo.isBlank() ? null : employeeNo.trim();
         boolean needsNew = suspension != null && AccountSuspensionResponse.needsNewEmployeeNo(suspension, user);
         if (needsNew && issued == null) {
@@ -166,18 +175,20 @@ public class AccountSuspensionService {
             throw new BusinessException("이 직원은 쓰던 사원번호를 그대로 씁니다. 새 사원번호를 비워 주세요.");
         }
 
-        if (user.getRole() == RoleType.WAIT) {
-            user.returnToApproval();
-        } else {
-            user.activate();
-        }
         boolean keptElsewhere = previous == AccountStatus.SUSPENDED && keepOtherSuspensions(actorId, user, institution);
-        if (keptElsewhere || suspension != null && suspension.getScope() == SuspensionScope.INSTITUTION) {
+        if (!releaseOnly && (keptElsewhere || suspension != null && suspension.getScope() == SuspensionScope.INSTITUTION)) {
             restoreMembership(user, institution, suspension != null && suspension.isWasPrimary());
+        }
+        if (!releaseOnly) {
+            if (user.getRole() == RoleType.WAIT || previous == AccountStatus.SUSPENDED && belongsNowhere(user)) {
+                user.returnToApproval();
+            } else {
+                user.activate();
+            }
         }
         if (needsNew) {
             reissue(user, institution, issued, suspension.getSuspendedAt());
-        } else {
+        } else if (previous != AccountStatus.RETIRED) {
             changeHistoryStatus(user, institution, user.getAccountStatus());
         }
         if (suspension != null) {
@@ -253,6 +264,22 @@ public class AccountSuspensionService {
                 .anyMatch(code -> !institution.equals(code));
     }
 
+    private boolean belongsNowhere(UserEntity user) {
+        return !user.isAdmin() && userInstitutionRepository.findActiveInstitutionCodesByUserId(user.getId()).isEmpty();
+    }
+
+    private boolean staysElsewhere(Long userId, String institution) {
+        List<AccountSuspensionEntity> others = suspensionRepository.findByUserIdAndActiveOwnerIsNotNull(userId).stream()
+                .filter(other -> !institution.equals(other.getInttCd()))
+                .toList();
+        if (others.stream().anyMatch(other -> !other.getReason().leavesInstitution())) {
+            return true;
+        }
+        Set<String> left = others.stream().map(AccountSuspensionEntity::getInttCd).collect(Collectors.toSet());
+        return userInstitutionRepository.findActiveInstitutionCodesByUserId(userId).stream()
+                .anyMatch(code -> !institution.equals(code) && !left.contains(code));
+    }
+
     private boolean keepOtherSuspensions(Long actorId, UserEntity user, String institution) {
         boolean kept = false;
         for (AccountSuspensionEntity other : suspensionRepository.findByUserIdAndActiveOwnerIsNotNull(user.getId())) {
@@ -281,6 +308,9 @@ public class AccountSuspensionService {
         }
         InstitutionEntity institution = institutionRepository.findActiveByInstitutionCode(institutionCode)
                 .orElseThrow(() -> new NotFoundException("존재하지 않거나 비활성화된 기관입니다."));
+        if (userInstitutionRepository.countByUserId(user.getId()) >= MAX_INSTITUTIONS) {
+            throw new BusinessException("이미 병원 세 곳에 소속되어 있어 이 병원으로 복귀시킬 수 없습니다. 병원은 세 곳까지만 다닐 수 있습니다.");
+        }
         boolean primary = wasPrimary && userInstitutionRepository.findPrimaryByUserId(user.getId()).isEmpty();
         userInstitutionRepository.save(UserInstitution.builder().user(user).institution(institution).isPrimary(primary).build());
     }
@@ -314,7 +344,7 @@ public class AccountSuspensionService {
                 .inttCd(institution)
                 .department(user.getDepartment())
                 .role(user.getRole())
-                .employmentStatus(AccountStatus.ACTIVE)
+                .employmentStatus(user.getAccountStatus())
                 .hireDate(user.getHireDate())
                 .memo(memo)
                 .build();

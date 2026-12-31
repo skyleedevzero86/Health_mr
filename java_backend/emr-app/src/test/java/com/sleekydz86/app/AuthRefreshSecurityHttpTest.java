@@ -112,8 +112,8 @@ class AuthRefreshSecurityHttpTest {
                 HttpResponse.BodyHandlers.ofString());
 
         // then
-        assertThat(patients.statusCode()).isIn(401, 403);
-        assertThat(logout.statusCode()).isIn(401, 403);
+        assertThat(patients.statusCode()).isEqualTo(401);
+        assertThat(logout.statusCode()).isEqualTo(401);
         assertThat(refreshGet.statusCode()).isNotEqualTo(200);
         verify(authService, never()).logout(anyString(), Mockito.any());
     }
@@ -131,7 +131,7 @@ class AuthRefreshSecurityHttpTest {
                 HttpResponse.BodyHandlers.ofString());
 
         // then
-        assertThat(patients.statusCode()).isIn(401, 403);
+        assertThat(patients.statusCode()).isEqualTo(401);
     }
 
     private HttpResponse<String> post(String path, String body, String bearer) throws Exception {

@@ -5,6 +5,7 @@ import com.sleekydz86.domain.common.valueobject.LoginId;
 import com.sleekydz86.domain.common.valueobject.PhoneNumber;
 import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.user.entity.UserEntity;
+import com.sleekydz86.domain.user.type.AccountStatus;
 import com.sleekydz86.domain.user.type.Gender;
 import com.sleekydz86.domain.user.type.RoleType;
 import jakarta.validation.constraints.*;
@@ -64,7 +65,8 @@ public class UserCreateRequest {
         PhoneNumber telNumObj = this.telNum != null ? PhoneNumber.of(this.telNum) : null;
 
         return UserEntity.builder()
-                .role(this.role != null ? this.role : RoleType.WAIT)
+                .role(RoleType.WAIT)
+                .accountStatus(AccountStatus.WAITING_APPROVAL)
                 .employeeNo(this.employeeNo)
                 .loginId(loginIdObj)
                 .department(department)

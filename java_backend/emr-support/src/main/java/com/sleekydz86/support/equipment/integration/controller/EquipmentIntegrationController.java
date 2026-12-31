@@ -27,7 +27,7 @@ public class EquipmentIntegrationController {
     private final EquipmentIntegrationService integrationService;
 
 
-    @Operation(summary = "장비 연동 등록")
+    @Operation(summary = "장비 연동 등록", description = "연동 키와 비밀값은 암호로 바꾸어 저장하고 응답에는 넣지 않습니다. 각각 영문과 숫자로 341자까지 넣을 수 있습니다.")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(roles = {"ADMIN"})

@@ -7,6 +7,7 @@ import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.emrclinical.treatment.statistics.department.dto.*;
 import com.sleekydz86.emrclinical.treatment.statistics.department.entity.TreatmentDepartmentStatisticsEntity;
 import com.sleekydz86.emrclinical.treatment.statistics.department.repository.TreatmentDepartmentStatisticsRepository;
+import com.sleekydz86.emrclinical.treatment.inpatient.statistics.service.StatisticsCacheVersion;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -32,8 +33,9 @@ public class TreatmentDepartmentStatisticsService {
     private final MedicalFeeCalculator medicalFeeCalculator;
     private final DepartmentTreatmentFilter treatmentFilter;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final StatisticsCacheVersion cacheVersion;
 
-    private static final String CACHE_PREFIX = "treatment:department:statistics:";
+    static final String CACHE_PREFIX = "treatment:department:statistics:";
     private static final long CACHE_TTL = 86400;
 
     public TreatmentDepartmentStatisticsResponse getStatistics(TreatmentDepartmentStatisticsRequest request) {
@@ -365,7 +367,7 @@ public class TreatmentDepartmentStatisticsService {
     }
 
     private String buildCacheKey(TreatmentDepartmentStatisticsRequest request) {
-        return CACHE_PREFIX + TenantContext.requireTenantId() + ":" +
+        return CACHE_PREFIX + cacheVersion.current(CACHE_PREFIX) + ":" + TenantContext.requireTenantId() + ":" +
                 request.getYear() + ":" +
                 (request.getDepartmentName() != null ? request.getDepartmentName() : "") + ":" +
                 (request.getRegionCode() != null ? request.getRegionCode() : "");

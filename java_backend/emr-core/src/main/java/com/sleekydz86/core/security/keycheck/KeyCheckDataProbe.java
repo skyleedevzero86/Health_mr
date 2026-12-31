@@ -1,6 +1,7 @@
 package com.sleekydz86.core.security.keycheck;
 
 import com.sleekydz86.core.security.encryption.EncryptedStringConverter;
+import com.sleekydz86.core.security.encryption.MarkedSecretConverter;
 import com.sleekydz86.core.security.encryption.PassportEncryptedConverter;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -24,7 +25,7 @@ import java.util.Set;
 public class KeyCheckDataProbe {
 
     private static final Set<Class<?>> ENCRYPTING_CONVERTERS =
-            Set.of(EncryptedStringConverter.class, PassportEncryptedConverter.class);
+            Set.of(EncryptedStringConverter.class, PassportEncryptedConverter.class, MarkedSecretConverter.class);
     private static final String PASSPORT_VERSION_COLUMN = "passport_enc_version";
 
     @PersistenceContext
@@ -58,9 +59,11 @@ public class KeyCheckDataProbe {
             BasicValueConverter<?, ?> converter = selectable.getJdbcMapping().getValueConverter();
             if (converter instanceof JpaAttributeConverter<?, ?> jpaConverter
                     && ENCRYPTING_CONVERTERS.contains(jpaConverter.getConverterJavaType().getJavaTypeClass())) {
-                boolean passport = jpaConverter.getConverterJavaType().getJavaTypeClass() == PassportEncryptedConverter.class;
+                Class<?> type = jpaConverter.getConverterJavaType().getJavaTypeClass();
                 columns.add(new EncryptedColumn(selectable.getContainingTableExpression(),
-                        selectable.getSelectionExpression(), idColumn, passport ? PASSPORT_VERSION_COLUMN : null));
+                        selectable.getSelectionExpression(), idColumn,
+                        type == PassportEncryptedConverter.class ? PASSPORT_VERSION_COLUMN : null,
+                        type == MarkedSecretConverter.class ? MarkedSecretConverter.MARK : null));
             }
         });
     }
@@ -68,8 +71,7 @@ public class KeyCheckDataProbe {
     public boolean hasEncryptedPersonalData() {
         for (EncryptedColumn column : encryptedColumns()) {
             List<?> found = entityManager.createNativeQuery(
-                    "SELECT 1 FROM " + column.table() + " WHERE " + column.column() + " IS NOT NULL AND "
-                            + column.column() + " <> ''")
+                    "SELECT 1 FROM " + column.table() + " WHERE " + column.presentCondition())
                     .setMaxResults(1)
                     .getResultList();
             if (!found.isEmpty()) {
@@ -84,9 +86,9 @@ public class KeyCheckDataProbe {
         if (column.idColumn() == null) {
             throw new IllegalStateException("단일 식별자 열이 없는 암호화 열은 검증할 수 없습니다 표=" + column.table());
         }
-        String where = column.column() + " IS NOT NULL AND " + column.column() + " <> ''"
+        String where = column.presentCondition()
                 + (column.verifiedOnlyColumn() == null ? "" : " AND " + column.verifiedOnlyColumn() + " IS NOT NULL");
-        String sql = "SELECT " + column.idColumn() + ", " + column.column() + " FROM " + column.table()
+        String sql = "SELECT " + column.idColumn() + ", " + column.ciphertext() + " FROM " + column.table()
                 + " WHERE " + where + (lastId == null ? "" : " AND " + column.idColumn() + " > :lastId")
                 + " ORDER BY " + column.idColumn();
         var query = entityManager.createNativeQuery(sql).setMaxResults(limit);

@@ -23,8 +23,9 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class RateLimitInterceptor implements HandlerInterceptor {
 
-    private static final Set<String> LOGIN_PATHS = Set.of("/api/auth/login", "/api/auth/register",
+    private static final Set<String> LOGIN_PATHS = Set.of("/api/auth/login",
             "/api/auth/password/reset-request", "/api/auth/password/reset");
+    private static final Set<String> SIGNUP_PATHS = Set.of("/api/auth/register", "/api/auth/invite/check", "/api/auth/invite/email-code");
     private static final String REFRESH_PATH = "/api/auth/refresh";
 
     private final JwtSendErrorService jwtSendErrorService;
@@ -55,6 +56,10 @@ public class RateLimitInterceptor implements HandlerInterceptor {
         String path = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
         if (LOGIN_PATHS.contains(path)) {
             return List.of(new Rule(new Limit("login:" + addressResolver.resolve(request), properties.loginPerAddress()),
+                    ErrorCode.LOGIN_RATE_LIMIT_EXCEEDED));
+        }
+        if (SIGNUP_PATHS.contains(path)) {
+            return List.of(new Rule(new Limit("signup:" + addressResolver.resolve(request), properties.loginPerAddress()),
                     ErrorCode.LOGIN_RATE_LIMIT_EXCEEDED));
         }
         if (REFRESH_PATH.equals(path)) {

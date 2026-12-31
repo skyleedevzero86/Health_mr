@@ -2,6 +2,7 @@ FROM eclipse-temurin:21-jre
 
 RUN groupadd --system app && useradd --system --gid app --home-dir /app app
 WORKDIR /app
+RUN mkdir logs && chown app:app logs
 
 ARG JAR_FILE
 COPY ${JAR_FILE} /app/app.jar

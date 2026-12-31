@@ -34,6 +34,7 @@ class UserDepartmentChangeAuditTest {
     @Mock AuditService auditService;
     @Mock OperationPermissionGate permissions;
     @Mock UserInstitutionRepository userInstitutionRepository;
+    @Mock com.sleekydz86.domain.department.service.InstitutionDepartmentService institutionDepartmentService;
     @InjectMocks UserService userService;
 
     @BeforeEach

@@ -6,12 +6,15 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 
 @Repository
 public interface InpatientStatisticsRepository extends BaseRepository<InpatientStatisticsEntity, Long>, InpatientStatisticsRepositoryCustom {
 
     List<InpatientStatisticsEntity> findByStatisticsYear(String year);
+
+    List<InpatientStatisticsEntity> findByStatisticsYearIn(Collection<String> years);
 
     List<InpatientStatisticsEntity> findByStatisticsYearAndInstitutionType(String year, String institutionType);
 

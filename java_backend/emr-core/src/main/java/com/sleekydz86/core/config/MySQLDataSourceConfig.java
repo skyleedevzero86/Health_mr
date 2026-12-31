@@ -54,7 +54,7 @@ public class MySQLDataSourceConfig {
                 properties.put("hibernate.dialect",
                                 environment.getProperty("spring.jpa.properties.hibernate.dialect",
                                                 "org.hibernate.dialect.MySQL8Dialect"));
-                properties.put("hibernate.show_sql", "true");
+                properties.put("hibernate.show_sql", environment.getProperty("spring.jpa.show-sql", "false"));
                 properties.put("hibernate.format_sql", "true");
                 String quotedIdentifiers = environment
                                 .getProperty("spring.jpa.properties.hibernate.globally_quoted_identifiers");

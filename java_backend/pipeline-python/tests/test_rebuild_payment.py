@@ -219,6 +219,22 @@ def test_보인_적이_없거나_닫힌_결과로는_되돌리지_않는다(monk
     assert latest_result(store).result_no == NEW
 
 
+def test_되돌린_결과가_원본과_같으면_전체_적재가_표를_만들지_않고_같은_번호로_되돌림을_푼다(monkeypatch):
+    # given
+    store, built = Store(), []
+    store.results.append((NOW, OLD, ROLLED_BACK))
+    monkeypatch.setattr(sync_statistics, "payment_changes", lambda *args: {table.name: {} for table in PAYMENT_TABLES})
+    monkeypatch.setattr(sync_statistics, "payment_totals_match", lambda *args: True)
+    monkeypatch.setattr(sync_statistics, "build_payment_table", lambda *args: built.append(args))
+
+    # when
+    sync_payment(source(), store, "비밀", datetime.now(timezone.utc), NOW + 1, True, LOCK, Outcome(full=False))
+
+    # then
+    assert built == []
+    assert latest_result(store) == PaymentResult(NOW + 1, OLD, NOW + 1)
+
+
 @pytest.mark.parametrize("full", (True, False))
 def test_되돌린_동안_정해진_적재는_멈추고_전체를_다시_세라고_할_때만_풀린다(monkeypatch, full):
     # given
@@ -241,7 +257,7 @@ def test_되돌린_동안_정해진_적재는_멈추고_전체를_다시_세라�
             sync_payment(*arguments)
 
     # then
-    assert given == ([(None, True)] if full else [])
+    assert given == ([(PaymentResult(NOW, OLD, ROLLED_BACK), True)] if full else [])
     assert latest_result(store).rolled_back is not full
 
 

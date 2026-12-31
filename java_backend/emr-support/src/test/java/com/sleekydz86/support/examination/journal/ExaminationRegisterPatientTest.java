@@ -161,7 +161,7 @@ class ExaminationRegisterPatientTest {
                     .registerJournal(new ExaminationJournalRegisterRequest(EXAMINATION, patientNo, treatmentId, DOCTOR, EQUIPMENT,
                             time, true, null));
             case "검사 결과" -> new ExaminationResultService(resultRepository, examinationRepository, patientRepository,
-                    treatmentRepository, auditService)
+                    treatmentRepository, auditService, null)
                     .registerResult(new ExaminationResultRegisterRequest(EXAMINATION, patientNo, treatmentId, day, "정상", true, null));
             case "혈액은행" -> new BloodBankService(bloodBankRepository, examinationRepository, patientRepository,
                     treatmentRepository, members, auditService)

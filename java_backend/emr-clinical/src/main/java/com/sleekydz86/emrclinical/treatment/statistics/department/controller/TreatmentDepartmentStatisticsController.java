@@ -96,7 +96,7 @@ public class TreatmentDepartmentStatisticsController {
         ));
     }
 
-    @Operation(summary = "진료과 통계 CSV 가져오기")
+    @Operation(summary = "진료과 통계 CSV 가져오기", description = "심사평가원 진료과목별 시도별 진료비 통계 파일을 제목 줄로 칸을 찾아 넣습니다. 연도와 시도와 진료과목이 같은 줄은 더해서 한 줄로 넣습니다. 파일에 든 연도만 바꾸고 다른 연도는 그대로 둡니다. UTF-8 과 MS949 를 모두 읽습니다. 맞는 칸이 없으면 거절합니다.")
     @PostMapping("/import")
     @AuthRole({"ADMIN"})
     public ResponseEntity<Map<String, Object>> importFromCsv(

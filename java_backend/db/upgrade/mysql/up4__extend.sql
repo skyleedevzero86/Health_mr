@@ -1522,3 +1522,209 @@ SELECT COALESCE(u.intt_cd, (SELECT MIN(i.institution_code) FROM user_institution
 FROM user u JOIN medical_license l ON l.license_kind = 'DOCTOR' AND l.license_number = CONVERT(TRIM(u.license_number) USING utf8mb4) COLLATE utf8mb4_unicode_ci
 WHERE NOT EXISTS (SELECT 1 FROM professional_account a WHERE a.user_id = u.id);
 COMMIT;
+
+-- ---
+-- extend_medical_documents: 진료확인서와 세부산정내역서와 검사결과지를 발급할 칸과 표를 더한다
+-- ---
+-- 더한 날짜 2026-12-30
+-- 먼저 create_signed_document_tables 구획이 끝나 있어야 한다
+-- 새 칸은 비어 있어도 되므로 기존 자료의 값은 바뀌지 않는다
+-- 이미 발급한 문서의 발급자는 서명한 의사로 채운다
+-- 여러 번 실행해도 결과가 같다
+-- ---
+-- 1. 진료확인서 발급 대상을 담는 표를 만든다
+CREATE TABLE IF NOT EXISTS visit_confirmation (
+    confirmation_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '진료확인서 번호',
+    intt_cd VARCHAR(10) NOT NULL COMMENT '기관 코드',
+    patient_no BIGINT NOT NULL COMMENT '환자 번호',
+    doctor_id BIGINT NOT NULL COMMENT '확인하는 담당 의사',
+    visit_from DATE NOT NULL COMMENT '확인할 진료의 시작일',
+    visit_to DATE NOT NULL COMMENT '확인할 진료의 종료일',
+    purpose VARCHAR(100) DEFAULT NULL COMMENT '용도',
+    created_by BIGINT NOT NULL COMMENT '작성자',
+    created_at DATETIME(6) NOT NULL COMMENT '작성 시각',
+    updated_at DATETIME(6) NOT NULL COMMENT '마지막으로 바뀐 시각',
+    revision INT NOT NULL COMMENT '수정 번호',
+    PRIMARY KEY (confirmation_id),
+    INDEX idx_visit_confirmation_patient (intt_cd, patient_no),
+    CONSTRAINT fk_visit_confirmation_doctor FOREIGN KEY (doctor_id) REFERENCES user (id),
+    CONSTRAINT fk_visit_confirmation_creator FOREIGN KEY (created_by) REFERENCES user (id),
+    CONSTRAINT chk_visit_confirmation_period CHECK ((visit_from <= visit_to))
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '진료확인서 발급 대상';
+
+-- 2. 새 칸 열한 개를 더한다
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'medical_type' AND column_name = 'coverage_kind') = 0,
+    'ALTER TABLE medical_type ADD COLUMN coverage_kind VARCHAR(20) DEFAULT NULL COMMENT ''COVERED 는 급여 FULL_SELF_PAY 는 전액본인부담 NON_COVERED 는 비급여이고 비어 있으면 모름''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'medical_fee' AND column_name = 'coverage_kind') = 0,
+    'ALTER TABLE medical_fee ADD COLUMN coverage_kind VARCHAR(20) DEFAULT NULL COMMENT ''진료비를 넣을 때의 급여 구분''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'examination' AND column_name = 'examination_code') = 0,
+    'ALTER TABLE examination ADD COLUMN examination_code VARCHAR(30) DEFAULT NULL COMMENT ''검사코드''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'examination' AND column_name = 'result_unit') = 0,
+    'ALTER TABLE examination ADD COLUMN result_unit VARCHAR(30) DEFAULT NULL COMMENT ''결과 단위''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'examination' AND column_name = 'reference_range') = 0,
+    'ALTER TABLE examination ADD COLUMN reference_range VARCHAR(100) DEFAULT NULL COMMENT ''참고치''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'examination_result' AND column_name = 'result_unit') = 0,
+    'ALTER TABLE examination_result ADD COLUMN result_unit VARCHAR(30) DEFAULT NULL COMMENT ''확정할 때의 결과 단위''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'examination_result' AND column_name = 'reference_range') = 0,
+    'ALTER TABLE examination_result ADD COLUMN reference_range VARCHAR(100) DEFAULT NULL COMMENT ''확정할 때의 참고치''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'examination_result' AND column_name = 'confirmed_at') = 0,
+    'ALTER TABLE examination_result ADD COLUMN confirmed_at DATETIME(6) DEFAULT NULL COMMENT ''결과를 확정한 시각''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'examination_result' AND column_name = 'confirmed_by') = 0,
+    'ALTER TABLE examination_result ADD COLUMN confirmed_by BIGINT DEFAULT NULL COMMENT ''결과를 확정한 의사''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'signed_document' AND column_name = 'issued_by') = 0,
+    'ALTER TABLE signed_document ADD COLUMN issued_by BIGINT DEFAULT NULL COMMENT ''발급한 사람''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'signed_document' AND column_name = 'issuer_name') = 0,
+    'ALTER TABLE signed_document ADD COLUMN issuer_name VARCHAR(50) DEFAULT NULL COMMENT ''발급 당시 발급한 사람 이름''', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- 3. 이미 발급한 문서의 발급자를 서명한 의사로 채운 뒤 반드시 있어야 하는 칸으로 바꾼다
+UPDATE signed_document SET issued_by = signer_id, issuer_name = signer_name WHERE issued_by IS NULL AND signer_id IS NOT NULL;
+ALTER TABLE signed_document MODIFY issued_by BIGINT NOT NULL COMMENT '발급한 사람';
+ALTER TABLE signed_document MODIFY issuer_name VARCHAR(50) NOT NULL COMMENT '발급 당시 발급한 사람 이름';
+
+-- 4. 서명이 없는 문서를 위해 서명 칸 넷을 비울 수 있게 한다
+ALTER TABLE signed_document MODIFY signature_id BIGINT DEFAULT NULL COMMENT '발급할 때 쓴 서명이고 서명 없는 문서는 비어 있다';
+ALTER TABLE signed_document MODIFY signer_id BIGINT DEFAULT NULL COMMENT '서명한 의사이고 서명 없는 문서는 비어 있다';
+ALTER TABLE signed_document MODIFY signer_name VARCHAR(50) DEFAULT NULL COMMENT '발급 당시 의사 이름이고 서명 없는 문서는 비어 있다';
+ALTER TABLE signed_document MODIFY license_number VARCHAR(20) DEFAULT NULL COMMENT '발급 당시 면허번호이고 서명 없는 문서는 비어 있다';
+
+ALTER TABLE signed_document MODIFY document_kind VARCHAR(20) NOT NULL COMMENT 'PRESCRIPTION 은 처방전 OPINION 은 의사소견서 CERTIFICATE 는 진단서 VISIT_CONFIRMATION 은 진료확인서 FEE_DETAIL 은 세부산정내역서 EXAM_RESULT 는 검사결과지';
+ALTER TABLE signed_document MODIFY source_id BIGINT NOT NULL COMMENT '문서의 원본 번호이고 검사결과지는 진료 번호 세부산정내역서는 수납 번호';
+ALTER TABLE signed_document MODIFY sign_method VARCHAR(12) NOT NULL COMMENT 'IMAGE 는 그림 서명이며 인증서 전자서명이 아님 NONE 은 서명이 없는 문서';
+ALTER TABLE signed_document MODIFY signed_at DATETIME(6) NOT NULL COMMENT '발급한 시각';
+
+-- 5. 서명 정보가 일부만 들어가는 일과 확정 정보가 반만 들어가는 일을 막는다
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND constraint_name = 'fk_signed_document_issuer') = 0,
+    'ALTER TABLE signed_document ADD CONSTRAINT fk_signed_document_issuer FOREIGN KEY (issued_by) REFERENCES user (id)', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND constraint_name = 'fk_examination_result_confirmer') = 0,
+    'ALTER TABLE examination_result ADD CONSTRAINT fk_examination_result_confirmer FOREIGN KEY (confirmed_by) REFERENCES user (id)', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND constraint_name = 'chk_signed_document_signature') = 0,
+    'ALTER TABLE signed_document ADD CONSTRAINT chk_signed_document_signature CHECK (((document_kind = ''FEE_DETAIL'') AND (sign_method = ''NONE'') AND (signature_id IS NULL) AND (signer_id IS NULL) AND (signer_name IS NULL) AND (license_number IS NULL)) OR ((document_kind <> ''FEE_DETAIL'') AND (sign_method = ''IMAGE'') AND (signature_id IS NOT NULL) AND (signer_id IS NOT NULL) AND (signer_name IS NOT NULL) AND (license_number IS NOT NULL)))', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND constraint_name = 'chk_examination_result_confirm') = 0,
+    'ALTER TABLE examination_result ADD CONSTRAINT chk_examination_result_confirm CHECK (((confirmed_at IS NULL) = (confirmed_by IS NULL)))', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- ---
+-- split_holiday_by_institution: 공휴일은 모든 병원이 함께 쓰고 병원 휴진은 병원마다 따로 둔다
+-- ---
+-- 더한 날짜 2026-12-30
+-- 먼저 up3 이 끝나 있어야 한다
+-- 공휴일의 병원 코드를 비우고 날짜 하나에 하나이던 제한을 병원마다 하루에 하나로 바꾼다
+-- 행은 지우지 않으며 여러 번 실행해도 결과가 같다
+-- ---
+-- 1. 새 제한을 먼저 만든다
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'holiday' AND index_name = 'uk_holiday_owner') = 0,
+    'CREATE UNIQUE INDEX uk_holiday_owner ON holiday (holiday_date, (COALESCE(intt_cd, '''')))', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- 2. 공휴일의 병원 코드를 비운다
+UPDATE holiday SET intt_cd = NULL WHERE holiday_national = 1 AND intt_cd IS NOT NULL;
+
+-- 3. 날짜만 보던 옛 제한을 없앤다 이름이 다른 것이 둘 있을 수 있어 두 번 확인한다
+SET @old_index = (SELECT MIN(index_name) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'holiday'
+    AND non_unique = 0 AND column_name = 'holiday_date' AND index_name <> 'uk_holiday_owner');
+SET @statement := IF(@old_index IS NULL, 'SELECT 1', CONCAT('ALTER TABLE holiday DROP INDEX `', @old_index, '`'));
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+SET @old_index = (SELECT MIN(index_name) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'holiday'
+    AND non_unique = 0 AND column_name = 'holiday_date' AND index_name <> 'uk_holiday_owner');
+SET @statement := IF(@old_index IS NULL, 'SELECT 1', CONCAT('ALTER TABLE holiday DROP INDEX `', @old_index, '`'));
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- 4. 어느 병원 것인지 모르는 휴진의 건수를 보여 준다 0 이 아니면 병원을 확인해 직접 채운다
+SELECT COUNT(*) AS closure_without_institution FROM holiday WHERE holiday_national = 0 AND intt_cd IS NULL;
+
+-- ---
+-- widen_contract_manager_email: 계약처 담당자 이메일 칸을 암호로 바꾼 값이 들어가게 넓힌다
+-- ---
+-- 더한 날짜 2026-12-30
+-- 먼저 실행할 것은 없고 앱을 새로 배포하기 전에 실행한다
+-- 바꾸는 것은 칸의 길이뿐이고 저장된 값은 바뀌지 않는다
+-- 칸이 이미 넓으면 넘어가므로 여러 번 실행해도 결과가 같다
+SET @statement := IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'contract'
+    AND column_name = 'contract_manager_email' AND character_maximum_length < 500) = 1,
+    'ALTER TABLE contract MODIFY COLUMN contract_manager_email VARCHAR(500) NULL', 'SELECT 1');
+PREPARE migration_statement FROM @statement;
+EXECUTE migration_statement;
+DEALLOCATE PREPARE migration_statement;
+
+-- ---
+-- create_institution_department: 병원마다 쓰는 부서를 저장하는 표를 만든다
+-- ---
+-- 더한 날짜 2026-12-31
+-- 먼저 up3 이 끝나 있어야 하고 앱을 새로 배포하기 전에 실행한다
+-- 병원과 부서와 직원 표는 바꾸지 않는다
+-- 지금 직원이 일하는 부서를 그 병원이 쓰는 부서로 넣는다 퇴직한 직원은 세지 않는다
+-- 표가 비어 있을 때 처음 한 번만 넣는다
+-- 한 줄이라도 있으면 아무것도 넣거나 바꾸지 않아 관리자가 정한 부서가 그대로 남으므로 여러 번 실행할 수 있다
+CREATE TABLE IF NOT EXISTS institution_department (
+    institution_department_id BIGINT NOT NULL AUTO_INCREMENT,
+    created_date DATETIME(6) DEFAULT NULL,
+    intt_cd VARCHAR(10) DEFAULT NULL,
+    last_modified_date DATETIME(6) DEFAULT NULL,
+    is_active BIT(1) NOT NULL COMMENT '지금 쓰는지',
+    institution_id BIGINT NOT NULL,
+    department_id BIGINT NOT NULL,
+    PRIMARY KEY (institution_department_id),
+    UNIQUE KEY uk_institution_department (institution_id, department_id),
+    KEY idx_institution_department_department (department_id),
+    CONSTRAINT fk_institution_department_institution FOREIGN KEY (institution_id) REFERENCES institution (institution_id),
+    CONSTRAINT fk_institution_department_department FOREIGN KEY (department_id) REFERENCES department (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
+INSERT INTO institution_department (institution_id, department_id, is_active, intt_cd, created_date, last_modified_date)
+SELECT worked.institution_id, worked.department_id, 1, worked.institution_code, NOW(6), NOW(6)
+FROM (SELECT DISTINCT i.institution_id, i.institution_code, u.department_id
+      FROM user_institution ui
+      JOIN institution i ON i.institution_id = ui.institution_id
+      JOIN user u ON u.id = ui.user_id
+      WHERE u.department_id IS NOT NULL AND u.account_status <> 'RETIRED') worked
+WHERE NOT EXISTS (SELECT 1 FROM institution_department);

@@ -1,5 +1,6 @@
 package com.sleekydz86.support.examination.dto;
 
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
@@ -29,5 +30,13 @@ public class ExaminationRegisterRequest {
     @NotBlank(message = "검사 가격은 필수 값입니다.")
     @Pattern(regexp = "^[0-9]{1,15}$", message = "검사 가격은 숫자만 입력할 수 있습니다.")
     private String examinationPrice;
-}
 
+    @Size(max = 30, message = "검사코드는 30자까지 입력할 수 있습니다.")
+    private String examinationCode;
+
+    @Size(max = 30, message = "결과 단위는 30자까지 입력할 수 있습니다.")
+    private String resultUnit;
+
+    @Size(max = 100, message = "참고치는 100자까지 입력할 수 있습니다.")
+    private String referenceRange;
+}

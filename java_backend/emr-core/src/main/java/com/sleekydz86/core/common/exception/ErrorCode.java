@@ -16,7 +16,8 @@ public enum ErrorCode {
     BUSINESS_ERROR(HttpStatus.BAD_REQUEST.value(), "비즈니스 로직 오류가 발생했습니다."),
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR.value(), "서버 내부 오류가 발생했습니다."),
     RATE_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS.value(), "요청 한도를 초과했습니다."),
-    STATISTICS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE.value(), "통계 자료를 읽지 못했습니다. 잠시 뒤 다시 조회해 주세요.");
+    STATISTICS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE.value(), "통계 자료를 읽지 못했습니다. 잠시 뒤 다시 조회해 주세요."),
+    UPLOAD_TOO_LARGE(413, "올릴 수 있는 파일 크기를 넘었습니다. 20MB 이하의 파일을 올려 주세요.");
 
     private final int status;
     private final String message;

@@ -60,5 +60,40 @@ public class ExaminationResultEntity extends BaseEntity {
 
     @Column(name = "examination_notes", columnDefinition = "TEXT")
     private String examinationNotes;
-}
 
+    @Column(name = "result_unit", length = 30)
+    private String resultUnit;
+
+    @Column(name = "reference_range", length = 100)
+    private String referenceRange;
+
+    @Column(name = "confirmed_at")
+    private java.time.LocalDateTime confirmedAt;
+
+    @Column(name = "confirmed_by")
+    private Long confirmedBy;
+
+    public boolean isConfirmed() {
+        return confirmedAt != null;
+    }
+
+    public void confirm(Long doctorId) {
+        if (isConfirmed()) {
+            throw new IllegalStateException("이미 확정한 검사 결과입니다.");
+        }
+        resultUnit = examinationEntity.getResultUnit();
+        referenceRange = examinationEntity.getReferenceRange();
+        confirmedAt = java.time.LocalDateTime.now();
+        confirmedBy = doctorId;
+    }
+
+    public void unconfirm() {
+        if (!isConfirmed()) {
+            throw new IllegalStateException("확정하지 않은 검사 결과입니다.");
+        }
+        resultUnit = null;
+        referenceRange = null;
+        confirmedAt = null;
+        confirmedBy = null;
+    }
+}

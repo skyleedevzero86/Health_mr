@@ -56,7 +56,8 @@ class EducationServiceTest {
         @SuppressWarnings("unchecked")
         ObjectProvider<EducationPermissionPolicy> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(policy);
-        service = new EducationService(courseRepository, recordRepository, provider, mock(AuditService.class));
+        service = new EducationService(courseRepository, recordRepository, provider, mock(AuditService.class),
+                mock(com.sleekydz86.domain.institution.service.InstitutionService.class));
         TenantContext.clear();
         TenantContext.setTenantIds(List.of("H001"));
         TenantContext.setTenantId("H001");

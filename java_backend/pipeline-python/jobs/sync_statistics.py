@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import logging
+import re
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -55,6 +56,7 @@ from jobs.load_clickhouse import (
 )
 
 JOB_NAME = "sync_statistics"
+BROKEN_TABLE_CODES = frozenset({16, 32, 33, 40, 47, 60, 107, 117, 226, 228, 246, 271})
 FULL_JOB_NAME = "sync_statistics_all"
 PAYMENT_JOB_NAME = "sync_payment_statistics"
 CLINICAL_PART = "clinical"
@@ -407,6 +409,26 @@ def prepare_payment(
     return PaymentResult(read_at, result_no, read_at if whole else base.full_read_at)
 
 
+def is_broken_table(error: Exception) -> bool:
+    found = re.search(r"\bcode:? (\d+)", str(error), re.IGNORECASE)
+    return found is not None and int(found.group(1)) in BROKEN_TABLE_CODES
+
+
+def readable_result(client, latest: PaymentResult | None) -> PaymentResult | None:
+    if latest is None:
+        return None
+    try:
+        for table in PAYMENT_TABLES:
+            columns = ", ".join(table.columns)
+            client.query(f"SELECT sum(cityHash64({columns})) FROM {result_name(table.name, latest.result_no)}")
+    except Exception as error:
+        if not is_broken_table(error):
+            raise
+        logging.getLogger(JOB_NAME).warning("앞 결과를 읽지 못해 원본만으로 새로 만듭니다: %s", first_line(error))
+        return None
+    return latest
+
+
 def publish_payment(connection, client, lock: dict, result: PaymentResult) -> None:
     if connection.execute(text(HOLDS_LOCK), lock).scalar() != 1:
         raise RuntimeError("적재 잠금을 잃어 수납 통계를 공개하지 않습니다")
@@ -422,9 +444,9 @@ def sync_payment(
         raise RuntimeError("원본을 읽은 때가 이미 공개한 결과보다 늦지 않아 공개하지 않습니다")
     if latest and latest.rolled_back and not full_requested:
         raise RuntimeError("되돌린 수납 통계를 보여 주는 중이라 공개하지 않습니다. 계산을 고친 뒤 --full 로 푸세요")
-    base = None if full_requested else latest
+    base = readable_result(client, latest) if full_requested else latest
     boundary = latest_full_boundary(now).timestamp() * 1_000_000
-    full = base is None or base.full_read_at < boundary
+    full = full_requested or base is None or base.full_read_at < boundary
     result = prepare_payment(connection, client, secret, read_at, base, full, payment_totals_match, outcome)
     publish_payment(connection, client, lock, result)
     outcome.write()

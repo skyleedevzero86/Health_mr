@@ -61,7 +61,7 @@ public class ContractEntity extends BaseEntity {
     private PhoneNumber contractManagerTel;
 
     @Embedded
-    @AttributeOverride(name = "value", column = @Column(name = "contract_manager_email", length = 100))
+    @AttributeOverride(name = "value", column = @Column(name = "contract_manager_email", length = 500))
     private Email contractManagerEmail;
 
     @Builder
@@ -166,13 +166,6 @@ public class ContractEntity extends BaseEntity {
 
     public String getContractManagerEmailValue() {
         return contractManagerEmail != null ? contractManagerEmail.getValue() : null;
-    }
-
-    public void updateContractCode(Long newContractCode) {
-        if (newContractCode == null) {
-            throw new IllegalArgumentException("계약처 코드는 필수입니다.");
-        }
-        this.contractCode = newContractCode;
     }
 
     public void updateContractName(String newContractName) {

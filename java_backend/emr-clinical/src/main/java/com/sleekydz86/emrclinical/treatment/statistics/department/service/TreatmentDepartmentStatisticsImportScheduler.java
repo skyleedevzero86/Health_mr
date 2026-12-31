@@ -64,12 +64,12 @@ public class TreatmentDepartmentStatisticsImportScheduler {
 
                 if ("LATEST_ONLY".equals(processingStrategy)) {
                     Path latestFile = matchingFiles.get(0);
-                    importService.importFromCsv(latestFile.toString());
+                    importService.importFromCsv(latestFile.toAbsolutePath().toString());
                     log.info("진료과목별 통계 데이터 자동 임포트 완료: file={}", latestFile.getFileName());
                 } else if ("MERGE_ALL".equals(processingStrategy)) {
-                    for (Path file : matchingFiles) {
+                    for (Path file : matchingFiles.reversed()) {
                         try {
-                            importService.importFromCsv(file.toString());
+                            importService.importFromCsv(file.toAbsolutePath().toString());
                             log.info("진료과목별 통계 데이터 임포트 완료: file={}", file.getFileName());
                         } catch (Exception e) {
                             log.error("파일 임포트 실패: file={}", file.getFileName(), e);

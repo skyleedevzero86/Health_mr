@@ -1,5 +1,6 @@
 package com.sleekydz86.care.document.service;
 
+import com.sleekydz86.care.consent.repository.ConsentInstanceRepository;
 import com.sleekydz86.care.document.entity.DocumentStatus;
 import com.sleekydz86.care.document.entity.DocumentVersionEntity;
 import com.sleekydz86.care.document.entity.MedicalDocumentEntity;
@@ -14,7 +15,13 @@ import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.MessageDigest;
@@ -24,6 +31,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class DocumentService {
 
     private final MedicalDocumentRepository documentRepository;
@@ -32,6 +40,7 @@ public class DocumentService {
     private final PatientRepository patientRepository;
     private final TreatmentRepository treatmentRepository;
     private final AuditService auditService;
+    private final ConsentInstanceRepository consentRepository;
 
     @Transactional
     public DocumentVersionEntity upload(Long patientNo, Long encounterId, String documentType,
@@ -57,8 +66,31 @@ public class DocumentService {
     @Transactional
     public DocumentVersionEntity uploadNewVersion(Long documentId, String contentType, byte[] content, Long userId) {
         DocumentFileValidator.validate(contentType, content);
-        MedicalDocumentEntity document = findDocument(documentId);
+        MedicalDocumentEntity document = lockDocument(documentId);
         return addVersion(document, contentType, content, userId);
+    }
+
+    @Transactional
+    public Page<MedicalDocumentEntity> list(Long userId, Long patientNo, Pageable pageable) {
+        String inttCd = TenantContext.requireTenantId();
+        patientRepository.findByPatientNoAndInttCd(patientNo, inttCd)
+                .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
+        Page<MedicalDocumentEntity> documents = documentRepository.findByPatientNoAndInttCdAndStatusOrderByDocumentIdDesc(
+                patientNo, inttCd, DocumentStatus.ACTIVE, pageable);
+        auditService.logRead(userId, "DocumentList", String.valueOf(patientNo), null);
+        return documents;
+    }
+
+    @Transactional
+    public void discard(Long userId, Long documentId, String reason) {
+        MedicalDocumentEntity document = lockDocument(documentId);
+        if (consentRepository.existsByDocumentId(documentId)) {
+            throw new BusinessException("확정한 동의서의 문서는 폐기할 수 없습니다. 동의서 정정을 이용해 주세요.");
+        }
+        document.discard();
+        auditService.logAuditRequired(userId, "DOCUMENT_DISCARD", "Document", String.valueOf(documentId),
+                "status=ACTIVE", "status=DISCARDED version=" + document.getCurrentVersion() + " reason=" + reason.strip(),
+                null, null);
     }
 
     @Transactional
@@ -80,11 +112,41 @@ public class DocumentService {
         int versionNo = document.nextVersionNo();
         String objectKey = "documents/%s/%d/%d/v%d-%s".formatted(
                 document.getInttCd(), document.getPatientNo(), document.getDocumentId(), versionNo, UUID.randomUUID());
+        removeFileIfRolledBack(objectKey);
         storage.put(objectKey, content, contentType);
         DocumentVersionEntity version = versionRepository.save(DocumentVersionEntity.of(
                 document, versionNo, sha256(content), objectKey, contentType, content.length, userId));
         document.moveToVersion(versionNo);
         return version;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockActive(Long documentId) {
+        lockDocument(documentId);
+    }
+
+    private void removeFileIfRolledBack(String objectKey) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_ROLLED_BACK) {
+                    return;
+                }
+                try {
+                    storage.delete(objectKey);
+                } catch (RuntimeException e) {
+                    log.warn("저장이 취소된 문서 파일을 지우지 못했습니다 종류={}", e.getClass().getSimpleName());
+                }
+            }
+        });
+    }
+
+    private MedicalDocumentEntity lockDocument(Long documentId) {
+        return documentRepository.lockForChange(documentId, TenantContext.requireTenantId(), DocumentStatus.ACTIVE)
+                .orElseThrow(() -> new NotFoundException("문서를 찾을 수 없습니다."));
     }
 
     private MedicalDocumentEntity findDocument(Long documentId) {

@@ -1,5 +1,8 @@
 package com.sleekydz86.finance.medicalfee.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import com.sleekydz86.finance.payment.service.PaymentService;
+import com.sleekydz86.finance.payment.service.PaymentChangeListener;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
@@ -52,6 +55,9 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     private final NonCoveredMedicalFeeSyncService nonCoveredMedicalFeeSyncService;
     private final AuditService auditService;
 
+    @Autowired(required = false)
+    private List<PaymentChangeListener> changeListeners = List.of();
+
     private static final String CACHE_PREFIX_MEDICAL_FEE = "medicalfee:";
     private static final String CACHE_PREFIX_MEDICAL_FEE_TREATMENT = "medicalfee:treatment:";
     private static final long CACHE_TTL_DAYS = 1;
@@ -97,6 +103,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
                 .build();
 
         MedicalFeeEntity saved = saveUnique(medicalFee);
+        feesChanged(treatmentId, "진료비 추가. " + line(saved));
 
         invalidateMedicalFeeCache(saved);
         eventPublisher.publish(new MedicalFeeCreatedEvent(
@@ -226,6 +233,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
         treatmentService.lockStatus(medicalFeeRepository.findTreatmentId(medicalFeeId, TenantContext.requireTenantId())
                 .orElseThrow(() -> feeNotFound(medicalFeeId)));
         MedicalFeeEntity medicalFee = getFeeInInstitution(medicalFeeId);
+        String before = line(medicalFee);
 
         if (request.getMedicalTypeId() != null) {
             MedicalTypeEntity medicalType = medicalTypeRepository.findById(request.getMedicalTypeId())
@@ -255,6 +263,10 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
         }
 
         MedicalFeeEntity saved = saveUnique(medicalFee);
+        String after = line(saved);
+        if (!after.equals(before)) {
+            feesChanged(saved.getTreatmentEntity().getTreatmentId(), "진료비 수정. " + before + "에서 " + after);
+        }
 
         invalidateMedicalFeeCache(saved);
 
@@ -266,12 +278,15 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
         return MedicalFeeResponse.from(saved);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     @AuditLog(action = AuditLog.ActionType.DELETE)
     public void deleteMedicalFee(Long medicalFeeId) {
+        treatmentService.lockStatus(medicalFeeRepository.findTreatmentId(medicalFeeId, TenantContext.requireTenantId())
+                .orElseThrow(() -> feeNotFound(medicalFeeId)));
         MedicalFeeEntity medicalFee = getFeeInInstitution(medicalFeeId);
 
         medicalFeeRepository.delete(medicalFee);
+        feesChanged(medicalFee.getTreatmentEntity().getTreatmentId(), "진료비 삭제. " + line(medicalFee));
 
         invalidateMedicalFeeCache(medicalFee);
 
@@ -284,6 +299,15 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
         Page<MedicalFeeEntity> medicalFees = medicalFeeRepository.findByTreatmentEntity_InttCd(
                 TenantContext.requireTenantId(), pageable);
         return medicalFees.map(MedicalFeeResponse::from);
+    }
+
+    private void feesChanged(Long treatmentId, String reason) {
+        changeListeners.forEach(listener -> listener.feesChanged(PaymentService.currentUserId(), treatmentId, reason));
+    }
+
+    private static String line(MedicalFeeEntity fee) {
+        return fee.getMedicalTypeEntity().getMedicalTypeCode() + " " + String.format("%,d원 ", fee.getMedicalFeeAmountValue()) + fee.getQuantity() + "개"
+                + (fee.getCoverageKind() == null ? "" : " " + fee.getCoverageKind().title());
     }
 
     private MedicalFeeEntity getFeeInInstitution(Long medicalFeeId) {

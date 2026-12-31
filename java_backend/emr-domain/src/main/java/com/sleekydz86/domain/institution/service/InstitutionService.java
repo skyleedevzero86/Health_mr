@@ -1,6 +1,7 @@
 package com.sleekydz86.domain.institution.service;
 
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.audit.service.ChangedFields;
 import com.sleekydz86.core.security.jwt.TokenBlacklistService;
 import com.sleekydz86.domain.user.repository.UserInstitutionRepository;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
@@ -14,6 +15,8 @@ import com.sleekydz86.domain.institution.repository.InstitutionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 @Service
@@ -25,6 +28,14 @@ public class InstitutionService {
     private final UserInstitutionRepository userInstitutionRepository;
     private final TokenBlacklistService tokenBlacklistService;
     private final AuditService auditService;
+    private final com.sleekydz86.domain.department.repository.InstitutionDepartmentRepository institutionDepartmentRepository;
+
+    @Transactional
+    public InstitutionResponse create(Long actorId, InstitutionCreateRequest request) {
+        InstitutionResponse created = create(request);
+        recordChange(actorId, "CREATE", created.getInstitutionId(), null);
+        return created;
+    }
 
     @Transactional
     public InstitutionResponse create(InstitutionCreateRequest request) {
@@ -119,10 +130,11 @@ public class InstitutionService {
     }
 
     @Transactional
-    public InstitutionResponse update(Long institutionId, InstitutionUpdateRequest request) {
+    public InstitutionResponse update(Long actorId, Long institutionId, InstitutionUpdateRequest request) {
         InstitutionEntity institution = institutionRepository.findById(institutionId)
                 .orElseThrow(() -> new NotFoundException("기관을 찾을 수 없습니다."));
 
+        Map<String, Object> before = fields(institution);
         institution.update(
                 request.getInstitutionName(),
                 request.getInstitutionEngName(),
@@ -133,6 +145,7 @@ public class InstitutionService {
         );
 
         InstitutionEntity saved = institutionRepository.save(institution);
+        recordChange(actorId, "UPDATE", institutionId, ChangedFields.between(before, fields(saved)));
         return InstitutionResponse.from(saved);
     }
 
@@ -160,11 +173,28 @@ public class InstitutionService {
     }
 
     @Transactional
-    public void delete(Long institutionId) {
+    public void delete(Long actorId, Long institutionId) {
         InstitutionEntity institution = institutionRepository.findById(institutionId)
                 .orElseThrow(() -> new NotFoundException("기관을 찾을 수 없습니다."));
 
+        institutionDepartmentRepository.deleteByInstitution(institutionId);
         institutionRepository.delete(institution);
+        recordChange(actorId, "DELETE", institutionId, null);
+    }
+
+    private void recordChange(Long actorId, String action, Long institutionId, Object detail) {
+        auditService.logAuditRequired(actorId, action, "Institution", String.valueOf(institutionId), null, detail, null, null);
+    }
+
+    private static Map<String, Object> fields(InstitutionEntity institution) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("병원 이름", institution.getInstitutionName());
+        fields.put("영문 이름", institution.getInstitutionEngName());
+        fields.put("주소", institution.getInstitutionAddress());
+        fields.put("전화", institution.getInstitutionTel());
+        fields.put("이메일", institution.getInstitutionEmail());
+        fields.put("원장", institution.getDirectorName());
+        return fields;
     }
 
 
@@ -187,6 +217,11 @@ public class InstitutionService {
 
     public boolean existsActiveByCode(String institutionCode) {
         return institutionRepository.findActiveByInstitutionCode(institutionCode).isPresent();
+    }
+
+    public String findNameByCode(String institutionCode) {
+        return institutionCode == null ? null : institutionRepository.findByInstitutionCode(institutionCode)
+                .map(InstitutionEntity::getInstitutionName).orElse(null);
     }
 
     public InstitutionEntity getInstitutionEntityByCode(String institutionCode) {

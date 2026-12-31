@@ -1,5 +1,7 @@
 package com.sleekydz86.care.signeddocument.service;
 
+import com.sleekydz86.domain.user.type.RoleType;
+import java.util.Comparator;
 import com.sleekydz86.care.document.storage.DocumentObjectStorage;
 import com.sleekydz86.care.signature.service.SigningImage;
 import com.sleekydz86.care.signature.service.StaffSignatureService;
@@ -57,6 +59,7 @@ public class SignedDocumentService {
 
     static final String AUDIT_ENTITY = "SIGNED_DOCUMENT";
     private static final String UNSIGNED_MARK = "미서명 / 정식 발급 전";
+    private static final String DRAFT_MARK = "정식 발급 전";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final Logger log = LoggerFactory.getLogger(SignedDocumentService.class);
 
@@ -70,6 +73,7 @@ public class SignedDocumentService {
     private final DocumentExporter exporter;
     private final DocumentPrintLog printLog;
     private final AuditService auditService;
+    private final SignedDocumentCancelService cancelService;
     private final EntityManager entityManager;
     private final TransactionTemplate transaction;
 
@@ -84,6 +88,7 @@ public class SignedDocumentService {
                                  UserMembershipQuery membershipQuery, ProfessionalLicenseQuery licenseQuery,
                                  DocumentObjectStorage storage,
                                  DocumentExporter exporter, DocumentPrintLog printLog, AuditService auditService,
+                                 SignedDocumentCancelService cancelService,
                                  EntityManager entityManager, PlatformTransactionManager transactionManager) {
         this.sources = sources.stream().collect(Collectors.toMap(PaperSource::kind, Function.identity()));
         this.documentRepository = documentRepository;
@@ -95,26 +100,28 @@ public class SignedDocumentService {
         this.exporter = exporter;
         this.printLog = printLog;
         this.auditService = auditService;
+        this.cancelService = cancelService;
         this.entityManager = entityManager;
         this.transaction = new TransactionTemplate(transactionManager);
         this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     public SignedPreviewResponse preview(Long userId, SignedDocumentKind kind, Long sourceId) {
-        MedicalActGuard.requireClinician();
+        requireIssuer(userId, kind);
         PaperDraft draft = transaction.execute(status -> ownDraft(userId, kind, sourceId));
         auditService.logRead(userId, AUDIT_ENTITY, kind + ":" + sourceId, null);
-        Optional<SigningImage> signature = signatureService.findForSigning(userId);
+        Optional<SigningImage> signature = kind.signed() ? signatureService.findForSigning(userId) : Optional.empty();
         String hash = draft.sheet().contentSha256();
-        List<String> problems = problems(draft);
-        if (signature.isEmpty()) {
+        List<String> problems = problems(kind, draft);
+        if (kind.signed() && signature.isEmpty()) {
             problems.add("등록한 서명이 없습니다. 내정보 변경하기의 내 서명 관리에서 먼저 등록해 주세요.");
         }
         documentRepository.findByActiveSource(sourceKey(kind, sourceId))
                 .filter(issued -> issued.getContentSha256().equals(hash))
                 .ifPresent(issued -> problems.add("같은 내용으로 이미 발급한 문서가 있습니다."));
         try {
-            byte[] pdf = PaperPdf.write(draft.sheet(), signature.map(SigningImage::png).orElse(null), "발급 전", UNSIGNED_MARK);
+            byte[] pdf = PaperPdf.write(draft.sheet(), signature.map(SigningImage::png).orElse(null), "발급 전",
+                    kind.signed() ? UNSIGNED_MARK : DRAFT_MARK);
             return new SignedPreviewResponse(hash, signature.map(SigningImage::signatureId).orElse(null), problems,
                     PaperPdf.pages(pdf, null));
         } catch (IOException e) {
@@ -123,15 +130,16 @@ public class SignedDocumentService {
     }
 
     public SignedDocumentResponse issue(Long userId, SignedDocumentRequest request) {
-        MedicalActGuard.requireClinician();
+        requireIssuer(userId, request.kind());
+        requireSignatureChoice(request);
         PaperDraft draft = transaction.execute(status -> ownDraft(userId, request.kind(), request.sourceId()));
-        requireNoProblem(draft);
+        requireNoProblem(request.kind(), draft);
         requireSame(draft, request);
-        SigningImage signature = signatureService.findForSigning(userId)
+        SigningImage signature = !request.kind().signed() ? null : signatureService.findForSigning(userId)
                 .filter(found -> found.signatureId().equals(request.signatureId()))
                 .orElseThrow(() -> new DuplicateException("미리보기 뒤에 서명이 바뀌었습니다. 다시 확인해 주세요."));
         LocalDateTime signedAt = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
-        List<Stored> files = files(request, draft, signature, signedAt);
+        List<Stored> files = files(request, draft, signature, issuedText(userId, request.kind(), signedAt));
         try {
             files.forEach(this::store);
             return transaction.execute(status -> record(userId, request, signedAt, files));
@@ -161,57 +169,118 @@ public class SignedDocumentService {
     public FileContent file(Long userId, Long signedId, DocumentFormat format) {
         SignedDocumentEntity document = readable(userId, signedId);
         byte[] content = verified(file(document, format));
-        transaction.executeWithoutResult(status -> {
-            entityManager.clear();
-            if (documentRepository.lockDocument(signedId, document.getInttCd()).orElseThrow().getStatus()
-                    != SignedDocumentStatus.ISSUED) {
-                throw new BusinessException("취소했거나 새 판으로 바뀐 문서는 조회만 할 수 있습니다.");
-            }
-            auditService.logAuditRequired(userId, "DOCUMENT_PRINT", AUDIT_ENTITY, String.valueOf(signedId), null,
-                    "format=" + format + " version=" + document.getVersionNo(), null, null);
-        });
-        String name = document.getDocumentKind().title() + "_" + document.getSourceId() + "_" + document.getVersionNo() + "판"
-                + (format == DocumentFormat.PDF ? "" : "_편집용사본");
+        transaction.executeWithoutResult(status -> recordPrint(userId, document, format));
+        String name = printName(document) + (format == DocumentFormat.PDF ? "" : "_편집용사본");
         printLog.recordFile(name, format.extension());
         return new FileContent(content, format, name + "." + format.extension());
     }
 
+    public byte[] print(Long userId, List<Long> signedIds) {
+        List<SignedDocumentEntity> documents = signedIds.stream().distinct().map(id -> readable(userId, id)).toList();
+        List<byte[]> contents = documents.stream().map(document -> verified(file(document, DocumentFormat.PDF))).toList();
+        byte[] merged;
+        try {
+            merged = PaperPdf.merge(contents);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        transaction.executeWithoutResult(status -> documents.stream()
+                .sorted(Comparator.comparing(SignedDocumentEntity::getDocumentKind).thenComparing(SignedDocumentEntity::getSourceId)
+                        .thenComparing(SignedDocumentEntity::getSignedId))
+                .forEach(document -> recordPrint(userId, document, DocumentFormat.PDF)));
+        documents.forEach(document -> printLog.recordFile(printName(document), DocumentFormat.PDF.extension()));
+        return merged;
+    }
+
+    private void recordPrint(Long userId, SignedDocumentEntity document, DocumentFormat format) {
+        entityManager.clear();
+        if (documentRepository.lockDocument(document.getSignedId(), document.getInttCd()).orElseThrow().getStatus()
+                != SignedDocumentStatus.ISSUED) {
+            throw new BusinessException("취소했거나 변경 전인 문서는 조회만 할 수 있습니다.");
+        }
+        auditService.logAuditRequired(userId, "DOCUMENT_PRINT", AUDIT_ENTITY, String.valueOf(document.getSignedId()), null,
+                "format=" + format + " version=" + document.getVersionNo(), null, null);
+        entityManager.flush();
+    }
+
+    private static String printName(SignedDocumentEntity document) {
+        return document.getDocumentKind().title() + "_" + document.getSourceId() + "_" + document.getVersionNo() + "판";
+    }
+
+    private void requireIssuer(Long userId, SignedDocumentKind kind) {
+        if (kind.signed()) {
+            MedicalActGuard.requireClinician();
+            if (membershipQuery.requireActor(userId).getRole() != RoleType.DOCTOR) {
+                throw new ForbiddenException("서명하는 문서는 담당 의사만 미리 보고 발급할 수 있습니다.");
+            }
+        } else {
+            requireDesk(membershipQuery.requireActor(userId).getRole());
+        }
+    }
+
+    private void holdDesk(Long userId) {
+        membershipQuery.lockMembership(userId, TenantContext.requireTenantId());
+        membershipQuery.requireActor(userId);
+        requireDesk(membershipQuery.lockActiveRole(userId).orElse(null));
+    }
+
+    static void requireDesk(RoleType role) {
+        if (role != RoleType.STAFF && role != RoleType.ADMIN) {
+            throw new ForbiddenException("진료비 세부산정내역서는 원무와 관리자만 발급하고 취소할 수 있습니다.");
+        }
+    }
+
+    private static void requireSignatureChoice(SignedDocumentRequest request) {
+        if (request.kind().signed() != (request.signatureId() != null)) {
+            throw new BusinessException("미리보기를 먼저 확인해 주세요.");
+        }
+    }
+
+    private String issuedText(Long userId, SignedDocumentKind kind, LocalDateTime signedAt) {
+        return signedAt.format(TIME) + (kind.signed() ? "" : "   발급자 " + membershipQuery.requireActor(userId).getName());
+    }
+
     private SignedDocumentResponse record(Long userId, SignedDocumentRequest request, LocalDateTime signedAt, List<Stored> files) {
         source(request.kind()).lock(request.sourceId());
-        signatureService.requireSigner(userId, request.signatureId());
-        licenseQuery.holdForSigning(userId);
+        if (request.kind().signed()) {
+            signatureService.requireSigner(userId, request.signatureId());
+            licenseQuery.holdForSigning(userId);
+        } else {
+            holdDesk(userId);
+        }
         entityManager.clear();
         PaperDraft draft = ownDraft(userId, request.kind(), request.sourceId());
-        requireNoProblem(draft);
+        requireNoProblem(request.kind(), draft);
         requireSame(draft, request);
         String institution = TenantContext.requireTenantId();
         documentRepository.lockActive(sourceKey(request.kind(), request.sourceId())).ifPresent(issued -> {
             if (issued.getContentSha256().equals(request.contentSha256())) {
                 throw new DuplicateException("같은 내용으로 이미 발급한 문서가 있습니다.");
             }
-            issued.supersede(userId);
-            documentRepository.saveAndFlush(issued);
+            cancelService.supersede(userId, issued, "새 판 발급");
         });
-        int versionNo = documentRepository.findByInttCdAndDocumentKindAndSourceIdOrderByVersionNoDesc(
-                institution, request.kind(), request.sourceId()).stream()
-                .findFirst().map(SignedDocumentEntity::getVersionNo).orElse(0) + 1;
+        SignedDocumentEntity previous = documentRepository.findByInttCdAndDocumentKindAndSourceIdOrderByVersionNoDesc(
+                institution, request.kind(), request.sourceId()).stream().findFirst().orElse(null);
+        int versionNo = previous == null ? 1 : previous.getVersionNo() + 1;
         SignedDocumentEntity document = documentRepository.saveAndFlush(SignedDocumentEntity.issue(institution, request.kind(),
-                request.sourceId(), versionNo, draft.patientNo(), draft.sheet(), request.signatureId(), userId, signedAt));
+                request.sourceId(), versionNo, draft.patientNo(), draft.sheet(), request.signatureId(), userId,
+                membershipQuery.requireActor(userId).getName(), signedAt));
         fileRepository.saveAllAndFlush(files.stream().map(file -> SignedDocumentFileEntity.of(document.getSignedId(),
                 file.format(), file.objectKey(), file.sha256(), file.content().length)).toList());
-        auditService.logAuditRequired(userId, "DOCUMENT_SIGN", AUDIT_ENTITY, String.valueOf(document.getSignedId()), null,
+        auditService.logAuditRequired(userId, request.kind().signed() ? "DOCUMENT_SIGN" : "DOCUMENT_ISSUE", AUDIT_ENTITY, String.valueOf(document.getSignedId()), null,
                 "kind=" + request.kind() + " source=" + request.sourceId() + " version=" + versionNo
+                        + (previous == null ? "" : " previous=" + previous.getSignedId())
                         + " signature=" + request.signatureId() + " sha256=" + files.get(0).sha256(), null, null);
-        return responses(List.of(document)).get(0);
+        return responses(previous == null ? List.of(document) : List.of(document, previous)).get(0);
     }
 
-    private List<Stored> files(SignedDocumentRequest request, PaperDraft draft, SigningImage signature, LocalDateTime signedAt) {
-        String issued = signedAt.format(TIME);
+    private List<Stored> files(SignedDocumentRequest request, PaperDraft draft, SigningImage signature, String issued) {
         String folder = "signed-documents/%s/%s/%d/%s.".formatted(TenantContext.requireTenantId(),
                 request.kind().name().toLowerCase(Locale.ROOT), request.sourceId(), UUID.randomUUID());
         try {
             List<Stored> files = new ArrayList<>();
-            files.add(stored(folder, DocumentFormat.PDF, PaperPdf.write(draft.sheet(), signature.png(), issued, null)));
+            files.add(stored(folder, DocumentFormat.PDF, PaperPdf.write(draft.sheet(),
+                    signature == null ? null : signature.png(), issued, null)));
             for (DocumentFormat copy : List.of(DocumentFormat.DOCX, DocumentFormat.HWP)) {
                 files.add(stored(folder, copy, exporter.write(draft.sheet().editableCopy(issued), copy)));
             }
@@ -261,7 +330,7 @@ public class SignedDocumentService {
 
     private PaperDraft ownDraft(Long userId, SignedDocumentKind kind, Long sourceId) {
         PaperDraft draft = source(kind).draft(sourceId);
-        if (!userId.equals(draft.doctorId())) {
+        if (kind.signed() && !userId.equals(draft.doctorId())) {
             throw new ForbiddenException("담당 의사 본인만 서명할 수 있습니다.");
         }
         return draft;
@@ -271,16 +340,16 @@ public class SignedDocumentService {
         return Objects.requireNonNull(sources.get(kind), "문서 종류");
     }
 
-    private static List<String> problems(PaperDraft draft) {
+    private static List<String> problems(SignedDocumentKind kind, PaperDraft draft) {
         List<String> problems = new ArrayList<>(draft.problems());
-        if (draft.sheet().signer().license().isBlank()) {
+        if (kind.signed() && draft.sheet().signer().license().isBlank()) {
             problems.add("서명에 쓸 수 있는 면허번호가 없습니다. 직원 관리 담당자에게 등록을 요청하고 내 정보에서 확인한 뒤 시스템 관리자 승인을 받아 주세요.");
         }
         return problems;
     }
 
-    private static void requireNoProblem(PaperDraft draft) {
-        problems(draft).stream().findFirst().ifPresent(problem -> {
+    private static void requireNoProblem(SignedDocumentKind kind, PaperDraft draft) {
+        problems(kind, draft).stream().findFirst().ifPresent(problem -> {
             throw new BusinessException(problem);
         });
     }
@@ -325,7 +394,9 @@ public class SignedDocumentService {
         Map<Long, String> names = membershipQuery.findAllById(documents.stream().map(SignedDocumentEntity::getEndedBy)
                 .filter(Objects::nonNull).distinct().toList()).stream()
                 .collect(Collectors.toMap(UserEntity::getId, UserEntity::getName));
-        return documents.stream().map(document -> SignedDocumentResponse.of(document,
+        Map<Integer, Long> versions = documents.stream()
+                .collect(Collectors.toMap(SignedDocumentEntity::getVersionNo, SignedDocumentEntity::getSignedId));
+        return documents.stream().map(document -> SignedDocumentResponse.of(document, versions.get(document.getVersionNo() - 1),
                 files.getOrDefault(document.getSignedId(), List.of()), names.get(document.getEndedBy()))).toList();
     }
 

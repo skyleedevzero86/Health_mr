@@ -1,6 +1,7 @@
 package com.sleekydz86.fhir.service;
 
 import org.springframework.data.domain.Pageable;
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.repository.UserRepository;
@@ -20,7 +21,7 @@ import java.util.List;
 import java.util.function.Function;
 
 @Service
-@Transactional(readOnly = true)
+@Transactional
 public class FhirReadService {
     private final PatientRepository patients;
     private final UserRepository users;
@@ -34,13 +35,16 @@ public class FhirReadService {
     private final ObservationFhirMapper observationMapper;
     private final ConditionFhirMapper conditionMapper;
     private final MedicationRequestFhirMapper medicationMapper;
+    private final FhirContactMasking masking;
+    private final AuditService auditService;
 
     public FhirReadService(PatientRepository patients, UserRepository users, TreatmentRepository treatments,
                            ExaminationResultRepository observations, DiagnosisCertificateRepository conditions,
                            PrescriptionItemRepository medicationRequests, PatientFhirMapper patientMapper,
                            PractitionerFhirMapper practitionerMapper, EncounterFhirMapper encounterMapper,
                            ObservationFhirMapper observationMapper, ConditionFhirMapper conditionMapper,
-                           MedicationRequestFhirMapper medicationMapper) {
+                           MedicationRequestFhirMapper medicationMapper, FhirContactMasking masking,
+                           AuditService auditService) {
         this.patients = patients;
         this.users = users;
         this.treatments = treatments;
@@ -53,55 +57,77 @@ public class FhirReadService {
         this.observationMapper = observationMapper;
         this.conditionMapper = conditionMapper;
         this.medicationMapper = medicationMapper;
+        this.masking = masking;
+        this.auditService = auditService;
     }
 
-    public Patient patient(Long id) {
-        return patientMapper.toFhir(patients.findByPatientNoAndInttCd(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("Patient", id)));
+    public Patient patient(Long userId, Long id, String reason) {
+        Patient resource = patients.findByPatientNoAndInttCd(id, institution())
+                .map(source -> patientMapper.toFhir(source, masking.patientDetail(source)))
+                .orElseThrow(() -> new FhirResourceNotFoundException("Patient", id));
+        auditService.logRead(userId, "Patient", String.valueOf(id), reason);
+        return resource;
     }
 
-    public Practitioner practitioner(Long id) {
-        return practitionerMapper.toFhir(users.findMemberById(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("Practitioner", id)));
+    public Practitioner practitioner(Long userId, Long id, String reason) {
+        Practitioner resource = users.findMemberById(id, institution())
+                .map(source -> practitionerMapper.toFhir(source, masking.staff(source)))
+                .orElseThrow(() -> new FhirResourceNotFoundException("Practitioner", id));
+        auditService.logRead(userId, "User", String.valueOf(id), reason);
+        return resource;
     }
 
-    public Encounter encounter(Long id) {
-        return encounterMapper.toFhir(treatments.findById(id).filter(item -> institution().equals(item.getInttCd())).orElseThrow(() -> new FhirResourceNotFoundException("Encounter", id)));
+    public Encounter encounter(Long userId, Long id, String reason) {
+        Encounter resource = encounterMapper.toFhir(treatments.findById(id).filter(item -> institution().equals(item.getInttCd())).orElseThrow(() -> new FhirResourceNotFoundException("Encounter", id)));
+        auditService.logRead(userId, "Treatment", String.valueOf(id), reason);
+        return resource;
     }
 
-    public Observation observation(Long id) {
-        return observationMapper.toFhir(observations.findById(id).filter(item -> institution().equals(item.getInttCd())).orElseThrow(() -> new FhirResourceNotFoundException("Observation", id)));
+    public Observation observation(Long userId, Long id, String reason) {
+        Observation resource = observationMapper.toFhir(observations.findById(id).filter(item -> institution().equals(item.getInttCd())).orElseThrow(() -> new FhirResourceNotFoundException("Observation", id)));
+        auditService.logRead(userId, "ExaminationResult", String.valueOf(id), reason);
+        return resource;
     }
 
-    public Condition condition(Long id) {
-        return conditionMapper.toFhir(conditions.findByIdAndInttCd(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("Condition", id)));
+    public Condition condition(Long userId, Long id, String reason) {
+        Condition resource = conditionMapper.toFhir(conditions.findByIdAndInttCd(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("Condition", id)));
+        auditService.logRead(userId, "DiagnosisCertificate", String.valueOf(id), reason);
+        return resource;
     }
 
-    public MedicationRequest medicationRequest(Long id) {
-        return medicationMapper.toFhir(medicationRequests.findByItemIdAndInttCd(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("MedicationRequest", id)));
+    public MedicationRequest medicationRequest(Long userId, Long id, String reason) {
+        MedicationRequest resource = medicationMapper.toFhir(medicationRequests.findByItemIdAndInttCd(id, institution()).orElseThrow(() -> new FhirResourceNotFoundException("MedicationRequest", id)));
+        auditService.logRead(userId, "Prescription", "item:" + id, reason);
+        return resource;
     }
 
-    public Bundle patients(String name) {
+    public Bundle patients(Long userId, String name, String reason) {
         var sources = name == null || name.isBlank()
                 ? patients.findAllByInttCd(institution())
                 : patients.findByPatientNameContainingAndInttCd(name, institution());
-        return bundle("Patient", sources, patientMapper::toFhir);
+        auditService.logRead(userId, "Patient", searchTarget(name), reason);
+        return bundle("Patient", sources, source -> patientMapper.toFhir(source, masking.patientSearch(source)));
     }
 
-    public Bundle practitioners(String name) {
+    public Bundle practitioners(Long userId, String name, String reason) {
         var sources = users.findMembersByRoleIn(List.of(RoleType.DOCTOR, RoleType.NURSE), institution()).stream()
                 .filter(user -> name == null || name.isBlank()
                         || user.getName().toLowerCase(java.util.Locale.ROOT)
                         .contains(name.toLowerCase(java.util.Locale.ROOT)))
                 .toList();
-        return bundle("Practitioner", sources, practitionerMapper::toFhir);
+        auditService.logRead(userId, "User", searchTarget(name), reason);
+        return bundle("Practitioner", sources, source -> practitionerMapper.toFhir(source, masking.staff(source)));
     }
 
-    public Bundle encounters(String subject) {
+    public Bundle encounters(Long userId, String subject, String reason) {
         Long patientNo = patientNo(subject);
+        auditService.logRead(userId, "Treatment", "patient:" + patientNo, reason);
         return bundle("Encounter", treatments.findByPatientNoAndInttCd(patientNo, institution(), Pageable.unpaged()).getContent(), encounterMapper::toFhir);
     }
 
-    public Bundle observations(String subject, String code) {
+    public Bundle observations(Long userId, String subject, String code, String reason) {
         Long patientNo = patientNo(subject);
+        auditService.logRead(userId, "ExaminationResult", "patient:" + patientNo, reason);
         List<Observation> resources = observations.findByPatientEntity_PatientNoAndInttCd(patientNo, institution()).stream()
                 .map(observationMapper::toFhir)
                 .filter(item -> matchesCode(item.getCode(), code))
@@ -109,14 +135,20 @@ public class FhirReadService {
         return bundleResources("Observation", resources);
     }
 
-    public Bundle conditions(String subject) {
+    public Bundle conditions(Long userId, String subject, String reason) {
         Long patientNo = patientNo(subject);
+        auditService.logRead(userId, "DiagnosisCertificate", "patient:" + patientNo, reason);
         return bundle("Condition", conditions.findListByPatientNoAndInttCd(patientNo, institution()), conditionMapper::toFhir);
     }
 
-    public Bundle medicationRequests(String subject) {
+    public Bundle medicationRequests(Long userId, String subject, String reason) {
         Long patientNo = patientNo(subject);
+        auditService.logRead(userId, "Prescription", "patient:" + patientNo, reason);
         return bundle("MedicationRequest", medicationRequests.findByPatientNoAndInttCd(patientNo, institution()), medicationMapper::toFhir);
+    }
+
+    private static String searchTarget(String name) {
+        return name == null || name.isBlank() ? "all" : "search:name";
     }
 
     private static String institution() {
@@ -124,7 +156,7 @@ public class FhirReadService {
     }
 
     private Long patientNo(String subject) {
-        if (subject == null || !subject.matches("Patient/\\d+")) {
+        if (subject == null || !subject.matches("Patient/\\d{1,18}")) {
             throw new InvalidFhirSearchException("subject must use the form Patient/{id}");
         }
         return Long.valueOf(subject.substring("Patient/".length()));

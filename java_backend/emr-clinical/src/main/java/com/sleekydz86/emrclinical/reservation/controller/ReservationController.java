@@ -89,7 +89,7 @@ public class ReservationController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "예약 상세 조회")
+    @Operation(summary = "예약 상세 조회", description = "의사 연락처와 이메일은 시스템 관리자가 아니면 일부를 가린다")
     @GetMapping("/{reservationId}")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN", "NURSE"})
     public ResponseEntity<ReservationDetailResponse> getReservationDetail(

@@ -9,8 +9,7 @@ import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.core.testsupport.RedisTarget;
-import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.AfterAll;
+import com.sleekydz86.finance.qualification.standin.QualificationStandInServer;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,9 +35,8 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import javax.sql.DataSource;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.UncheckedIOException;
-import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -79,7 +77,7 @@ class PatientVisitFlowMySqlTest {
             .withPassword("test");
 
     static final RedisTarget REDIS = RedisTarget.of("redis:7-alpine");
-    private static final HttpServer DESK = generalInsuranceDesk();
+    private static final int DESK_PORT = freePort();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -90,7 +88,8 @@ class PatientVisitFlowMySqlTest {
         registry.add("spring.datasource.mysql.driver-class-name", MYSQL::getDriverClassName);
         registry.add("spring.jpa.properties.hibernate.dialect", () -> "org.hibernate.dialect.MySQLDialect");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("qualification.mock-api-url", () -> "http://127.0.0.1:" + DESK.getAddress().getPort());
+        registry.add("qualification.mock-api-url", () -> "http://127.0.0.1:" + DESK_PORT);
+        registry.add("qualification.stand-in.enabled", () -> "true");
     }
 
     @TestConfiguration
@@ -127,6 +126,9 @@ class PatientVisitFlowMySqlTest {
     @Qualifier("mysqlDataSource")
     private DataSource dataSource;
 
+    @Autowired
+    private QualificationStandInServer desk;
+
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
     private JdbcTemplate jdbc;
@@ -155,13 +157,9 @@ class PatientVisitFlowMySqlTest {
         }
     }
 
-    @AfterAll
-    static void closeDesk() {
-        DESK.stop(0);
-    }
-
     @BeforeEach
     void prepare() {
+        desk.start();
         jdbc = new JdbcTemplate(dataSource);
     }
 
@@ -228,6 +226,42 @@ class PatientVisitFlowMySqlTest {
         assertThat(paid.path("paymentStatus").asText()).isEqualTo("PAID");
         assertThat(visit(treatment)).isEqualTo(new Visit("COMPLETED", "COMPLETED", null, null, "PAID"));
         assertThat(money(treatment)).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("자격 조회가 끊긴 동안에는 조회와 수납이 실패로 답하고 다시 이으면 확인한 금액을 한 번만 받는다")
+    void lookupOutageBlocksPaymentUntilItReturns() throws Exception {
+        // given
+        Long consultation = medicalType("OUT-02", "외래 재진", 50_000);
+        Long patient = registerPatient("정하람", 3);
+        Long treatment = startTreatment(post(RECEPTION, "/api/check-in/register", 201, Map.of("patientNo", patient,
+                "departmentId", department(), "userId", idOf(DOCTOR))).path("checkInId").asLong());
+        registerFee(treatment, consultation, 1);
+        desk.stop();
+
+        // when
+        Long payment = finishTreatment(treatment);
+        JsonNode failed = send(request(RECEPTION, "/api/qualification/patient/" + patient).GET().build(), 400);
+        Money waiting = money(treatment);
+        post(RECEPTION, "/api/payment/" + payment + "/complete", 400, Map.of("paymentMethod", "CASH"));
+        Money refused = money(treatment);
+        desk.start();
+        JsonNode found = get("/api/qualification/patient/" + patient);
+        post(RECEPTION, "/api/payment/" + payment + "/complete", 409, Map.of("paymentMethod", "CASH"));
+        Money decided = money(treatment);
+        JsonNode paid = complete(payment, get("/api/payment/" + payment));
+
+        // then
+        assertThat(failed.path("error").asText()).isEqualTo("자격 정보 조회 실패");
+        assertThat(failed.has("data")).isFalse();
+        assertThat(waiting.selfPay()).isNull();
+        assertThat(waiting.receipts()).isEmpty();
+        assertThat(refused).isEqualTo(waiting);
+        assertThat(found.path("healthInsurance").path("eligible").asBoolean()).isTrue();
+        assertThat(decided).isEqualTo(new Money(50_000L, 50_000L, 10_000L, 40_000L, 0L, 10_000L, List.of()));
+        assertThat(paid.path("paymentStatus").asText()).isEqualTo("PAID");
+        assertThat(money(treatment)).isEqualTo(new Money(50_000L, 50_000L, 10_000L, 40_000L, 10_000L, 0L,
+                List.of("COLLECT:10000:CASH:" + RECEPTION)));
     }
 
     private Long medicalType(String code, String name, long fee) throws Exception {
@@ -321,23 +355,9 @@ class PatientVisitFlowMySqlTest {
                 .header("Authorization", "Bearer " + token).header("Content-Type", "application/json");
     }
 
-    private static HttpServer generalInsuranceDesk() {
-        try {
-            HttpServer desk = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            desk.createContext("/", exchange -> {
-                exchange.getRequestBody().transferTo(OutputStream.nullOutputStream());
-                if (exchange.getRequestURI().getPath().equals("/health")) {
-                    byte[] body = "{\"eligible\":true,\"type\":\"일반\"}".getBytes(StandardCharsets.UTF_8);
-                    exchange.getResponseHeaders().add("Content-Type", "application/json");
-                    exchange.sendResponseHeaders(200, body.length);
-                    exchange.getResponseBody().write(body);
-                } else {
-                    exchange.sendResponseHeaders(404, -1);
-                }
-                exchange.close();
-            });
-            desk.start();
-            return desk;
+    private static int freePort() {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }

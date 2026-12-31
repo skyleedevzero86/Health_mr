@@ -13,14 +13,18 @@ import com.sleekydz86.domain.auth.service.AuthService;
 import com.sleekydz86.domain.user.dto.AccountSuspensionResponse;
 import com.sleekydz86.domain.user.dto.UserCreateRequest;
 import com.sleekydz86.domain.user.dto.UserRehireRequest;
+import com.sleekydz86.domain.user.dto.WaitApprovedRequest;
+import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.service.AccountSuspensionService;
 import com.sleekydz86.domain.user.service.UserService;
+import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.domain.user.type.SuspensionReason;
 import com.sleekydz86.domain.user.type.SuspensionScope;
 import com.sleekydz86.finance.permission.grant.FinancePermission;
 import com.sleekydz86.finance.permission.grant.FinancePermissionService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -49,6 +53,7 @@ import static org.mockito.Mockito.when;
 class AccountSuspensionMySqlTest extends ConsistencyMySqlTestSupport {
 
     private static final String PASSWORD = "Leave!2345";
+    private static final String THIRD = "T003";
 
     @Autowired
     private AccountSuspensionService suspensionService;
@@ -76,6 +81,9 @@ class AccountSuspensionMySqlTest extends ConsistencyMySqlTestSupport {
         jdbc.update("DELETE FROM employment_history");
         jdbc.update("DELETE FROM user_institution WHERE user_id IN (SELECT id FROM `user` WHERE login_id IN ('chief', 'nurse-han', 'nurse-new', 'chief-two', 'chief-three'))");
         jdbc.update("DELETE FROM `user` WHERE login_id IN ('chief', 'nurse-han', 'nurse-new', 'chief-two', 'chief-three')");
+        jdbc.update("INSERT INTO institution (institution_code, institution_name, is_active, intt_cd) SELECT ?, '새봄병원', true, ? "
+                + "WHERE NOT EXISTS (SELECT 1 FROM institution WHERE institution_code = ?)", THIRD, THIRD, THIRD);
+        jdbc.update("UPDATE institution SET is_active = true WHERE institution_code IN (?, ?, ?)", HOME, OTHER, THIRD);
         admin = user("chief", "ADMIN", null);
         nurse = user("nurse-han", "NURSE", "H-100");
         join(nurse, HOME, true);
@@ -305,17 +313,25 @@ class AccountSuspensionMySqlTest extends ConsistencyMySqlTestSupport {
     }
 
     @Test
-    @DisplayName("정지 중에 퇴직 처리하면 정지 기록도 퇴직으로 끝난다")
-    void retirementEndsSuspension() {
+    @DisplayName("정지 중에 퇴직 처리해도 정지는 끝나지 않고 관리자가 풀어야 끝나며 풀어도 퇴직 상태는 그대로다")
+    void retirementKeepsSuspension() {
         // given
         suspensionService.suspend(admin, nurse, SuspensionReason.LEAVE, null);
 
+        String kept = suspensionRow(HOME);
+
         // when
-        userService.retireUser(admin, nurse);
+        suspensionService.retire(admin, nurse);
+        suspensionService.retire(admin, nurse);
 
         // then
         assertThat(status()).isEqualTo("RETIRED");
-        assertThat(jdbc.queryForObject("SELECT end_kind FROM account_suspension", String.class)).isEqualTo("RETIRED");
+        assertThat(suspensionRow(HOME)).isEqualTo(kept);
+        assertThat(list(true).get(0).accountStatus()).isEqualTo(com.sleekydz86.domain.user.type.AccountStatus.RETIRED);
+        suspensionService.restore(admin, nurse, null);
+        assertThat(status()).isEqualTo("RETIRED");
+        assertThat(activeSuspensionsAt(HOME)).isZero();
+        assertThat(jdbc.queryForObject("SELECT end_kind FROM account_suspension", String.class)).isEqualTo("RETURNED");
         assertThatThrownBy(() -> suspensionService.suspend(admin, nurse, SuspensionReason.LEAVE, null)).isInstanceOf(BusinessException.class);
     }
 
@@ -510,6 +526,462 @@ class AccountSuspensionMySqlTest extends ConsistencyMySqlTestSupport {
     }
 
     @Test
+    @DisplayName("역할이 적혀 있어도 승인 대기 중에 정지된 사람은 정지를 풀면 승인 대기로 남고 승인해야 쓸 수 있다")
+    void waitingAccountWithRoleStillNeedsApproval() {
+        // given
+        jdbc.update("UPDATE `user` SET account_status = 'WAITING_APPROVAL' WHERE id = ?", nurse);
+        jdbc.update("UPDATE employment_history SET employment_status = 'WAITING_APPROVAL' WHERE user_id = ?", nurse);
+
+        for (SuspensionReason reason : List.of(SuspensionReason.LEAVE, SuspensionReason.TRANSFER)) {
+            // when
+            suspensionService.suspend(admin, nurse, reason, null);
+            suspensionService.restore(admin, nurse, reason == SuspensionReason.TRANSFER ? "H-300" : null);
+
+            // then
+            assertThat(status()).as(reason.name()).isEqualTo("WAITING_APPROVAL");
+            assertThat(lastHistoryStatus()).as(reason.name()).isEqualTo("WAITING_APPROVAL");
+            assertThatThrownBy(this::login).isInstanceOf(UnauthorizedException.class);
+            assertThat(list(true)).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("소속 병원이 하나도 없는 직원은 정지를 풀어도 사용할 수 없고 승인 대기로 간다")
+    void staffWithoutInstitutionIsNotActivated() {
+        // given
+        jdbc.update("DELETE FROM user_institution WHERE user_id = ?", nurse);
+        suspensionService.suspend(admin, nurse, SuspensionReason.LEAVE, null);
+
+        // when
+        suspensionService.restore(admin, nurse, null);
+
+        // then
+        assertThat(status()).isEqualTo("WAITING_APPROVAL");
+        assertThat(institutions()).isEmpty();
+        assertThat(userService.getUsersToBeApproved(admin)).extracting(UserEntity::getId).contains(nurse);
+        assertThatThrownBy(this::login).isInstanceOf(UnauthorizedException.class);
+    }
+
+    @Test
+    @DisplayName("승인 기록과 근무 이력이 없어도 소속이 있는 정상 직원과 소속이 없는 시스템 관리자는 전처럼 복귀한다")
+    void approvedAccountsReturnWithoutApprovalRecord() {
+        // given
+        jdbc.update("DELETE FROM employment_history WHERE user_id = ?", nurse);
+        Long second = user("chief-two", "ADMIN", null);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity_type = 'User' AND action_type = 'APPROVE' "
+                + "AND entity_id IN (?, ?)", Integer.class, String.valueOf(nurse), String.valueOf(second))).isZero();
+
+        // when
+        for (Long target : List.of(nurse, second)) {
+            suspensionService.suspend(admin, target, SuspensionReason.LEAVE, null);
+            suspensionService.restore(admin, target, null);
+        }
+
+        // then
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT role FROM `user` WHERE id = ?", String.class, nurse)).isEqualTo("NURSE");
+        assertThat(institutions()).containsExactly(HOME);
+        assertThat(activeAdmins()).containsExactly("chief", "chief-two");
+        login();
+    }
+
+    @Test
+    @DisplayName("다른 병원에서 정지를 풀어 승인 대기가 된 직원을 승인해도 정지 중인 병원은 되살아나지 않는다")
+    void approvalDoesNotBringBackSuspendedInstitution() {
+        // given
+        waitingWhileOtherSuspended();
+
+        // when then
+        for (List<String> codes : List.of(List.of(OTHER), List.of(HOME, OTHER), List.of(OTHER.toLowerCase()), List.of(OTHER + " "))) {
+            assertThatThrownBy(() -> userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, codes)))
+                    .as(codes.toString()).isInstanceOf(BusinessException.class).hasMessageContaining("정지");
+            assertThat(status()).isEqualTo("WAITING_APPROVAL");
+            assertThat(institutions()).doesNotContain(OTHER);
+        }
+        userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(HOME)));
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(institutions()).containsExactly(HOME);
+        assertThat(activeSuspensionsAt(OTHER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("병원 정지가 남은 직원은 모든 병원을 보는 시스템 관리자로 승인할 수 없다")
+    void suspendedStaffIsNotApprovedAsAdministrator() {
+        // given
+        waitingWhileOtherSuspended();
+
+        // when then
+        for (List<String> codes : List.of(List.<String>of(), List.of(HOME))) {
+            assertThatThrownBy(() -> userService.approveUserWithInstitutions(admin, approval(RoleType.ADMIN, codes)))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("정지");
+        }
+        assertThat(status()).isEqualTo("WAITING_APPROVAL");
+        assertThat(activeSuspensionsAt(OTHER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("승인 대기 중이어도 정지한 병원에서 정지를 풀 수 있고 그 뒤 승인해야 그 병원을 쓴다")
+    void waitingStaffIsReleasedThenApproved() {
+        // given
+        waitingWhileOtherSuspended();
+        asAdmin(OTHER);
+
+        // when
+        suspensionService.restore(admin, nurse, null);
+
+        // then
+        assertThat(status()).isEqualTo("WAITING_APPROVAL");
+        assertThat(institutions()).doesNotContain(OTHER);
+        assertThat(activeSuspensionsAt(OTHER)).isZero();
+        assertThatThrownBy(this::login).isInstanceOf(UnauthorizedException.class);
+        assertThatThrownBy(() -> suspensionService.restore(admin, nurse, null)).isInstanceOf(RuntimeException.class);
+        asAdmin(HOME);
+        userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(HOME, OTHER)));
+        assertThat(institutions()).containsExactly(HOME, OTHER);
+        login();
+    }
+
+    @Test
+    @DisplayName("이직으로 정지한 승인 대기 직원은 새 사원번호를 받아 정지를 풀고 이력도 승인 대기로 남는다")
+    void waitingTransferNeedsNewEmployeeNo() {
+        // given
+        join(nurse, OTHER, false);
+        suspensionService.suspend(admin, nurse, SuspensionReason.TRANSFER, null);
+        jdbc.update("UPDATE `user` SET role = 'WAIT', account_status = 'WAITING_APPROVAL' WHERE id = ?", nurse);
+
+        // when
+        assertThatThrownBy(() -> suspensionService.restore(admin, nurse, null)).isInstanceOf(BusinessException.class);
+        suspensionService.restore(admin, nurse, "H-900");
+
+        // then
+        assertThat(status()).isEqualTo("WAITING_APPROVAL");
+        assertThat(employeeNo()).isEqualTo("H-900");
+        assertThat(lastHistoryStatus()).isEqualTo("WAITING_APPROVAL");
+        assertThat(institutions()).doesNotContain(HOME);
+        assertThat(activeSuspensionsAt(HOME)).isZero();
+    }
+
+    @Test
+    @DisplayName("한 병원으로 승인해도 정지 중인 다른 병원의 근무 이력은 사용 중으로 바뀌지 않는다")
+    void approvalKeepsSuspendedHistory() {
+        // given
+        waitingWhileOtherSuspended();
+        jdbc.update("INSERT INTO employment_history (user_id, tenure_sequence, employee_no, intt_cd, role, employment_status) "
+                + "VALUES (?, 2, 'H-200', ?, 'NURSE', 'SUSPENDED')", nurse, OTHER);
+
+        // when
+        userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(HOME)));
+
+        // then
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(lastHistoryStatus()).isEqualTo("SUSPENDED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("승인과 정지가 동시에 와도 어느 쪽이 먼저든 정지는 살아 있다")
+    void approvalAndSuspensionAtTheSameTime(boolean approvalFirst) throws Exception {
+        // given
+        useInternalDepartment();
+        jdbc.update("DELETE FROM user_institution WHERE user_id = ?", nurse);
+        jdbc.update("UPDATE `user` SET role = 'WAIT', account_status = 'WAITING_APPROVAL' WHERE id = ?", nurse);
+        Runnable approve = () -> {
+            asAdmin(HOME);
+            userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(HOME)));
+        };
+        Runnable suspend = () -> {
+            asAdmin(HOME);
+            suspensionService.suspend(admin, nurse, SuspensionReason.LEAVE, null);
+        };
+
+        // when
+        Throwable second = approvalFirst ? whileOpen(approve::run, suspend::run) : whileOpen(suspend::run, approve::run);
+
+        // then
+        assertThat(secondWaited).isTrue();
+        if (approvalFirst) {
+            assertThat(second).isNull();
+        } else {
+            assertThat(second).isInstanceOf(BusinessException.class);
+        }
+        assertThat(status()).isEqualTo("SUSPENDED");
+        assertThat(activeSuspensionsAt(HOME)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("정지한 병원의 사용을 멈췄다가 다시 켜도 그 병원 정지는 그대로다")
+    void suspensionSurvivesInstitutionPause() {
+        // given
+        join(nurse, OTHER, false);
+        asAdmin(OTHER);
+        suspensionService.suspend(admin, nurse, SuspensionReason.LEAVE, null);
+
+        // when
+        use(OTHER, false);
+        asAdmin(HOME);
+        suspensionService.suspend(admin, nurse, SuspensionReason.LEAVE, null);
+        suspensionService.restore(admin, nurse, null);
+        use(OTHER, true);
+
+        // then
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(institutions()).containsExactly(HOME);
+        assertThat(activeSuspensionsAt(OTHER)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("다른 병원에서 퇴직 처리해도 휴직으로 정지한 병원의 기록은 끝나지 않고 재입사도 되지 않는다")
+    void retiringElsewhereKeepsLeave() {
+        // given
+        join(nurse, OTHER, false);
+        asAdmin(OTHER);
+        suspensionService.suspend(admin, nurse, SuspensionReason.LEAVE, null);
+        asAdmin(HOME);
+
+        // when
+        suspensionService.retire(admin, nurse);
+
+        // then
+        assertThat(status()).isEqualTo("SUSPENDED");
+        assertThat(activeSuspensionsAt(OTHER)).isEqualTo(1);
+        assertThatThrownBy(() -> userService.requestRehire(admin, nurse, rehire("H-800"))).isInstanceOf(IllegalStateException.class);
+        assertThat(institutions()).doesNotContain(OTHER);
+    }
+
+    @Test
+    @DisplayName("모든 병원에서 퇴직한 뒤 재입사하면 승인한 병원만 쓴다")
+    void rehiredStaffGetsOnlyApprovedInstitution() {
+        // given
+        join(nurse, OTHER, false);
+        userService.retireUser(admin, nurse);
+        assertThat(suspensions()).isZero();
+
+        // when
+        userService.requestRehire(admin, nurse, rehire("H-800"));
+        assertThat(status()).isEqualTo("WAITING_APPROVAL");
+        assertThat(institutions()).isEmpty();
+        userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(HOME)));
+
+        // then
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(institutions()).containsExactly(HOME);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = SuspensionReason.class, names = {"TRANSFER", "WITHDRAWAL"})
+    @DisplayName("다른 병원에서 퇴직해도 이직과 탈퇴로 정지한 병원의 기록은 끝나지 않고 재입사와 승인으로 우회할 수 없다")
+    void retiringElsewhereKeepsLeftInstitution(SuspensionReason reason) {
+        // given
+        join(nurse, OTHER, false);
+        stopAt(OTHER, reason);
+        String kept = suspensionRow(OTHER);
+        asAdmin(HOME);
+
+        // when
+        suspensionService.retire(admin, nurse);
+        String afterRetire = suspensionRow(OTHER);
+        String retired = status();
+        userService.requestRehire(admin, nurse, rehire("H-800"));
+
+        // then
+        assertThat(retired).isEqualTo("RETIRED");
+        assertThat(afterRetire).as("사유와 정지한 사람과 시각과 진행 중 표시가 그대로").isEqualTo(kept);
+        for (WaitApprovedRequest bypass : List.of(approval(RoleType.NURSE, List.of(HOME, OTHER)),
+                approval(RoleType.NURSE, List.of(OTHER)), approval(RoleType.ADMIN, List.of()))) {
+            assertThatThrownBy(() -> userService.approveUserWithInstitutions(admin, bypass))
+                    .isInstanceOf(BusinessException.class).hasMessageContaining("정지");
+        }
+        userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(HOME)));
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(institutions()).containsExactly(HOME);
+        assertThatThrownBy(() -> userService.changeUserRole(admin, nurse, RoleType.ADMIN))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("정지");
+        assertThat(suspensionRow(OTHER)).isEqualTo(kept);
+        asAdmin(OTHER);
+        suspensionService.restore(admin, nurse, null);
+        assertThat(activeSuspensionsAt(OTHER)).isZero();
+        assertThat(institutions()).containsExactly(HOME, OTHER);
+    }
+
+    @ParameterizedTest(name = "재입사 신청 뒤에 해제 {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("퇴직했거나 재입사를 기다리는 동안 정지를 풀면 정지만 끝나고 승인받아야 그 병원을 쓴다")
+    void releaseAfterRetirementDoesNotActivate(boolean afterRehire) {
+        // given
+        join(nurse, OTHER, false);
+        stopAt(OTHER, SuspensionReason.TRANSFER);
+        asAdmin(HOME);
+        suspensionService.retire(admin, nurse);
+        if (afterRehire) {
+            userService.requestRehire(admin, nurse, rehire("H-800"));
+        }
+        String before = status();
+
+        // when
+        asAdmin(OTHER);
+        suspensionService.restore(admin, nurse, null);
+        String released = status();
+        List<String> joined = institutions();
+        asAdmin(HOME);
+        if (!afterRehire) {
+            userService.requestRehire(admin, nurse, rehire("H-800"));
+        }
+        userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(HOME, OTHER)));
+
+        // then
+        assertThat(released).isEqualTo(before).isIn("RETIRED", "WAITING_APPROVAL");
+        assertThat(joined).doesNotContain(OTHER);
+        assertThat(jdbc.queryForObject("SELECT end_kind FROM account_suspension WHERE intt_cd = ?", String.class, OTHER)).isEqualTo("RETURNED");
+        assertThat(institutions()).containsExactly(HOME, OTHER);
+        assertThat(status()).isEqualTo("ACTIVE");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = SuspensionReason.class, names = {"OTHER", "TRANSFER"})
+    @DisplayName("정지를 풀 권한이 없는 원무가 퇴직 처리하면 자기 병원 정지도 남고 관리자가 풀면 새 번호를 또 받지 않고 재입사한다")
+    void staffRetirementDoesNotEndSuspension(SuspensionReason reason) {
+        // given
+        Long manager = doctor();
+        grant(manager, HOME, "STAFF_MANAGE");
+        suspensionService.suspend(admin, nurse, reason, null);
+        enter(HOME);
+
+        // when
+        suspensionService.retire(manager, nurse);
+        int kept = activeSuspensionsAt(HOME);
+        asAdmin(HOME);
+        userService.requestRehire(admin, nurse, rehire("H-800"));
+
+        // then
+        assertThat(kept).isEqualTo(1);
+        assertThatThrownBy(() -> userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(HOME))))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("정지");
+        suspensionService.restore(admin, nurse, null);
+        userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(HOME)));
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(employeeNo()).isEqualTo("H-800");
+    }
+
+    @Test
+    @DisplayName("한 병원만 다니다 정지된 채 퇴직한 직원이 다른 병원에 재입사하면 앞 병원의 정지는 그 병원 것으로 남는다")
+    void accountSuspensionBecomesInstitutionScoped() {
+        // given
+        Long manager = doctor();
+        grant(manager, HOME, "STAFF_MANAGE");
+        suspensionService.suspend(admin, nurse, SuspensionReason.OTHER, null);
+        enter(HOME);
+        suspensionService.retire(manager, nurse);
+        UserRehireRequest elsewhere = rehire("S-100");
+        ReflectionTestUtils.setField(elsewhere, "inttCd", OTHER);
+
+        // when
+        asAdmin(OTHER);
+        userService.requestRehire(admin, nurse, elsewhere);
+        userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, List.of(OTHER)));
+
+        // then
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(institutions()).containsExactly(OTHER);
+        assertThat(activeSuspensionsAt(HOME)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT scope FROM account_suspension WHERE intt_cd = ?", String.class, HOME)).isEqualTo("INSTITUTION");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action_type = 'SUSPENSION_SCOPE' AND entity_id = ?",
+                Integer.class, String.valueOf(nurse))).as("범위가 바뀐 것도 감사 기록에 남는다").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("다른 병원에서 정지된 시스템 관리자가 퇴직하고 재입사해도 정지를 풀기 전에는 시스템 관리자가 될 수 없다")
+    void retiredAdministratorKeepsSuspension() {
+        // given
+        jdbc.update("UPDATE `user` SET role = 'ADMIN' WHERE id = ?", nurse);
+        stopAt(OTHER, SuspensionReason.OTHER);
+        asAdmin(HOME);
+
+        // when
+        suspensionService.retire(admin, nurse);
+        userService.requestRehire(admin, nurse, rehire("H-800"));
+
+        // then
+        assertThat(activeSuspensionsAt(OTHER)).isEqualTo(1);
+        assertThatThrownBy(() -> userService.approveUserWithInstitutions(admin, approval(RoleType.ADMIN, List.of())))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("정지");
+        asAdmin(OTHER);
+        suspensionService.restore(admin, nurse, null);
+        asAdmin(HOME);
+        userService.approveUserWithInstitutions(admin, approval(RoleType.ADMIN, List.of()));
+        assertThat(status()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    @DisplayName("이미 병원 세 곳에 소속된 직원은 네 번째 병원으로 복귀시킬 수 없고 정지는 그대로 남는다")
+    void releaseDoesNotExceedInstitutionLimit() {
+        // given
+        join(nurse, OTHER, false);
+        stopAt(OTHER, SuspensionReason.LEAVE);
+        join(nurse, THIRD, false);
+        jdbc.update("INSERT INTO institution (institution_code, institution_name, is_active, intt_cd) SELECT 'T004', '늘봄병원', true, 'T004' "
+                + "WHERE NOT EXISTS (SELECT 1 FROM institution WHERE institution_code = 'T004')");
+        join(nurse, "T004", false);
+
+        // when then
+        assertThatThrownBy(() -> suspensionService.restore(admin, nurse, null))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("세 곳");
+        assertThat(activeSuspensionsAt(OTHER)).isEqualTo(1);
+        assertThat(institutions()).doesNotContain(OTHER).hasSize(3);
+    }
+
+    @ParameterizedTest(name = "해제가 먼저 {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("재입사한 직원의 승인과 정지 해제가 겹치면 해제가 먼저일 때만 그 병원으로 승인된다")
+    void approvalAndReleaseAtTheSameTime(boolean releaseFirst) throws Exception {
+        // given
+        join(nurse, OTHER, false);
+        stopAt(OTHER, SuspensionReason.TRANSFER);
+        asAdmin(HOME);
+        suspensionService.retire(admin, nurse);
+        userService.requestRehire(admin, nurse, rehire("H-800"));
+        Runnable release = () -> {
+            asAdmin(OTHER);
+            suspensionService.restore(admin, nurse, null);
+        };
+        Runnable approve = () -> {
+            asAdmin(HOME);
+            userService.approveUserWithInstitutions(admin, approval(RoleType.NURSE, releaseFirst ? List.of(HOME, OTHER) : List.of(HOME)));
+        };
+
+        // when
+        Throwable refused = releaseFirst ? whileOpen(release, approve) : whileOpen(approve, release);
+
+        // then
+        assertThat(secondWaited).isTrue();
+        assertThat(refused).isNull();
+        assertThat(status()).isEqualTo("ACTIVE");
+        assertThat(activeSuspensionsAt(OTHER)).isZero();
+        assertThat(institutions()).containsExactly(HOME, OTHER);
+    }
+
+    @ParameterizedTest(name = "퇴직이 먼저 {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("한 병원의 퇴직과 다른 병원의 정지가 동시에 와도 어느 쪽이 먼저든 정지는 살아 있다")
+    void retirementAndSuspensionAtTheSameTime(boolean retireFirst) throws Exception {
+        // given
+        join(nurse, OTHER, false);
+        Runnable retire = () -> {
+            asAdmin(HOME);
+            suspensionService.retire(admin, nurse);
+        };
+        Runnable stop = () -> stopAt(OTHER, SuspensionReason.TRANSFER);
+
+        // when
+        Throwable refused = retireFirst ? whileOpen(retire, stop) : whileOpen(stop, retire);
+
+        // then
+        assertThat(secondWaited).isTrue();
+        assertThat(refused).isNull();
+        assertThat(activeSuspensionsAt(OTHER)).isEqualTo(1);
+        assertThat(status()).isNotEqualTo("ACTIVE");
+    }
+
+    @Test
     @DisplayName("정지하는 사이에 온 권한 부여는 거절되어 복귀해도 권한이 살아나지 않는다")
     void grantDuringStopIsRefused() throws Exception {
         // given
@@ -616,6 +1088,21 @@ class AccountSuspensionMySqlTest extends ConsistencyMySqlTestSupport {
         }
     }
 
+    private void stopAt(String institution, SuspensionReason reason) {
+        asAdmin(institution);
+        boolean withdrawn = reason == SuspensionReason.WITHDRAWAL;
+        suspensionService.suspend(admin, nurse, withdrawn ? SuspensionReason.TRANSFER : reason, "다른 병원으로 옮김");
+        if (withdrawn) {
+            jdbc.update("UPDATE account_suspension SET reason = 'WITHDRAWAL' WHERE user_id = ? AND intt_cd = ?", nurse, institution);
+        }
+    }
+
+    private String suspensionRow(String institution) {
+        return jdbc.queryForObject("SELECT CONCAT_WS('|', suspension_id, reason, note, scope, was_primary + 0, employee_no, active_owner, "
+                + "suspended_at, suspended_by, ended_at, ended_by, end_kind) FROM account_suspension WHERE user_id = ? AND intt_cd = ?",
+                String.class, nurse, institution);
+    }
+
     private void restoreAdmin(Long actor, Long target) {
         asAdmin(HOME);
         suspensionService.restore(actor, target, null);
@@ -660,6 +1147,11 @@ class AccountSuspensionMySqlTest extends ConsistencyMySqlTestSupport {
         return jdbc.queryForObject("SELECT account_status FROM `user` WHERE id = ?", String.class, nurse);
     }
 
+    private String lastHistoryStatus() {
+        return jdbc.queryForObject("SELECT employment_status FROM employment_history WHERE user_id = ? "
+                + "ORDER BY tenure_sequence DESC LIMIT 1", String.class, nurse);
+    }
+
     private String employeeNo() {
         return jdbc.queryForObject("SELECT employee_no FROM `user` WHERE id = ?", String.class, nurse);
     }
@@ -675,5 +1167,53 @@ class AccountSuspensionMySqlTest extends ConsistencyMySqlTestSupport {
 
     private int suspensions() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM account_suspension", Integer.class);
+    }
+
+    private void waitingWhileOtherSuspended() {
+        useInternalDepartment();
+        jdbc.update("DELETE FROM user_institution WHERE user_id = ?", nurse);
+        join(nurse, OTHER, true);
+        join(nurse, THIRD, false);
+        asAdmin(OTHER);
+        suspensionService.suspend(admin, nurse, SuspensionReason.LEAVE, null);
+        use(THIRD, false);
+        asAdmin(HOME);
+        suspensionService.suspend(admin, nurse, SuspensionReason.LEAVE, null);
+        suspensionService.restore(admin, nurse, null);
+        assertThat(status()).isEqualTo("WAITING_APPROVAL");
+        assertThat(activeSuspensionsAt(OTHER)).isEqualTo(1);
+    }
+
+    private WaitApprovedRequest approval(RoleType role, List<String> codes) {
+        WaitApprovedRequest request = new WaitApprovedRequest();
+        ReflectionTestUtils.setField(request, "userId", nurse);
+        ReflectionTestUtils.setField(request, "role", role);
+        ReflectionTestUtils.setField(request, "institutionCodes", codes);
+        ReflectionTestUtils.setField(request, "primaryInstitutionCode", codes.isEmpty() ? null : codes.get(0));
+        return request;
+    }
+
+    private UserRehireRequest rehire(String employeeNo) {
+        useInternalDepartment();
+        UserRehireRequest request = new UserRehireRequest();
+        ReflectionTestUtils.setField(request, "employeeNo", employeeNo);
+        ReflectionTestUtils.setField(request, "inttCd", HOME);
+        ReflectionTestUtils.setField(request, "departmentId",
+                jdbc.queryForObject("SELECT id FROM department WHERE department_code = 'INTERNAL'", Long.class));
+        ReflectionTestUtils.setField(request, "hireDate", LocalDate.of(2027, 1, 4));
+        return request;
+    }
+
+    private void useInternalDepartment() {
+        jdbc.update("UPDATE `user` SET department_id = (SELECT id FROM department WHERE department_code = 'INTERNAL') WHERE id = ?", nurse);
+    }
+
+    private void use(String institution, boolean active) {
+        jdbc.update("UPDATE institution SET is_active = ? WHERE institution_code = ?", active, institution);
+    }
+
+    private int activeSuspensionsAt(String institution) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM account_suspension WHERE user_id = ? AND intt_cd = ? AND active_owner IS NOT NULL",
+                Integer.class, nurse, institution);
     }
 }

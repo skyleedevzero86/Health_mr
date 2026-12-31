@@ -20,9 +20,12 @@ import com.sleekydz86.support.examination.journal.repository.BloodBankRepository
 import com.sleekydz86.support.examination.repository.ExaminationRepository;
 import org.springframework.transaction.annotation.Transactional;
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.audit.service.ChangedFields;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -35,6 +38,13 @@ public class BloodBankService {
     private final TreatmentRepository treatmentRepository;
     private final UserMembershipQuery members;
     private final AuditService auditService;
+
+    @Transactional
+    public BloodBankResponse registerBloodBank(Long actorId, BloodBankRegisterRequest request) {
+        BloodBankResponse registered = registerBloodBank(request);
+        recordChange(actorId, "CREATE", registered.getBloodBankId(), null);
+        return registered;
+    }
 
     @Transactional
     public BloodBankResponse registerBloodBank(BloodBankRegisterRequest request) {
@@ -104,6 +114,27 @@ public class BloodBankService {
         return bloodBanks.stream()
                 .map(this::toResponse)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public BloodBankResponse updateBloodBank(Long actorId, Long bloodBankId, BloodBankUpdateRequest request) {
+        MedicalActGuard.requireClinician();
+        Map<String, Object> before = fields(TenantGuard.requireOwned(bloodBankRepository.lockById(bloodBankId).orElse(null), "혈액은행 정보를 찾을 수 없습니다."));
+        BloodBankResponse updated = updateBloodBank(bloodBankId, request);
+        recordChange(actorId, "UPDATE", bloodBankId, ChangedFields.between(before,
+                fields(bloodBankRepository.findById(bloodBankId).orElseThrow())));
+        return updated;
+    }
+
+    private void recordChange(Long actorId, String action, Long bloodBankId, Object detail) {
+        auditService.logAuditRequired(actorId, action, "BloodBank", String.valueOf(bloodBankId), null, detail, null, null);
+    }
+
+    private static Map<String, Object> fields(BloodBankEntity bloodBank) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("검사 시각", bloodBank.getExaminationTime());
+        fields.put("혈액형", bloodBank.getBloodType());
+        return fields;
     }
 
     @Transactional

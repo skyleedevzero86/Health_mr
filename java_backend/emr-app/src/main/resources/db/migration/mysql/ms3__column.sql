@@ -64,6 +64,12 @@ CREATE UNIQUE INDEX UKnkq2vf73h0dijh9uktc25qco9 ON user_institution (user_id, in
 CREATE INDEX FKi6l3v976rmjvuk7ywlwak95ku ON user_institution (institution_id);
 
 -- ---
+-- institution_department: 병원마다 쓰는 부서
+-- ---
+CREATE UNIQUE INDEX uk_institution_department ON institution_department (institution_id, department_id);
+CREATE INDEX idx_institution_department_department ON institution_department (department_id);
+
+-- ---
 -- employment_history: 직원 재직 이력
 -- ---
 CREATE INDEX idx_emp_hist_user_seq ON employment_history (user_id, tenure_sequence);
@@ -293,6 +299,11 @@ CREATE INDEX idx_professional_account_list ON professional_account (link_status,
 CREATE INDEX idx_medical_opinion_treatment ON medical_opinion (treatment_id);
 CREATE INDEX idx_medical_opinion_patient ON medical_opinion (patient_no);
 CREATE INDEX idx_medical_opinion_doctor ON medical_opinion (doctor_id);
+
+-- ---
+-- visit_confirmation: 진료확인서 발급 대상
+-- ---
+CREATE INDEX idx_visit_confirmation_patient ON visit_confirmation (intt_cd, patient_no);
 
 -- ---
 -- signed_document: 서명한 의료 문서
@@ -544,9 +555,9 @@ CREATE INDEX idx_leave_history_leave ON leave_history (leave_id);
 CREATE INDEX FK8fyelyx2ysgmh8iswq18p3xu3 ON recess (user_id);
 
 -- ---
--- holiday: 공휴일
+-- holiday: 공휴일은 병원 코드가 비어 있고 병원 휴진은 병원마다 하루에 하나
 -- ---
-CREATE UNIQUE INDEX UKyoxgbh968tsu0pfjgx30xnat ON holiday (holiday_date);
+CREATE UNIQUE INDEX uk_holiday_owner ON holiday (holiday_date, (COALESCE(intt_cd, '')));
 
 -- ---
 -- work_schedule: 내 일정
@@ -645,6 +656,14 @@ ALTER TABLE user_institution
     ADD CONSTRAINT FKi6l3v976rmjvuk7ywlwak95ku FOREIGN KEY (institution_id) REFERENCES institution (institution_id);
 ALTER TABLE user_institution
     ADD CONSTRAINT FKnlnclgpmfkav30vqkxw6ogiq6 FOREIGN KEY (user_id) REFERENCES user (id);
+
+-- ---
+-- institution_department_foreign_key: 병원마다 쓰는 부서 연결
+-- ---
+ALTER TABLE institution_department
+    ADD CONSTRAINT fk_institution_department_institution FOREIGN KEY (institution_id) REFERENCES institution (institution_id);
+ALTER TABLE institution_department
+    ADD CONSTRAINT fk_institution_department_department FOREIGN KEY (department_id) REFERENCES department (id);
 
 -- ---
 -- employment_history_foreign_key: 직원 재직 이력 연결
@@ -803,6 +822,18 @@ ALTER TABLE signed_document
     ADD CONSTRAINT fk_signed_document_signature FOREIGN KEY (signature_id) REFERENCES staff_signature (signature_id);
 ALTER TABLE signed_document
     ADD CONSTRAINT fk_signed_document_signer FOREIGN KEY (signer_id) REFERENCES user (id);
+
+-- ---
+-- medical_document_foreign_key: 발급자와 진료확인서와 검사 확정 의사 연결
+-- ---
+ALTER TABLE signed_document
+    ADD CONSTRAINT fk_signed_document_issuer FOREIGN KEY (issued_by) REFERENCES user (id);
+ALTER TABLE visit_confirmation
+    ADD CONSTRAINT fk_visit_confirmation_doctor FOREIGN KEY (doctor_id) REFERENCES user (id);
+ALTER TABLE visit_confirmation
+    ADD CONSTRAINT fk_visit_confirmation_creator FOREIGN KEY (created_by) REFERENCES user (id);
+ALTER TABLE examination_result
+    ADD CONSTRAINT fk_examination_result_confirmer FOREIGN KEY (confirmed_by) REFERENCES user (id);
 
 -- ---
 -- signed_document_file_foreign_key: 서명한 의료 문서 파일 연결

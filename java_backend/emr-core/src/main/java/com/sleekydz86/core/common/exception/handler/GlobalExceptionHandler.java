@@ -2,6 +2,7 @@ package com.sleekydz86.core.common.exception.handler;
 
 import com.sleekydz86.core.security.jwt.JwtAuthenticationEntryPoint;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
 import com.sleekydz86.core.common.exception.ErrorCode;
 import com.sleekydz86.core.common.exception.custom.BaseException;
@@ -9,14 +10,20 @@ import com.sleekydz86.core.security.jwt.CustomAuthenticationException;
 import com.sleekydz86.core.security.jwt.CustomErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -35,7 +42,22 @@ public class GlobalExceptionHandler {
                 e.getErrorCode().name(),
                 request.getRequestURI()
         );
-        return ResponseEntity.status(e.getErrorCode().getStatus()).body(response);
+        return withChallenge(e.getErrorCode().getStatus()).body(response);
+    }
+
+    private static ResponseEntity.BodyBuilder withChallenge(int status) {
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(status);
+        return status == HttpStatus.UNAUTHORIZED.value()
+                ? builder.header(HttpHeaders.WWW_AUTHENTICATE, JwtAuthenticationEntryPoint.CHALLENGE) : builder;
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<CustomErrorResponse> handleMaxUploadSizeExceededException(
+            MaxUploadSizeExceededException e, HttpServletRequest request) {
+        log.warn("올린 파일이 한도를 넘어 거절했습니다. 주소={}", request.getRequestURI());
+        ErrorCode code = ErrorCode.UPLOAD_TOO_LARGE;
+        return ResponseEntity.status(code.getStatus())
+                .body(CustomErrorResponse.of(code.getStatus(), code.getMessage(), code.name(), request.getRequestURI()));
     }
 
     @ExceptionHandler(CustomAuthenticationException.class)
@@ -48,7 +70,7 @@ public class GlobalExceptionHandler {
                 e.getErrorCode().name(),
                 request.getRequestURI()
         );
-        var builder = ResponseEntity.status(e.getErrorCode().getStatus());
+        var builder = withChallenge(e.getErrorCode().getStatus());
         if (e.getErrorCode() == com.sleekydz86.core.security.jwt.ErrorCode.TOKEN_CHECK_UNAVAILABLE) {
             builder.header(HttpHeaders.RETRY_AFTER, JwtAuthenticationEntryPoint.RETRY_AFTER_SECONDS);
         }
@@ -118,10 +140,25 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(ErrorCode.BAD_REQUEST.getStatus()).body(response);
     }
 
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ResponseEntity<CustomErrorResponse> handleUnknownAddress(Exception e, HttpServletRequest request) {
+        log.warn("없는 주소를 불렀습니다. 방식={} 예외 종류={}", request.getMethod(), e.getClass().getSimpleName());
+        ErrorCode code = ErrorCode.NOT_FOUND;
+        return ResponseEntity.status(code.getStatus())
+                .body(CustomErrorResponse.of(code.getStatus(), code.getMessage(), code.name(), request.getRequestURI()));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<CustomErrorResponse> handleException(
             Exception e, HttpServletRequest request) {
-        log.error("예상치 못한 예외 발생: {}", e.getMessage(), e);
+        if (e instanceof HttpMessageNotReadableException || e instanceof TypeMismatchException) {
+            log.error("요청 값을 읽지 못했습니다. 방식={} 주소 틀={} 예외 종류={} 원인 종류={} 받을 형식={}", request.getMethod(),
+                    request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE), e.getClass().getName(),
+                    e.getCause() == null ? "없음" : e.getCause().getClass().getName(),
+                    e instanceof TypeMismatchException mismatch ? mismatch.getRequiredType() : "본문");
+        } else {
+            log.error("예상치 못한 예외 발생: {}", e.getMessage(), e);
+        }
 
         CustomErrorResponse response = CustomErrorResponse.of(
                 ErrorCode.INTERNAL_SERVER_ERROR.getStatus(),

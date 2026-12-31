@@ -232,6 +232,10 @@ public class JwtUtil {
         String role = claims.get("role", String.class);
         String inttCd = claims.get("inttCd", String.class);
         Date issuedAt = claims.getIssuedAt();
+        if (role == null || role.isBlank() || issuedAt == null) {
+            log.warn("접근 토큰이 아닌 토큰으로 요청했습니다.");
+            throw new CustomAuthenticationException(ErrorCode.TOKEN_INVALID);
+        }
         return AccessToken.of(tokenValue, userId, role, inttCd, issuedAt, readSession(claims));
     }
 

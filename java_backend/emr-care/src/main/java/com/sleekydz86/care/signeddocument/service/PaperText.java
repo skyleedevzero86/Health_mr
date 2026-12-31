@@ -10,6 +10,8 @@ final class PaperText {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy년 MM월 dd일");
     private static final DateTimeFormatter RRN_FRONT = DateTimeFormatter.ofPattern("yyMMdd");
 
+    static final String MISSING = "미제공";
+
     private PaperText() {
     }
 
@@ -31,6 +33,14 @@ final class PaperText {
             case "F" -> "여성";
             default -> "";
         };
+    }
+
+    static String kept(String value) {
+        return value == null || value.isBlank() ? MISSING : value;
+    }
+
+    static String won(Long value) {
+        return value == null ? MISSING : String.format("%,d원", value);
     }
 
     static String check(boolean checked) {

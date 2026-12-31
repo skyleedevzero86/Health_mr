@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.reservation.dto;
 
+import com.sleekydz86.core.security.masking.annotation.Sensitive;
 import com.sleekydz86.emrclinical.reservation.entity.ReservationEntity;
 import com.sleekydz86.emrclinical.types.ReservationStatus;
 import lombok.Getter;
@@ -16,7 +17,9 @@ public class ReservationDetailResponse {
     private String patientName;
     private Long userId;
     private String userName;
+    @Sensitive(type = Sensitive.MaskingType.EMAIL)
     private String userEmail;
+    @Sensitive(type = Sensitive.MaskingType.PHONE)
     private String userTel;
     private LocalDateTime reservationDate;
     private ReservationStatus reservationStatus;

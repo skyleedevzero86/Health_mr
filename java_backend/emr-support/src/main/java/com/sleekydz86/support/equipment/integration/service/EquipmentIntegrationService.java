@@ -1,5 +1,7 @@
 package com.sleekydz86.support.equipment.integration.service;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
+import java.nio.charset.StandardCharsets;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.support.equipment.entity.EquipmentEntity;
@@ -25,8 +27,17 @@ public class EquipmentIntegrationService {
     private final EquipmentIntegrationRepository integrationRepository;
     private final EquipmentRepository equipmentRepository;
 
+    private static final int MAX_SECRET_BYTES = 341;
+
+    static boolean isTooLong(String secret) {
+        return secret != null && secret.getBytes(StandardCharsets.UTF_8).length > MAX_SECRET_BYTES;
+    }
+
     @Transactional
     public EquipmentIntegrationResponse registerIntegration(EquipmentIntegrationRequest request) {
+        if (isTooLong(request.getApiKey()) || isTooLong(request.getApiSecret())) {
+            throw new BusinessException("연동 키와 비밀값은 영문과 숫자로 " + MAX_SECRET_BYTES + "자까지 넣을 수 있습니다.");
+        }
 
         EquipmentEntity equipment = TenantGuard.requireOwned(equipmentRepository.findByEquipmentId(request.getEquipmentId()).orElse(null), "장비 정보를 찾을 수 없습니다.");
 

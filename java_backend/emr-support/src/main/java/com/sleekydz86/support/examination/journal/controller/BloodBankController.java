@@ -31,9 +31,9 @@ public class BloodBankController {
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
-    public ResponseEntity<Map<String, Object>> registerBloodBank(@RequestBody BloodBankRegisterRequest request) {
+    public ResponseEntity<Map<String, Object>> registerBloodBank(@AuthUser Long actorId, @RequestBody BloodBankRegisterRequest request) {
         try {
-            BloodBankResponse response = bloodBankService.registerBloodBank(request);
+            BloodBankResponse response = bloodBankService.registerBloodBank(actorId, request);
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                     "message", "혈액은행 정보가 등록되었습니다.",
                     "data", response
@@ -126,10 +126,11 @@ public class BloodBankController {
     @PutMapping("/{bloodBankId}")
     @AuthRole({ "DOCTOR", "NURSE", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updateBloodBank(
+            @AuthUser Long actorId,
             @PathVariable Long bloodBankId,
             @RequestBody BloodBankUpdateRequest request) {
         try {
-            BloodBankResponse response = bloodBankService.updateBloodBank(bloodBankId, request);
+            BloodBankResponse response = bloodBankService.updateBloodBank(actorId, bloodBankId, request);
             return ResponseEntity.ok(Map.of(
                     "message", "혈액은행 정보가 수정되었습니다.",
                     "data", response

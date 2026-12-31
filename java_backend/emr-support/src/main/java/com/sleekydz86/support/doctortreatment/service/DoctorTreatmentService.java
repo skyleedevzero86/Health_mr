@@ -36,9 +36,12 @@ public class DoctorTreatmentService {
     @Transactional
     public DoctorTreatmentResponse registerDoctorTreatment(DoctorTreatmentRegisterRequest request) {
 
+        if (request.getDoctorTreatmentStart() == null || request.getDoctorTreatmentEnd() == null) {
+            throw new BusinessException("진료 시작 시간과 종료 시간은 필수입니다.");
+        }
         if (request.getDoctorTreatmentEnd().isBefore(request.getDoctorTreatmentStart()) ||
                 request.getDoctorTreatmentEnd().isEqual(request.getDoctorTreatmentStart())) {
-            throw new IllegalArgumentException("종료 시간은 시작 시간 이후여야 합니다.");
+            throw new BusinessException("종료 시간은 시작 시간 이후여야 합니다.");
         }
 
         PatientEntity patient = TenantGuard.requireOwned(patientRepository.findByPatientNo(request.getPatientNo()).orElse(null), "환자를 찾을 수 없습니다.");
@@ -130,7 +133,7 @@ public class DoctorTreatmentService {
                 : existing.getDoctorTreatmentEnd();
 
         if (end.isBefore(start) || end.isEqual(start)) {
-            throw new IllegalArgumentException("종료 시간은 시작 시간 이후여야 합니다.");
+            throw new BusinessException("종료 시간은 시작 시간 이후여야 합니다.");
         }
 
         DoctorTreatmentEntity updated = DoctorTreatmentEntity.builder()
@@ -155,7 +158,7 @@ public class DoctorTreatmentService {
 
     public Long calculateTreatmentDuration(LocalDateTime start, LocalDateTime end) {
         if (end.isBefore(start)) {
-            throw new IllegalArgumentException("종료 시간은 시작 시간 이후여야 합니다.");
+            throw new BusinessException("종료 시간은 시작 시간 이후여야 합니다.");
         }
         Duration duration = Duration.between(start, end);
         return duration.toMinutes();

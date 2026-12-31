@@ -85,6 +85,16 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     }
 
     @Transactional
+    public List<PrescriptionEntity> readPrescriptionsByTreatmentId(Long userId, Long treatmentId, String reason) {
+        List<PrescriptionEntity> prescriptions = prescriptionRepository.findListByTreatmentIdAndInttCd(treatmentId, TenantContext.requireTenantId());
+        if (prescriptions.isEmpty()) {
+            throw new NotFoundException("해당 진료에 대한 처방을 찾을 수 없습니다. TreatmentId: " + treatmentId);
+        }
+        auditService.logRead(userId, "Prescription", "treatment:" + treatmentId, reason);
+        return prescriptions;
+    }
+
+    @Transactional
     public Page<PrescriptionEntity> readPrescriptionsByPatientNo(Long userId, Long patientNo, Pageable pageable, String reason) {
         Page<PrescriptionEntity> prescriptions = getPrescriptionsByPatientNo(patientNo, pageable);
         auditService.logRead(userId, "Prescription", "patient:" + patientNo, reason);

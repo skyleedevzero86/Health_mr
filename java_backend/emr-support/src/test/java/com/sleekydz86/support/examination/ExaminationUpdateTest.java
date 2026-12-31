@@ -57,7 +57,7 @@ class ExaminationUpdateTest {
     void clearsEquipmentAndKeepsInstitution() {
         // given
         ExaminationEntity entity = stored();
-        var request = new ExaminationUpdateRequest(null, null, null, null, null, null, true);
+        var request = new ExaminationUpdateRequest(null, null, null, null, null, null, true, null, null, null);
 
         // when
         service.updateExamination(1L, request);
@@ -73,7 +73,7 @@ class ExaminationUpdateTest {
     void keepsEquipmentWithoutRequest() {
         // given
         ExaminationEntity entity = stored();
-        var request = new ExaminationUpdateRequest(null, "소변 검사", null, null, null, "2000", null);
+        var request = new ExaminationUpdateRequest(null, "소변 검사", null, null, null, "2000", null, null, null, null);
 
         // when
         service.updateExamination(1L, request);

@@ -623,6 +623,244 @@ class ReservationInstitutionMySqlTest {
     }
 
     @Test
+    @DisplayName("취소한 예약과 같은 시각에는 다시 예약하거나 옮길 수 있고 살아 있는 예약과 같은 시각이면 거절된다")
+    void cancelledTimeCanBeReservedAgain() {
+        // given
+        Long doctor = doctorIn(HOME);
+        Long patientNo = patientIn(HOME);
+        ReservationCreateRequest request = request(patientNo);
+        Long first = reservationService.createReservation(request, doctor).getReservationId();
+        Throwable whileAlive = catchThrowable(() -> reservationService.createReservation(request, doctor));
+        reservationService.cancelReservation(first, "일정 변경");
+        Long moving = storedReservation(patientNo, doctor, HOME, "PENDING", request.getReservationDate().plusHours(2));
+        ReservationUpdateRequest change = new ReservationUpdateRequest();
+        org.springframework.test.util.ReflectionTestUtils.setField(change, "newReservationDate", request.getReservationDate());
+
+        // when
+        reservationService.updateReservation(moving, change);
+        Long other = storedReservation(patientNo, doctor, HOME, "PENDING", request.getReservationDate().plusHours(3));
+        Throwable moveToAlive = catchThrowable(() -> reservationService.updateReservation(other, change));
+        Throwable afterMove = catchThrowable(() -> reservationService.createReservation(request, doctor));
+        reservationService.cancelReservation(moving, "일정 변경");
+        Long again = reservationService.createReservation(request, doctor).getReservationId();
+
+        // then
+        assertThat(List.of(whileAlive, moveToAlive, afterMove)).allMatch(com.sleekydz86.core.common.exception.custom.DuplicateException.class::isInstance);
+        assertThat(List.of(status(first), status(moving), status(again))).containsExactly("CANCELLED", "CANCELLED", "PENDING");
+        assertThat(count("reservation", patientNo)).isEqualTo(4);
+    }
+
+    private static ReservationUpdateRequest change(LocalDateTime when, String cause, String yn) {
+        ReservationUpdateRequest change = new ReservationUpdateRequest();
+        org.springframework.test.util.ReflectionTestUtils.setField(change, "newReservationDate", when);
+        org.springframework.test.util.ReflectionTestUtils.setField(change, "reservationChangeCause", cause);
+        org.springframework.test.util.ReflectionTestUtils.setField(change, "reservationYn", yn);
+        return change;
+    }
+
+    private static List<Throwable> atOnce(String firstHome, Runnable first, String secondHome, Runnable second) throws Exception {
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var running = java.util.stream.Stream.of(java.util.Map.entry(firstHome, first), java.util.Map.entry(secondHome, second))
+                    .map(work -> executor.submit(() -> {
+                        enter(work.getKey());
+                        try {
+                            start.await(20, java.util.concurrent.TimeUnit.SECONDS);
+                            return catchThrowable(work.getValue()::run);
+                        } finally {
+                            TenantContext.clear();
+                        }
+                    })).toList();
+            List<Throwable> results = new java.util.ArrayList<>();
+            for (var each : running) {
+                results.add(each.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return results;
+        }
+    }
+
+    private long alive(Long patientNo, LocalDateTime when) {
+        return jdbc().queryForObject("SELECT COUNT(*) FROM reservation WHERE patient_no = ? AND reservation_datetime = ? AND reservation_status <> 'CANCELLED'",
+                Long.class, patientNo, when);
+    }
+
+    @Test
+    @DisplayName("예약 시각을 그대로 보내고 사유만 바꾸거나 취소해도 이미 예약된 시간이라고 거절되지 않는다")
+    void reasonCanChangeWhileTimeStays() {
+        // given
+        Long doctor = doctorIn(HOME);
+        Long patientNo = patientIn(HOME);
+        LocalDateTime when = later();
+        Long reservation = storedReservation(patientNo, doctor, HOME, "CONFIRMED", when);
+
+        // when
+        Throwable reasonOnly = catchThrowable(() -> reservationService.updateReservation(reservation, change(when, "보호자 동행", null)));
+        String reason = jdbc().queryForObject("SELECT reservation_change_cause FROM reservation WHERE reservation_id = ?", String.class, reservation);
+        String statusAfterReason = status(reservation);
+        Throwable cancel = catchThrowable(() -> reservationService.updateReservation(reservation, change(when, "일정 변경", "N")));
+
+        // then
+        assertThat(reasonOnly).isNull();
+        assertThat(reason).isEqualTo("보호자 동행");
+        assertThat(statusAfterReason).isEqualTo("CONFIRMED");
+        assertThat(cancel).isNull();
+        assertThat(status(reservation)).isEqualTo("CANCELLED");
+        assertThat(jdbc().queryForObject("SELECT reservation_datetime FROM reservation WHERE reservation_id = ?", LocalDateTime.class, reservation)).isEqualTo(when);
+    }
+
+    @Test
+    @DisplayName("같은 환자의 같은 시각 예약을 동시에 등록하면 한 건만 남고 나머지는 중복으로 거절된다")
+    void sameTimeCannotBeReservedTwiceAtOnce() throws Exception {
+        // given
+        Long doctor = doctorIn(HOME);
+        List<Long> kept = new java.util.ArrayList<>();
+        List<Throwable> refused = new java.util.ArrayList<>();
+
+        // when
+        for (int round = 0; round < 10; round++) {
+            Long patientNo = patientIn(HOME);
+            ReservationCreateRequest request = request(patientNo);
+            Runnable create = () -> reservationService.createReservation(request, doctor);
+            atOnce(HOME, create, HOME, create).stream().filter(java.util.Objects::nonNull).forEach(refused::add);
+            kept.add(alive(patientNo, request.getReservationDate()));
+        }
+
+        // then
+        assertThat(kept).containsOnly(1L);
+        assertThat(refused).hasSize(10).allMatch(com.sleekydz86.core.common.exception.custom.DuplicateException.class::isInstance);
+    }
+
+    @Test
+    @DisplayName("두 예약을 같은 시각으로 동시에 옮기거나 옮기는 동안 새로 등록해도 그 시각에는 한 건만 남는다")
+    void movesToSameTimeLeaveOne() throws Exception {
+        // given
+        Long doctor = doctorIn(HOME);
+        List<Long> kept = new java.util.ArrayList<>();
+        List<Throwable> refused = new java.util.ArrayList<>();
+
+        // when
+        for (int round = 0; round < 10; round++) {
+            Long patientNo = patientIn(HOME);
+            ReservationCreateRequest request = request(patientNo);
+            LocalDateTime when = request.getReservationDate();
+            Long first = storedReservation(patientNo, doctor, HOME, "PENDING", when.plusHours(1));
+            Long second = storedReservation(patientNo, doctor, HOME, "CONFIRMED", when.plusHours(2));
+            Runnable move = () -> reservationService.updateReservation(first, change(when, "일정 변경", null));
+            Runnable other = round % 2 == 0 ? () -> reservationService.updateReservation(second, change(when, "일정 변경", null))
+                    : () -> reservationService.createReservation(request, doctor);
+            atOnce(HOME, move, HOME, other).stream().filter(java.util.Objects::nonNull).forEach(refused::add);
+            kept.add(alive(patientNo, when));
+        }
+
+        // then
+        assertThat(kept).containsOnly(1L);
+        assertThat(refused).hasSize(10).allMatch(com.sleekydz86.core.common.exception.custom.DuplicateException.class::isInstance);
+    }
+
+    @Test
+    @DisplayName("같은 예약의 변경과 취소가 겹치면 결과는 늘 취소이고 거절되는 것은 늦은 변경뿐이다")
+    void changeAndCancelAtOnceEndCancelled() throws Exception {
+        // given
+        Long doctor = doctorIn(HOME);
+
+        for (int round = 0; round < 10; round++) {
+            Long patientNo = patientIn(HOME);
+            LocalDateTime before = later();
+            LocalDateTime after = before.plusHours(1);
+            Long reservation = storedReservation(patientNo, doctor, HOME, "PENDING", before);
+
+            // when
+            List<Throwable> results = atOnce(HOME, () -> reservationService.updateReservation(reservation, change(after, "일정 변경", null)),
+                    HOME, () -> reservationService.cancelReservation(reservation, "환자 요청"));
+
+            // then
+            assertThat(results.get(1)).isNull();
+            assertThat(status(reservation)).isEqualTo("CANCELLED");
+            LocalDateTime stored = jdbc().queryForObject("SELECT reservation_datetime FROM reservation WHERE reservation_id = ?", LocalDateTime.class, reservation);
+            if (results.get(0) == null) {
+                assertThat(stored).isEqualTo(after);
+            } else {
+                assertThat(results.get(0)).isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class);
+                assertThat(stored).isEqualTo(before);
+            }
+            assertThat(jdbc().queryForObject("SELECT reservation_change_cause FROM reservation WHERE reservation_id = ?", String.class, reservation)).isEqualTo("환자 요청");
+        }
+    }
+
+    @Test
+    @DisplayName("휴진 확인이 없는 구성에서 같은 환자의 접수와 예약 등록과 예약 변경을 함께 보내도 모두 끝난다")
+    void reservationAndCheckInAtOnceBothFinish() throws Exception {
+        // given
+        Long doctor = doctorIn(HOME);
+        Long department = departmentOf(doctor);
+        List<Throwable> failures = new java.util.ArrayList<>();
+
+        // when
+        for (int round = 0; round < 30; round++) {
+            Long patientNo = patientIn(HOME);
+            ReservationCreateRequest request = request(patientNo);
+            Long moving = storedReservation(patientNo, doctor, HOME, "PENDING", request.getReservationDate().plusHours(1));
+            Runnable reserve = round % 2 == 0 ? () -> reservationService.createReservation(request, doctor)
+                    : () -> reservationService.updateReservation(moving, change(request.getReservationDate(), "일정 변경", null));
+            atOnce(HOME, reserve, HOME, () -> checkInService.createCheckIn(patientNo, doctor, department)).stream()
+                    .filter(java.util.Objects::nonNull).forEach(failures::add);
+        }
+
+        // then
+        assertThat(failures).isEmpty();
+    }
+
+    @Test
+    @DisplayName("사유만 바꾸면 변경 안내를 보내지 않고 시각을 옮기면 변경 안내를 취소하면 취소 안내만 보낸다")
+    void noticeMatchesWhatChanged() {
+        // given
+        Long doctor = doctorIn(HOME);
+        Long patientNo = patientIn(HOME);
+        LocalDateTime when = later();
+        Long reservation = storedReservation(patientNo, doctor, HOME, "PENDING", when);
+        List<String> subjects = new java.util.ArrayList<>();
+        org.mockito.Mockito.doAnswer(call -> subjects.add(call.getArgument(1))).when(mailService)
+                .send(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
+
+        // when
+        reservationService.updateReservation(reservation, change(when, "보호자 동행", null));
+        List<String> afterReason = List.copyOf(subjects);
+        reservationService.updateReservation(reservation, change(when.plusHours(1), "일정 변경", null));
+        List<String> afterMove = List.copyOf(subjects);
+        reservationService.updateReservation(reservation, change(when.plusHours(1), "환자 요청", "N"));
+
+        // then
+        assertThat(afterReason).isEmpty();
+        assertThat(afterMove).singleElement().asString().contains("변경");
+        assertThat(subjects).hasSize(2);
+        assertThat(subjects.get(1)).contains("취소");
+    }
+
+    @Test
+    @DisplayName("다른 병원의 같은 시각 예약은 우리 병원 예약을 막지 않고 바뀌지도 않는다")
+    void otherHospitalReservationDoesNotInterfere() throws Exception {
+        // given
+        Long doctor = doctorIn(HOME);
+        Long otherDoctor = doctorIn(OTHER);
+        Long patientNo = patientIn(HOME);
+        Long otherPatient = patientIn(OTHER);
+        ReservationCreateRequest request = request(patientNo);
+        ReservationCreateRequest otherRequest = request(otherPatient);
+        otherRequest.setReservationDate(request.getReservationDate());
+        Long foreign = storedReservation(patientNo, otherDoctor, OTHER, "CONFIRMED", request.getReservationDate());
+
+        // when
+        List<Throwable> results = atOnce(HOME, () -> reservationService.createReservation(request, doctor),
+                OTHER, () -> reservationService.createReservation(otherRequest, otherDoctor));
+
+        // then
+        assertThat(results).containsOnlyNulls();
+        assertThat(status(foreign)).isEqualTo("CONFIRMED");
+        assertThat(jdbc().queryForList("SELECT intt_cd FROM reservation WHERE patient_no IN (?, ?) ORDER BY intt_cd", String.class, patientNo, otherPatient))
+                .containsExactly(HOME, OTHER, OTHER);
+    }
+
+    @Test
     @DisplayName("확인 전이거나 취소된 예약을 완료하거나 완료된 예약을 확인하면 업무 오류로 거절된다")
     void invalidReservationTransitionsAreBusinessErrors() {
         // given

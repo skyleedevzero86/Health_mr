@@ -8,6 +8,7 @@ import com.sleekydz86.domain.department.entity.DepartmentEntity;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.type.Gender;
 import com.sleekydz86.domain.user.type.RoleType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import lombok.Getter;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -60,9 +61,19 @@ public class RegisterRequest {
     @NotNull(message = "입사일은 필수항목입니다.")
     private LocalDate hireDate;
 
-    @NotBlank(message = "기관 코드는 필수항목입니다.")
+    @Schema(description = "보내지 않아도 된다. 병원은 초대코드로 정해지고 보낸 값이 다르면 거절한다")
     @Size(max = 10)
     private String inttCd;
+
+    @Schema(description = "병원 관리자에게 받은 초대코드", accessMode = Schema.AccessMode.WRITE_ONLY)
+    @NotBlank(message = "초대코드를 입력해 주세요.")
+    @Size(max = 30)
+    private String inviteCode;
+
+    @Schema(description = "본인 이메일로 받은 인증 코드", accessMode = Schema.AccessMode.WRITE_ONLY)
+    @NotBlank(message = "인증 코드를 입력해 주세요.")
+    @Size(max = 10)
+    private String emailCode;
 
     public UserEntity toEntity(DepartmentEntity department, PasswordEncoder passwordEncoder) {
         LoginId loginIdObj = LoginId.of(this.loginId);

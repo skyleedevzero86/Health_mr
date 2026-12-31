@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.payment.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.annotation.AuditLog;
@@ -65,6 +66,9 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     private final AuditService auditService;
     private final PaymentTransactionRepository transactionRepository;
     private final PaymentRecalculationIssueService recalculationIssueService;
+
+    @Autowired(required = false)
+    private List<PaymentChangeListener> changeListeners = List.of();
 
     private static final String CACHE_PREFIX_PAYMENT = "payment:";
     private static final String CACHE_PREFIX_PAYMENT_TREATMENT = "payment:treatment:";
@@ -431,6 +435,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         PaymentEntity saved = paymentRepository.findDetailByIdAndInttCd(paymentId, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("결제를 찾을 수 없습니다. ID: " + paymentId));
 
+        changeListeners.forEach(listener -> listener.cancelledOrRefunded(currentUserId(), paymentId, "수납 취소. " + request.getCancelReason()));
         eventPublisher.publish(new PaymentCancelledEvent(
                 saved.getPaymentId(),
                 saved.getTreatmentEntity().getTreatmentId(),
@@ -475,6 +480,8 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         PaymentEntity saved = paymentRepository.save(payment);
         recordTransaction(saved, PaymentTransactionType.REFUND, request.getRefundAmount(),
                 request.getRefundMethod(), null, requestKey);
+
+        changeListeners.forEach(listener -> listener.cancelledOrRefunded(currentUserId(), paymentId, "환불로 금액이 바뀜"));
 
         eventPublisher.publish(new PaymentRefundedEvent(
                 saved.getPaymentId(),
@@ -539,7 +546,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         }
     }
 
-    private static Long currentUserId() {
+    public static Long currentUserId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || authentication.getPrincipal() == null) {
             return null;

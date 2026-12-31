@@ -15,11 +15,14 @@ public record SignedDocumentResponse(
         SignedDocumentKind kind,
         Long sourceId,
         int versionNo,
+        Long previousSignedId,
         SignedDocumentStatus status,
         SignMethod signMethod,
         Long signerId,
         String signerName,
         String licenseNumber,
+        Long issuedBy,
+        String issuerName,
         String institutionName,
         LocalDateTime signedAt,
         String contentSha256,
@@ -32,11 +35,12 @@ public record SignedDocumentResponse(
     public record File(DocumentFormat format, boolean original, String sha256, int sizeBytes) {
     }
 
-    public static SignedDocumentResponse of(SignedDocumentEntity document, List<SignedDocumentFileEntity> files,
+    public static SignedDocumentResponse of(SignedDocumentEntity document, Long previousSignedId, List<SignedDocumentFileEntity> files,
                                             String endedByName) {
         return new SignedDocumentResponse(document.getSignedId(), document.getDocumentKind(), document.getSourceId(),
-                document.getVersionNo(), document.getStatus(), document.getSignMethod(), document.getSignerId(),
-                document.getSignerName(), document.getLicenseNumber(), document.getInstitutionName(),
+                document.getVersionNo(), previousSignedId, document.getStatus(), document.getSignMethod(), document.getSignerId(),
+                document.getSignerName(), document.getLicenseNumber(), document.getIssuedBy(), document.getIssuerName(),
+                document.getInstitutionName(),
                 document.getSignedAt(), document.getContentSha256(), document.getEndedAt(), endedByName,
                 document.getCancelReason(), files.stream()
                 .map(file -> new File(file.getFileFormat(), file.getFileFormat() == DocumentFormat.PDF,

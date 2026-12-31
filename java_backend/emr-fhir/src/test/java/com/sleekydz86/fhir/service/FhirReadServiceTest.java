@@ -2,6 +2,8 @@ package com.sleekydz86.fhir.service;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.security.masking.service.DataMaskingService;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.valueobject.PatientNumber;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
@@ -21,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class FhirReadServiceTest {
@@ -48,23 +51,47 @@ class FhirReadServiceTest {
         UserEntity doctor = UserEntity.builder().id(7L).role(RoleType.DOCTOR).name("김의사").build();
         when(patients.findByPatientNameContainingAndInttCd("홍", "T001")).thenReturn(List.of(patient));
         when(users.findMembersByRoleIn(List.of(RoleType.DOCTOR, RoleType.NURSE), "T001")).thenReturn(List.of(doctor));
+        AuditService audit = mock(AuditService.class);
         FhirReadService service = new FhirReadService(
                 patients, users, mock(TreatmentRepository.class), mock(ExaminationResultRepository.class),
                 mock(DiagnosisCertificateRepository.class), mock(PrescriptionItemRepository.class),
                 new PatientFhirMapper(), new PractitionerFhirMapper(), mock(EncounterFhirMapper.class),
                 mock(ObservationFhirMapper.class), mock(ConditionFhirMapper.class),
-                mock(MedicationRequestFhirMapper.class));
+                mock(MedicationRequestFhirMapper.class), new FhirContactMasking(new DataMaskingService()), audit);
 
         // when
-        Bundle patientBundle = service.patients("홍");
-        Bundle practitionerBundle = service.practitioners("김");
+        Bundle patientBundle = service.patients(5L, "홍", "확인");
+        Bundle practitionerBundle = service.practitioners(5L, "김", null);
 
         // then
+        verify(audit).logRead(5L, "Patient", "search:name", "확인");
+        verify(audit).logRead(5L, "User", "search:name", null);
         assertThat(patientBundle.getType()).isEqualTo(Bundle.BundleType.SEARCHSET);
         assertThat(patientBundle.getTotal()).isEqualTo(1);
         assertThat(patientBundle.getEntryFirstRep().getResource().fhirType()).isEqualTo("Patient");
         assertThat(practitionerBundle.getType()).isEqualTo(Bundle.BundleType.SEARCHSET);
         assertThat(practitionerBundle.getTotal()).isEqualTo(1);
         assertThat(practitionerBundle.getEntryFirstRep().getResource().fhirType()).isEqualTo("Practitioner");
+    }
+
+    @Test
+    @DisplayName("조회 기록을 남기지 못하면 환자 자료를 주지 않는다")
+    void readFailsWhenRecordCannotBeSaved() {
+        // given
+        PatientRepository patients = mock(PatientRepository.class);
+        PatientEntity patient = PatientEntity.builder().patientNo(PatientNumber.of(123L))
+                .patientName("홍길동").patientGender("MALE").build();
+        when(patients.findByPatientNoAndInttCd(123L, "T001")).thenReturn(java.util.Optional.of(patient));
+        AuditService audit = mock(AuditService.class);
+        doThrow(new IllegalStateException("기록 저장 실패")).when(audit).logRead(5L, "Patient", "123", null);
+        FhirReadService service = new FhirReadService(
+                patients, mock(UserRepository.class), mock(TreatmentRepository.class), mock(ExaminationResultRepository.class),
+                mock(DiagnosisCertificateRepository.class), mock(PrescriptionItemRepository.class),
+                new PatientFhirMapper(), new PractitionerFhirMapper(), mock(EncounterFhirMapper.class),
+                mock(ObservationFhirMapper.class), mock(ConditionFhirMapper.class),
+                mock(MedicationRequestFhirMapper.class), new FhirContactMasking(new DataMaskingService()), audit);
+
+        // when & then
+        assertThatThrownBy(() -> service.patient(5L, 123L, null)).isInstanceOf(IllegalStateException.class);
     }
 }

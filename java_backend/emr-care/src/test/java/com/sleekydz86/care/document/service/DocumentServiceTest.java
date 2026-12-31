@@ -91,6 +91,9 @@ class DocumentServiceTest {
                 .thenAnswer(invocation -> Optional.ofNullable(documents.get(invocation.<Long>getArgument(0)))
                         .filter(document -> invocation.getArgument(1).equals(document.getInttCd()))
                         .filter(document -> document.getStatus() == invocation.getArgument(2)));
+        when(documentRepository.lockForChange(anyLong(), any(), any()))
+                .thenAnswer(invocation -> documentRepository.findByDocumentIdAndInttCdAndStatus(
+                        invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2)));
         DocumentVersionRepository versionRepository = mock(DocumentVersionRepository.class);
         when(versionRepository.save(any())).thenAnswer(invocation -> {
             DocumentVersionEntity version = invocation.getArgument(0);
@@ -111,7 +114,7 @@ class DocumentServiceTest {
         treatmentRepository = mock(TreatmentRepository.class);
         when(treatmentRepository.existsByIdAndInttCdAndPatientNo(7L, "T001", 100L)).thenReturn(true);
         service = new DocumentService(documentRepository, versionRepository, storage, patientRepository,
-                treatmentRepository, auditService);
+                treatmentRepository, auditService, mock(com.sleekydz86.care.consent.repository.ConsentInstanceRepository.class));
     }
 
     @AfterEach

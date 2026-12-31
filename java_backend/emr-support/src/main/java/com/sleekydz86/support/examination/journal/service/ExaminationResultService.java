@@ -1,5 +1,11 @@
 package com.sleekydz86.support.examination.journal.service;
 
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
+import com.sleekydz86.domain.user.type.RoleType;
+import com.sleekydz86.domain.user.service.UserMembershipQuery;
+import com.sleekydz86.core.common.exception.custom.BusinessException;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.domain.common.tenant.CancelReason;
 import com.sleekydz86.domain.common.tenant.MedicalActGuard;
@@ -18,10 +24,13 @@ import com.sleekydz86.support.examination.journal.repository.ExaminationResultRe
 import com.sleekydz86.support.examination.repository.ExaminationRepository;
 import org.springframework.transaction.annotation.Transactional;
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.audit.service.ChangedFields;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -33,6 +42,17 @@ public class ExaminationResultService {
     private final PatientRepository patientRepository;
     private final TreatmentRepository treatmentRepository;
     private final AuditService auditService;
+    private final UserMembershipQuery membershipQuery;
+
+    @Autowired(required = false)
+    private List<ExaminationConfirmListener> confirmListeners = List.of();
+
+    @Transactional
+    public ExaminationResultResponse registerResult(Long actorId, ExaminationResultRegisterRequest request) {
+        ExaminationResultResponse registered = registerResult(request);
+        recordChange(actorId, "CREATE", registered.getExaminationResultId(), null);
+        return registered;
+    }
 
     @Transactional
     public ExaminationResultResponse registerResult(ExaminationResultRegisterRequest request) {
@@ -118,10 +138,34 @@ public class ExaminationResultService {
     }
 
     @Transactional
+    public ExaminationResultResponse updateResult(Long actorId, Long resultId, ExaminationResultUpdateRequest request) {
+        MedicalActGuard.requireClinician();
+        Map<String, Object> before = fields(TenantGuard.requireOwned(resultRepository.lockById(resultId).orElse(null), "검사 결과를 찾을 수 없습니다."));
+        ExaminationResultResponse updated = updateResult(resultId, request);
+        recordChange(actorId, "UPDATE", resultId, ChangedFields.between(before,
+                fields(resultRepository.findById(resultId).orElseThrow())));
+        return updated;
+    }
+
+    private void recordChange(Long actorId, String action, Long resultId, Object detail) {
+        auditService.logAuditRequired(actorId, action, "ExaminationResult", String.valueOf(resultId), null, detail, null, null);
+    }
+
+    private static Map<String, Object> fields(ExaminationResultEntity result) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("검사일", result.getExaminationDate());
+        fields.put("결과", result.getExaminationResult());
+        fields.put("정상 여부", result.getExaminationNormal());
+        fields.put("비고", result.getExaminationNotes());
+        return fields;
+    }
+
+    @Transactional
     public ExaminationResultResponse updateResult(Long resultId, ExaminationResultUpdateRequest request) {
         MedicalActGuard.requireClinician();
         ExaminationResultEntity result = TenantGuard.requireOwned(resultRepository.lockById(resultId).orElse(null), "검사 결과를 찾을 수 없습니다.");
 
+        requireNotConfirmed(result);
         ExaminationResultEntity updated = ExaminationResultEntity.builder()
                 .examinationResultId(result.getExaminationResultId())
                 .examinationEntity(result.getExaminationEntity())
@@ -144,12 +188,68 @@ public class ExaminationResultService {
         String cancelReason = CancelReason.require(reason);
         ExaminationResultEntity result = TenantGuard.requireOwned(resultRepository.lockById(resultId).orElse(null), "검사 결과를 찾을 수 없습니다.");
 
+        requireNotConfirmed(result);
         ExaminationResultResponse response = toResponse(result);
         if (resultRepository.cancelIfActive(resultId, actorId, java.time.LocalDateTime.now(), cancelReason) != 1) {
             throw new NotFoundException("이미 취소한 기록입니다.");
         }
         auditService.logAuditRequired(actorId, "DELETE", "ExaminationResult", String.valueOf(resultId), "사용 중", "취소 사유 " + cancelReason, null, null);
         return response;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ExaminationResultResponse confirm(Long doctorId, Long resultId) {
+        ExaminationResultEntity result = lockForConfirm(doctorId, resultId);
+        requireNotConfirmed(result);
+        if (result.getExaminationResult() == null || result.getExaminationResult().isBlank() || result.getExaminationDate() == null) {
+            throw new BusinessException("검사일과 결과가 있어야 확정할 수 있습니다.");
+        }
+        result.confirm(doctorId);
+        resultRepository.saveAndFlush(result);
+        auditService.logAuditRequired(doctorId, "EXAM_CONFIRM", "ExaminationResult", String.valueOf(resultId), "확정 전", "확정", null, null);
+        return toResponse(result);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ExaminationResultResponse unconfirm(Long doctorId, Long resultId, String reason) {
+        String cancelReason = CancelReason.require(reason);
+        ExaminationResultEntity result = lockForConfirm(doctorId, resultId);
+        if (!result.isConfirmed()) {
+            throw new BusinessException("확정하지 않은 검사 결과입니다.");
+        }
+        result.unconfirm();
+        resultRepository.saveAndFlush(result);
+        auditService.logAuditRequired(doctorId, "EXAM_UNCONFIRM", "ExaminationResult", String.valueOf(resultId), "확정",
+                "확정 해제 사유 " + cancelReason, null, null);
+        confirmListeners.forEach(listener -> listener.unconfirmed(doctorId, result.getTreatmentEntity().getTreatmentId(), cancelReason));
+        return toResponse(result);
+    }
+
+    private ExaminationResultEntity lockForConfirm(Long doctorId, Long resultId) {
+        MedicalActGuard.requireClinician();
+        String institution = TenantContext.requireTenantId();
+        Long treatmentId = resultRepository.findTreatmentId(resultId, institution).orElseThrow(ExaminationResultService::notFound);
+        String status = treatmentRepository.lockStatus(treatmentId, institution).orElseThrow(ExaminationResultService::notFound);
+        if ("CANCELLED".equals(status)) {
+            throw new BusinessException("취소된 진료의 검사 결과는 확정하거나 풀 수 없습니다.");
+        }
+        ExaminationResultEntity result = resultRepository.lockById(resultId).orElseThrow(ExaminationResultService::notFound);
+        membershipQuery.lockMembership(doctorId, institution);
+        if (membershipQuery.lockActiveRole(doctorId).orElse(null) != RoleType.DOCTOR) {
+            throw new ForbiddenException("검사 결과는 이 병원에서 근무하는 의사만 확정하거나 풀 수 있습니다.");
+        }
+        membershipQuery.requireMember(doctorId);
+        return result;
+    }
+
+    private static void requireNotConfirmed(ExaminationResultEntity result) {
+        if (result.isConfirmed()) {
+            throw new BusinessException("확정한 검사 결과입니다. 고치거나 지우려면 먼저 확정을 풀어 주세요.");
+        }
+    }
+
+    private static NotFoundException notFound() {
+        return new NotFoundException("검사 결과를 찾을 수 없습니다.");
     }
 
     private ExaminationResultResponse toResponse(ExaminationResultEntity result) {
@@ -168,6 +268,10 @@ public class ExaminationResultService {
                 .examinationResult(result.getExaminationResult())
                 .examinationNormal(result.getExaminationNormal())
                 .examinationNotes(result.getExaminationNotes())
+                .resultUnit(result.getResultUnit())
+                .referenceRange(result.getReferenceRange())
+                .confirmedAt(result.getConfirmedAt())
+                .confirmedBy(result.getConfirmedBy())
                 .build();
     }
 }

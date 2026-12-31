@@ -24,5 +24,10 @@ public class ExaminationResponse {
     private String examinationLocation;
 
     private String examinationPrice;
-}
 
+    private String examinationCode;
+
+    private String resultUnit;
+
+    private String referenceRange;
+}

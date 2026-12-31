@@ -2,6 +2,8 @@ package com.sleekydz86.core.logging;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,6 +27,59 @@ class SensitiveValueMaskingConverterTest {
                 .doesNotContain("9001011234567")
                 .contains("Duplicate entry")
                 .contains("end");
+    }
+
+    @Test
+    @DisplayName("날짜가 틀리게 적힌 주민번호도 하이픈이 있으면 가린다")
+    void masksMistypedRrn() {
+        // given
+        String message = "입력 901350-1234567 문서 20261230-1234567";
+
+        // when
+        String masked = SensitiveValueMaskingConverter.mask(message);
+
+        // then
+        assertThat(masked).isEqualTo("입력 [MASKED_RRN] 문서 20261230-1234567");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"주민번호 ", "주민등록번호는 ", "주민번호=", "rrn=", "patientRrn: ", "\"patientRrn\":\"", "patient_rrn='", "JUMIN[",
+            "주민번호를 ", "주민번호로 ", "주민번호의 값 ", "주민 번호: ", "주민 등록 번호 "})
+    @DisplayName("주민번호라는 표시가 붙은 13자리는 날짜가 틀리고 하이픈이 없어도 가린다")
+    void masksLabelledRrnWithoutCheckingDate(String label) {
+        for (String number : new String[]{"0013001234567", "9001321234567", "001300 1234567", "001300-1234567", "001300 - 1234567", "9001019234567"}) {
+            // when
+            String masked = SensitiveValueMaskingConverter.mask("입력 " + label + number + " 끝");
+
+            // then
+            assertThat(masked).isEqualTo("입력 " + label + "[MASKED_RRN] 끝");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"거래번호 1765900123456", "주문번호 20261230-1234567", "주문번호 2026123000123", "증명서 DC-20261230-0001",
+            "금액 1234567 건수 123456", "계좌 123456-12-123456", "대상 1300123456789", "번호 00130012345678", "주민번호 검사 시각 1765900123456",
+            "주민번호 00130012345678", "2026-12-30 09:30:00.123456"})
+    @DisplayName("거래번호와 주문번호와 금액과 시각은 주민번호로 보지 않는다")
+    void keepsBusinessNumbers(String message) {
+        // when
+        String masked = SensitiveValueMaskingConverter.mask(message);
+
+        // then
+        assertThat(masked).isEqualTo(message);
+    }
+
+    @Test
+    @DisplayName("휴대전화는 하이픈이 있거나 없거나 가리고 모양이 비슷한 긴 번호는 그대로 둔다")
+    void masksMobilePhone() {
+        // given
+        String message = "전화 010-1234-5678 숫자 01012345678 옛번호 011-123-4567 접수 2013123456789 생일꼴 2010123456789 추적 a01012345678b";
+
+        // when
+        String masked = SensitiveValueMaskingConverter.mask(message);
+
+        // then
+        assertThat(masked).isEqualTo("전화 [MASKED_PHONE] 숫자 [MASKED_PHONE] 옛번호 [MASKED_PHONE] 접수 2013123456789 생일꼴 [MASKED_RRN] 추적 a01012345678b");
     }
 
     @Test

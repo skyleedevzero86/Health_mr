@@ -1,11 +1,14 @@
 package com.sleekydz86.core.common.interceptor;
 
+import com.sleekydz86.core.security.jwt.JwtAuthenticationEntryPoint;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
@@ -48,8 +51,9 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()) {
+        if (authentication == null || !authentication.isAuthenticated() || authentication instanceof AnonymousAuthenticationToken) {
             log.warn("인증 정보가 없습니다. 로그인 필요.");
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, JwtAuthenticationEntryPoint.CHALLENGE);
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "로그인이 필요합니다.");
             return false;
         }

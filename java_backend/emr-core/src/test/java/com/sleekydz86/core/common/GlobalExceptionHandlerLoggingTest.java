@@ -10,8 +10,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.core.MethodParameter;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -90,6 +93,26 @@ class GlobalExceptionHandlerLoggingTest {
     }
 
     @Test
+    @DisplayName("읽지 못한 요청의 로그는 예외 종류만 남기고 잘못 넣은 값은 남기지 않으며 응답은 500으로 같다")
+    void unreadableRequestLogsTypeOnly() {
+        // given
+        String number = "0013001234567";
+        Exception body = new HttpMessageNotReadableException("JSON parse error: Cannot deserialize value from String \"" + number + "\"",
+                new IllegalArgumentException("Text '" + number + "' could not be parsed"), new MockHttpInputMessage(new byte[0]));
+        Exception parameter = new TypeMismatchException(number, java.time.LocalDate.class);
+
+        // when
+        List<Integer> statuses = List.of(handler.handleException(body, request).getStatusCode().value(),
+                handler.handleException(parameter, request).getStatusCode().value());
+
+        // then
+        assertThat(statuses).containsOnly(500);
+        assertThat(rendered()).hasSize(2).allSatisfy(line -> assertThat(line).doesNotContain(number));
+        assertThat(rendered().get(0)).contains("HttpMessageNotReadableException").contains("IllegalArgumentException").contains("POST");
+        assertThat(rendered().get(1)).contains("TypeMismatchException").contains("LocalDate");
+    }
+
+    @Test
     @DisplayName("검증 실패 로그는 필드 이름과 오류 코드만 남기고 거부된 입력값은 남기지 않으며 응답은 400으로 같다")
     void validationFailureLogsFieldsWithoutRejectedValue() throws Exception {
         // given
@@ -108,5 +131,25 @@ class GlobalExceptionHandlerLoggingTest {
         assertThat(rendered()).hasSize(1);
         assertThat(rendered().get(0)).contains("patientRrn").contains("Pattern").doesNotContain(MALFORMED_RRN);
         assertThat(logs.list.get(0).getThrowableProxy()).isNull();
+    }
+
+    @Test
+    @DisplayName("없는 주소를 부른 기록에는 주소에 섞인 값이 남지 않고 오류 수준으로 적지 않는다")
+    void unknownAddressIsLoggedWithoutValue() {
+        // given
+        MockHttpServletRequest unknown = new MockHttpServletRequest("GET", "/api/patients/900302-1234567");
+        var exception = new org.springframework.web.servlet.resource.NoResourceFoundException(
+                org.springframework.http.HttpMethod.GET, "/api/patients/900302-1234567", "api/patients/900302-1234567");
+
+        // when
+        var response = handler.handleUnknownAddress(exception, unknown);
+
+        // then
+        assertThat(response.getStatusCode().value()).isEqualTo(404);
+        assertThat(logs.list).singleElement().satisfies(line -> {
+            assertThat(line.getLevel()).isEqualTo(ch.qos.logback.classic.Level.WARN);
+            assertThat(line.getFormattedMessage()).doesNotContain("900302");
+            assertThat(line.getThrowableProxy()).isNull();
+        });
     }
 }

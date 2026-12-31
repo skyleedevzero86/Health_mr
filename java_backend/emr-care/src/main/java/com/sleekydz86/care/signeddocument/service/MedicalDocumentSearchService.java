@@ -69,6 +69,9 @@ public class MedicalDocumentSearchService {
     }
 
     private static void requirePeriod(MedicalDocumentSearch search) {
+        if (search.treatedFrom() != null && search.treatedTo() != null && search.treatedTo().isBefore(search.treatedFrom())) {
+            throw new BusinessException("진료 기간의 끝날은 첫날보다 빠를 수 없습니다.");
+        }
         if (search.issuedFrom() != null && search.issuedTo() != null && search.issuedTo().isBefore(search.issuedFrom())) {
             throw new BusinessException("발급 기간의 끝날은 첫날보다 빠를 수 없습니다.");
         }

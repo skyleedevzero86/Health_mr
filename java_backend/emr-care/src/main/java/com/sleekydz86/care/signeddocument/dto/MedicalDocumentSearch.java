@@ -6,6 +6,8 @@ public record MedicalDocumentSearch(
         Long patientNo,
         String patientName,
         String doctorName,
+        LocalDate treatedFrom,
+        LocalDate treatedTo,
         LocalDate issuedFrom,
         LocalDate issuedTo,
         Boolean signed,

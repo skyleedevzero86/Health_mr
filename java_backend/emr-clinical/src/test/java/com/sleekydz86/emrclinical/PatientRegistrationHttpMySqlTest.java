@@ -78,6 +78,12 @@ class PatientRegistrationHttpMySqlTest {
     private BlindIndexService blindIndexService;
 
     @Autowired
+    private com.sleekydz86.core.common.exception.AuthUserResolver authUserResolver;
+
+    @Autowired
+    private com.sleekydz86.core.security.jwt.JwtUtil jwtUtil;
+
+    @Autowired
     @Qualifier("mysqlDataSource")
     private DataSource dataSource;
 
@@ -90,6 +96,7 @@ class PatientRegistrationHttpMySqlTest {
         mockMvc = MockMvcBuilders.standaloneSetup(patientController)
                 .setControllerAdvice(new GlobalExceptionHandler(), sensitiveDataInterceptor)
                 .addInterceptors(authInterceptor)
+                .setCustomArgumentResolvers(authUserResolver)
                 .build();
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         jdbc.update("DELETE FROM patient_number_counter");
@@ -107,6 +114,7 @@ class PatientRegistrationHttpMySqlTest {
         SecurityContextHolder.clearContext();
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         jdbc.update("DELETE FROM patient");
+        jdbc.update("DELETE FROM audit_log");
         jdbc.update("DELETE FROM patient_number_counter");
     }
 
@@ -122,12 +130,17 @@ class PatientRegistrationHttpMySqlTest {
     }
 
     private MockHttpServletResponse register(String json) throws Exception {
-        return mockMvc.perform(post("/api/patient/register").contentType(MediaType.APPLICATION_JSON).content(json))
+        return mockMvc.perform(post("/api/patient/register")
+                        .header("Authorization", "Bearer " + jwtUtil.generateAccessToken(77L, "STAFF", "T001").getValue()).contentType(MediaType.APPLICATION_JSON).content(json))
                 .andReturn().getResponse();
     }
 
     private Long patientRows() {
         return new JdbcTemplate(dataSource).queryForObject("SELECT COUNT(*) FROM patient", Long.class);
+    }
+
+    private List<Long> recordedBy() {
+        return new JdbcTemplate(dataSource).queryForList("SELECT user_id FROM audit_log WHERE action_type = 'CREATE' AND entity_type = 'Patient'", Long.class);
     }
 
     private List<String> renderedLogs() {
@@ -159,6 +172,7 @@ class PatientRegistrationHttpMySqlTest {
         assertThat(response.getStatus()).isEqualTo(201);
         assertThat(content).contains("880202-2******");
         assertNoSecretIn(content, RRN);
+        assertThat(recordedBy()).containsExactly(77L);
         assertThat(patientRows()).isEqualTo(1L);
     }
 
@@ -215,6 +229,7 @@ class PatientRegistrationHttpMySqlTest {
         renderedLogs().forEach(line -> assertNoSecretIn(line, OTHER_RRN));
         assertThat(new JdbcTemplate(dataSource).queryForObject("SELECT patient_name FROM patient", String.class))
                 .isEqualTo("기존환자");
+        assertThat(recordedBy()).hasSize(1);
     }
 
     @Test

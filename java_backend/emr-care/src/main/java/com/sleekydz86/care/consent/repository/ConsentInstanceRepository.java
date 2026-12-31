@@ -22,6 +22,8 @@ public interface ConsentInstanceRepository extends JpaRepository<ConsentInstance
 
     boolean existsByPatientNo(Long patientNo);
 
+    boolean existsByDocumentId(Long documentId);
+
     List<ConsentInstanceEntity> findByPatientNoOrderByIssuedAtDesc(Long patientNo);
 
     boolean existsByCorrectsConsentIdAndStatusIn(Long correctsConsentId, Collection<ConsentStatus> statuses);

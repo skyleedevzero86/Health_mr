@@ -52,6 +52,7 @@ public class ExaminationService {
                 .examinationPrice(price)
                 .build();
 
+        examinationEntity.updateResultInfo(request.getExaminationCode(), request.getResultUnit(), request.getReferenceRange());
         return examinationRepository.save(examinationEntity);
     }
 
@@ -67,7 +68,10 @@ public class ExaminationService {
                 examinationEntity.getExaminationType(),
                 examinationEntity.getExaminationConstraints(),
                 examinationEntity.getExaminationLocation(),
-                String.valueOf(examinationEntity.getExaminationPrice())
+                String.valueOf(examinationEntity.getExaminationPrice()),
+                examinationEntity.getExaminationCode(),
+                examinationEntity.getResultUnit(),
+                examinationEntity.getReferenceRange()
         );
     }
 
@@ -88,7 +92,10 @@ public class ExaminationService {
                             examinationEntity.getExaminationType(),
                             examinationEntity.getExaminationConstraints(),
                             examinationEntity.getExaminationLocation(),
-                            String.valueOf(examinationEntity.getExaminationPrice())
+                            String.valueOf(examinationEntity.getExaminationPrice()),
+                            examinationEntity.getExaminationCode(),
+                            examinationEntity.getResultUnit(),
+                            examinationEntity.getReferenceRange()
                     );
                 })
                 .collect(Collectors.toList());
@@ -109,7 +116,10 @@ public class ExaminationService {
                             examinationEntity.getExaminationType(),
                             examinationEntity.getExaminationConstraints(),
                             examinationEntity.getExaminationLocation(),
-                            String.valueOf(examinationEntity.getExaminationPrice())
+                            String.valueOf(examinationEntity.getExaminationPrice()),
+                            examinationEntity.getExaminationCode(),
+                            examinationEntity.getResultUnit(),
+                            examinationEntity.getReferenceRange()
                     );
                 })
                 .collect(Collectors.toList());
@@ -134,6 +144,7 @@ public class ExaminationService {
             existingEntity.updatePrice(Long.parseLong(request.getExaminationPrice()));
         }
 
+        existingEntity.updateResultInfo(request.getExaminationCode(), request.getResultUnit(), request.getReferenceRange());
         return examinationRepository.save(existingEntity);
     }
 
@@ -152,7 +163,10 @@ public class ExaminationService {
                 examinationEntity.getExaminationType(),
                 examinationEntity.getExaminationConstraints(),
                 examinationEntity.getExaminationLocation(),
-                String.valueOf(examinationEntity.getExaminationPrice())
+                String.valueOf(examinationEntity.getExaminationPrice()),
+                examinationEntity.getExaminationCode(),
+                examinationEntity.getResultUnit(),
+                examinationEntity.getReferenceRange()
         );
 
         if (examinationRepository.countRecords(examinationId) > 0) {

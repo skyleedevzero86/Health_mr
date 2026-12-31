@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.dto;
 
+import com.sleekydz86.finance.medicalfee.entity.CoverageKind;
 import com.sleekydz86.finance.medicalfee.entity.MedicalTypeEntity;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -19,6 +20,8 @@ public class MedicalTypeResponse {
     private String medicalTypeDescription;
     private Boolean isActive;
 
+    private CoverageKind coverageKind;
+
     public static MedicalTypeResponse from(MedicalTypeEntity entity) {
         MedicalTypeResponse response = new MedicalTypeResponse();
         response.setMedicalTypeId(entity.getMedicalTypeId());
@@ -27,6 +30,7 @@ public class MedicalTypeResponse {
         response.setMedicalTypeFee(entity.getMedicalTypeFeeValue());
         response.setMedicalTypeDescription(entity.getMedicalTypeDescription());
         response.setIsActive(entity.getIsActive());
+        response.setCoverageKind(entity.getCoverageKind());
         return response;
     }
 }

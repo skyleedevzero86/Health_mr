@@ -115,7 +115,11 @@ public interface TreatmentRepository extends BaseRepository<TreatmentEntity, Lon
     @Query(value = "select patient_no from treatments where treatment_id = :treatmentId", nativeQuery = true)
     Long findStoredPatientNo(@Param("treatmentId") Long treatmentId);
 
-
-
+    @Query("SELECT t FROM Treatments t LEFT JOIN FETCH t.departmentEntity WHERE t.patientEntity.patientNo.value = :patientNo "
+            + "AND t.treatmentDoc.id = :doctorId AND t.inttCd = :inttCd "
+            + "AND t.treatmentStatus = com.sleekydz86.emrclinical.types.TreatmentStatus.COMPLETED "
+            + "AND t.treatmentDate >= :start AND t.treatmentDate < :end ORDER BY t.treatmentDate, t.treatmentId")
+    List<TreatmentEntity> findCompletedVisits(@Param("patientNo") Long patientNo, @Param("doctorId") Long doctorId,
+                                              @Param("inttCd") String inttCd, @Param("start") LocalDateTime start,
+                                              @Param("end") LocalDateTime end);
 }
-

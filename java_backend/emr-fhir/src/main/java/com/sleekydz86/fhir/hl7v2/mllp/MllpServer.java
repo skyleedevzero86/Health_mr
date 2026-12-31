@@ -55,6 +55,7 @@ public final class MllpServer implements AutoCloseable {
         this.connectionSlots = new Semaphore(maxConnections);
         this.serverSocket = new ServerSocket(port, 50, InetAddress.getLoopbackAddress());
         Thread.ofPlatform().name("mllp-accept").daemon(true).start(this::acceptLoop);
+        log.info("MLLP 수신을 시작했습니다. 포트={}", serverSocket.getLocalPort());
     }
 
     private static ScheduledExecutorService newWatchdog() {
@@ -82,6 +83,7 @@ public final class MllpServer implements AutoCloseable {
                 continue;
             }
             if (!connectionSlots.tryAcquire()) {
+                log.warn("MLLP 접속이 최대 수에 닿아 새 접속을 닫았습니다");
                 closeQuietly(socket);
                 continue;
             }

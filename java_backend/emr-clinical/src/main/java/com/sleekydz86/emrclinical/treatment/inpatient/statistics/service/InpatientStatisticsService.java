@@ -35,9 +35,13 @@ public class InpatientStatisticsService {
     private final MedicalFeeCalculator medicalFeeCalculator;
     private final TreatmentFilter treatmentFilter;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final StatisticsCacheVersion cacheVersion;
 
-    private static final String CACHE_PREFIX = "inpatient:statistics:";
+    static final String CACHE_PREFIX = "inpatient:statistics:v2:";
     private static final long CACHE_TTL = 86400;
+    private static final String NATION = "전국";
+    private static final String ALL_TYPES = "전체";
+    private static final String PHARMACY = "약국";
 
     public InpatientStatisticsResponse getStatistics(InpatientStatisticsRequest request) {
         String cacheKey = buildCacheKey(request);
@@ -56,7 +60,7 @@ public class InpatientStatisticsService {
                 startDate, endDate, request.getInstitutionType(), request.getRegionCode());
 
         List<InpatientStatisticsEntity> publicStatistics = statisticsRepository.findByYearAndTypeAndRegion(
-                request.getYear(), request.getInstitutionType(), request.getRegionCode());
+                request.getYear(), publicType(request.getInstitutionType()), request.getRegionCode());
 
         InpatientStatisticsResponse response = buildResponse(
                 request, internalStatistics, publicStatistics);
@@ -237,6 +241,30 @@ public class InpatientStatisticsService {
         );
     }
 
+    private static String publicType(String institutionType) {
+        if (institutionType == null) {
+            return null;
+        }
+        return switch (institutionType.toUpperCase()) {
+            case "INPATIENT" -> "입원";
+            case "OUTPATIENT" -> "외래";
+            default -> institutionType;
+        };
+    }
+
+    private static List<InpatientStatisticsEntity> withoutOverlap(List<InpatientStatisticsEntity> statistics) {
+        boolean hasNation = statistics.stream().anyMatch(row -> NATION.equals(row.getRegionName()));
+        Map<String, List<InpatientStatisticsEntity>> byRegion = statistics.stream()
+                .filter(row -> !hasNation || NATION.equals(row.getRegionName()))
+                .collect(Collectors.groupingBy(InpatientStatisticsImportService::regionOf));
+        return byRegion.values().stream()
+                .flatMap(rows -> {
+                    boolean hasTotal = rows.stream().anyMatch(row -> ALL_TYPES.equals(row.getInstitutionType()));
+                    return rows.stream().filter(row -> !hasTotal || ALL_TYPES.equals(row.getInstitutionType()));
+                })
+                .toList();
+    }
+
     private InpatientStatisticsResponse buildResponse(
             InpatientStatisticsRequest request,
             Map<String, Object> internalStatistics,
@@ -246,7 +274,7 @@ public class InpatientStatisticsService {
                 .map(InpatientStatisticsResponse.PublicStatistics::from)
                 .collect(Collectors.toList());
 
-        Map<String, Object> comparison = buildComparison(internalStatistics, publicStats);
+        Map<String, Object> comparison = buildComparison(internalStatistics, withoutOverlap(publicStatistics));
 
         return InpatientStatisticsResponse.builder()
                 .year(request.getYear())
@@ -260,7 +288,7 @@ public class InpatientStatisticsService {
 
     private Map<String, Object> buildComparison(
             Map<String, Object> internalStatistics,
-            List<InpatientStatisticsResponse.PublicStatistics> publicStatistics) {
+            List<InpatientStatisticsEntity> publicStatistics) {
 
         if (publicStatistics.isEmpty()) {
             return Map.of("available", false);
@@ -271,17 +299,19 @@ public class InpatientStatisticsService {
         long internalMedicalFee = ((Number) internalStatistics.get("medicalFee")).longValue();
         long internalBenefitFee = ((Number) internalStatistics.get("benefitFee")).longValue();
 
+        boolean onlyPharmacy = publicStatistics.stream().allMatch(row -> PHARMACY.equals(row.getInstitutionType()));
         long publicVisitDays = publicStatistics.stream()
-                .mapToLong(InpatientStatisticsResponse.PublicStatistics::getVisitDays)
+                .filter(row -> onlyPharmacy || !PHARMACY.equals(row.getInstitutionType()))
+                .mapToLong(InpatientStatisticsEntity::getVisitDays)
                 .sum();
         long publicBenefitDays = publicStatistics.stream()
-                .mapToLong(InpatientStatisticsResponse.PublicStatistics::getBenefitDays)
+                .mapToLong(InpatientStatisticsEntity::getBenefitDays)
                 .sum();
         long publicMedicalFee = publicStatistics.stream()
-                .mapToLong(InpatientStatisticsResponse.PublicStatistics::getMedicalFee)
+                .mapToLong(InpatientStatisticsEntity::getMedicalFee)
                 .sum();
         long publicBenefitFee = publicStatistics.stream()
-                .mapToLong(InpatientStatisticsResponse.PublicStatistics::getBenefitFee)
+                .mapToLong(InpatientStatisticsEntity::getBenefitFee)
                 .sum();
 
         double visitDaysDiff = publicVisitDays > 0
@@ -311,7 +341,7 @@ public class InpatientStatisticsService {
     }
 
     private String buildCacheKey(InpatientStatisticsRequest request) {
-        return CACHE_PREFIX + TenantContext.requireTenantId() + ":" +
+        return CACHE_PREFIX + cacheVersion.current(CACHE_PREFIX) + ":" + TenantContext.requireTenantId() + ":" +
                 request.getYear() + ":" +
                 (request.getInstitutionType() != null ? request.getInstitutionType() : "") + ":" +
                 (request.getRegionCode() != null ? request.getRegionCode() : "");

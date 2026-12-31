@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.dto;
 
+import com.sleekydz86.core.security.masking.annotation.Sensitive;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.types.TreatmentStatus;
@@ -17,7 +18,9 @@ public class TreatmentDetailResponse {
     private String patientName;
     private Long doctorId;
     private String doctorName;
+    @Sensitive(type = Sensitive.MaskingType.EMAIL)
     private String doctorEmail;
+    @Sensitive(type = Sensitive.MaskingType.PHONE)
     private String doctorTel;
     private Long departmentId;
     private String departmentName;

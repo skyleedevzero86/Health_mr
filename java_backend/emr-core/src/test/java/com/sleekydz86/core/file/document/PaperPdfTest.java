@@ -3,6 +3,8 @@ package com.sleekydz86.core.file.document;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -12,17 +14,38 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PaperPdfTest {
 
+    private static final String FONT_PROPERTY = "consent.pdf.font-path";
+    private static final Path CARE_FONT = Path.of("../emr-care/src/main/resources/fonts/NanumGothic-Regular.ttf");
     private static final String MARK = "미서명 / 정식 발급 전";
     private static final List<DocumentColumn> COLUMNS = List.of(
             DocumentColumn.left("처방 의약품의 명칭", 60), DocumentColumn.right("1회 투약량", 40));
     private static final PaperSheet.Signer SIGNER =
             new PaperSheet.Signer("정해인", "12345", "한빛병원", "서울시 중구", "02-1234-5678");
+
+    private static boolean fontSet;
+
+    @BeforeAll
+    static void useBundledFont() {
+        if (System.getProperty(FONT_PROPERTY) == null && Files.isRegularFile(CARE_FONT)) {
+            System.setProperty(FONT_PROPERTY, CARE_FONT.toAbsolutePath().toString());
+            fontSet = true;
+        }
+    }
+
+    @AfterAll
+    static void restoreFont() {
+        if (fontSet) {
+            System.clearProperty(FONT_PROPERTY);
+        }
+    }
 
     @Test
     @DisplayName("한 줄 칸에 줄바꿈을 많이 넣어도 칸이 쪽보다 커지지 않고 내용이 모두 나온다")

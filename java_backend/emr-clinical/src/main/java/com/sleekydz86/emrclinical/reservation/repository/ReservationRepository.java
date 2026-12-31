@@ -76,8 +76,12 @@ public interface ReservationRepository extends BaseRepository<ReservationEntity,
     @Query("SELECT r FROM Reservation r WHERE r.inttCd = :inttCd")
     Page<ReservationEntity> findAllByInttCd(@Param("inttCd") String inttCd, Pageable pageable);
 
-    @Query("SELECT COUNT(r) > 0 FROM Reservation r WHERE r.patientEntity.patientNo.value = :patientNo AND r.reservationDate = :date")
-    boolean existsByPatientEntity_PatientNoAndReservationDate(@Param("patientNo") Long patientNo, @Param("date") LocalDateTime date);
+    @Query("SELECT COUNT(r) > 0 FROM Reservation r WHERE r.patientEntity.patientNo.value = :patientNo AND r.reservationDate = :date "
+            + "AND r.inttCd = :inttCd AND r.reservationId <> :exceptId "
+            + "AND r.reservationStatus <> com.sleekydz86.emrclinical.types.ReservationStatus.CANCELLED")
+    boolean existsActiveAt(@Param("patientNo") Long patientNo, @Param("date") LocalDateTime date,
+                           @Param("inttCd") String inttCd, @Param("exceptId") Long exceptId);
+
     Page<ReservationEntity> findAll(Pageable pageable);
     List<ReservationEntity> findAllByOrderByReservationDateAsc();
 

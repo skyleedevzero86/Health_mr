@@ -121,6 +121,8 @@ class DocumentControllerTest {
             "upload,DOCTOR,false", "upload,NURSE,false", "upload,GUEST,false",
             "uploadNewVersion,MEDICAL_RECORDS,true", "uploadNewVersion,NURSE,false",
             "read,DOCTOR,true", "read,NURSE,true", "read,MEDICAL_RECORDS,true", "read,ADMIN,true",
+            "list,DOCTOR,true", "list,NURSE,true", "list,MEDICAL_RECORDS,true", "list,STAFF,false", "list,PHARMACIST,false",
+            "discard,MEDICAL_RECORDS,true", "discard,ADMIN,true", "discard,DOCTOR,false", "discard,NURSE,false", "discard,STAFF,false",
             "read,STAFF,false", "read,PHARMACIST,false", "read,GUEST,false"
     })
     @DisplayName("역할별로 올리기와 읽기 허용 여부가 권한 표와 같다")

@@ -163,7 +163,7 @@ class RolePermissionTableTest {
 
         // then
         assertThat(open).containsExactlyInAnyOrder("Holiday.list", "Recess.list", "User.updateUser", "User.changePassword",
-                "User.getMyProfile", "User.withdraw");
+                "User.getMyProfile", "User.withdraw", "User.sendEmailCode");
     }
 
     private MockMvc userMvc(UserService userService, Long actorId) {
@@ -179,7 +179,8 @@ class RolePermissionTableTest {
                 return actorId;
             }
         };
-        return MockMvcBuilders.standaloneSetup(new UserController(userService, mock(com.sleekydz86.domain.user.service.AccountSuspensionService.class)))
+        return MockMvcBuilders.standaloneSetup(new UserController(userService, mock(com.sleekydz86.domain.user.service.AccountSuspensionService.class),
+                mock(com.sleekydz86.domain.user.service.EmailOwnershipService.class)))
                 .setCustomArgumentResolvers(authUser)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();

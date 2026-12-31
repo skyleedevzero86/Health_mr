@@ -50,7 +50,7 @@ class DisabilityScheduleReadAuditTest {
     @BeforeEach
     void setUp() {
         auditService = mock(AuditService.class);
-        disabilityService = spy(new DisabilityService(null, null, null, null, auditService));
+        disabilityService = spy(new DisabilityService(null, null, null, null, auditService, null));
         scheduleService = spy(new DoctorTreatmentService(null, null, null, null, auditService));
         doReturn(mock(DisabilityResponse.class)).when(disabilityService).readDisabilityByPatientNo(100L);
         doReturn(List.of()).when(disabilityService).readAllDisabilities();

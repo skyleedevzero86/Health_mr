@@ -1,5 +1,6 @@
 package com.sleekydz86.support.equipment.service;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.support.equipment.dto.EquipmentRegisterRequest;
@@ -92,7 +93,7 @@ public class EquipmentService {
 
         if (hasName || hasProductNumber || hasManufacturer) {
             if (!(hasName && hasProductNumber && hasManufacturer)) {
-                throw new RuntimeException("장비의 이름, 제품번호, 제조사를 모두 채우거나 모두 비워야 합니다.");
+                throw new BusinessException("장비의 이름, 제품번호, 제조사를 모두 채우거나 모두 비워야 합니다.");
             }
         }
 

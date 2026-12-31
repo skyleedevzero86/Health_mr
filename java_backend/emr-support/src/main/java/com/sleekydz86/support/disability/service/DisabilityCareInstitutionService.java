@@ -70,7 +70,7 @@ public class DisabilityCareInstitutionService {
         String sido = extractSido(patientAddress);
         List<DisabilityCareInstitutionEntity> filtered = Stream
             .concat(primaryCare.stream(), integratedCare.stream())
-            .filter(inst -> inst.getSido() != null && inst.getSido().contains(sido))
+            .filter(inst -> sido != null && inst.getSido() != null && inst.getSido().contains(sido))
             .collect(Collectors.toList());
 
         return filtered.isEmpty() ?
@@ -175,7 +175,7 @@ public class DisabilityCareInstitutionService {
             return null;
         }
         
-        String afterSido = address.substring(sidoIndex + sido.length());
+        String afterSido = address.substring(sidoIndex + sido.length()).trim();
         String[] parts = afterSido.split("\\s+");
         
         if (parts.length > 0) {

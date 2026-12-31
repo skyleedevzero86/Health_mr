@@ -1,5 +1,6 @@
 package com.sleekydz86.support.holiday.entity;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.domain.common.tenant.NotInstitutionOwned;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.sleekydz86.domain.common.entity.BaseEntity;
@@ -23,7 +24,7 @@ public class HolidayEntity extends BaseEntity {
     @Column(name = "id", nullable = false, unique = true)
     private Long id;
 
-    @Column(name = "holiday_date", nullable = false, unique = true)
+    @Column(name = "holiday_date", nullable = false)
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate holidayDate;
 
@@ -38,42 +39,36 @@ public class HolidayEntity extends BaseEntity {
             Long id,
             LocalDate holidayDate,
             Boolean holidayNational,
-            String holidayReason
+            String holidayReason,
+            String institutionCode
     ) {
         validate(holidayDate, holidayNational);
         this.id = id;
         this.holidayDate = holidayDate;
         this.holidayNational = holidayNational;
         this.holidayReason = holidayReason;
+        setInttCd(Boolean.TRUE.equals(holidayNational) ? null : institutionCode);
     }
 
     private void validate(LocalDate holidayDate, Boolean holidayNational) {
         if (holidayDate == null) {
-            throw new IllegalArgumentException("휴일 날짜는 필수입니다.");
+            throw new BusinessException("휴일 날짜는 필수입니다.");
         }
         if (holidayNational == null) {
-            throw new IllegalArgumentException("국가 공휴일 여부는 필수입니다.");
+            throw new BusinessException("국가 공휴일 여부는 필수입니다.");
         }
         if (holidayDate.isBefore(LocalDate.now())) {
-            throw new IllegalArgumentException("과거 날짜는 휴일로 등록할 수 없습니다.");
+            throw new BusinessException("과거 날짜는 휴일로 등록할 수 없습니다.");
         }
     }
 
-    public void updateInfo(Boolean isNational, String reason) {
-        if (isNational != null) {
-            this.holidayNational = isNational;
-        }
+    public void change(LocalDate date, String reason) {
+        LocalDate nextDate = date != null ? date : this.holidayDate;
+        validate(nextDate, this.holidayNational);
+        this.holidayDate = nextDate;
         if (reason != null) {
             this.holidayReason = reason;
         }
-    }
-
-    public void setNational() {
-        this.holidayNational = true;
-    }
-
-    public void setHospitalHoliday() {
-        this.holidayNational = false;
     }
 
     public boolean isNational() {

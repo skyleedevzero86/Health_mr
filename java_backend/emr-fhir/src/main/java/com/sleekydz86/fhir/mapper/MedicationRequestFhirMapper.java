@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 
 @Component
 public class MedicationRequestFhirMapper {
-    public static final String DRUG_CODE_SYSTEM = "urn:oid:kr-emr:drug-code";
+    public static final String DRUG_CODE_SYSTEM = "urn:kr-emr:drug-code";
     private static final Pattern DOSE_PATTERN = Pattern.compile("^(\\d+(?:\\.\\d+)?)\\s*([A-Za-z가-힣μµ]+)?$");
 
     public MedicationRequest toFhir(PrescriptionItemEntity source) {

@@ -159,7 +159,7 @@ class RateLimitInterceptorTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"/api/auth/login,10", "/api/auth/register,10", "/api/auth/password/reset-request,10", "/api/auth/password/reset,10", "/api/auth/refresh,20"})
+    @CsvSource({"/api/auth/login,10", "/api/auth/register,10", "/api/auth/password/reset-request,10", "/api/auth/password/reset,10", "/api/auth/invite/check,10", "/api/auth/invite/email-code,10", "/api/auth/refresh,20"})
     @DisplayName("로그인과 갱신 경로는 토큰을 붙이거나 주소 머리글을 바꿔도 접속 주소로 따로 센다")
     void authenticationPathsAreProtected(String path, int limit) throws Exception {
         // given
@@ -177,6 +177,28 @@ class RateLimitInterceptorTest {
         assertThat(limited.getContentAsString()).contains("LOGIN_RATE_LIMIT_EXCEEDED");
         assertThat(otherAddress).isEqualTo(200);
         assertThat(work).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("가입 요청이 몰려 막혀도 같은 주소의 로그인은 막히지 않고 로그인이 막혀도 가입은 막히지 않는다")
+    void signUpAndLoginAreCountedApart() throws Exception {
+        // given
+        for (int i = 0; i < 11; i++) {
+            send("/api/auth/invite/check", null, null, HOSPITAL_ADDRESS, "198.51.100.1");
+        }
+
+        // when
+        int signUp = send("/api/auth/register", null, null, HOSPITAL_ADDRESS, "198.51.100.1").getStatus();
+        int login = send("/api/auth/login", null, null, HOSPITAL_ADDRESS, "198.51.100.1").getStatus();
+        for (int i = 0; i < 11; i++) {
+            send("/api/auth/login", null, null, "203.0.113.99", "198.51.100.1");
+        }
+        int otherSignUp = send("/api/auth/register", null, null, "203.0.113.99", "198.51.100.1").getStatus();
+
+        // then
+        assertThat(signUp).isEqualTo(429);
+        assertThat(login).isEqualTo(200);
+        assertThat(otherSignUp).isEqualTo(200);
     }
 
     @Test

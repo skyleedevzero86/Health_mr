@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.service;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.finance.medicalfee.entity.MedicalProcedureCodeStatisticsEntity;
 import com.sleekydz86.finance.medicalfee.repository.MedicalProcedureCodeStatisticsRepository;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,9 @@ public class MedicalProcedureCodeImportService {
     public void importFromCsv(String csvFilePath) {
         try {
             List<MedicalProcedureCodeStatisticsEntity> statistics = parseCsvFile(csvFilePath);
+            if (statistics.isEmpty()) {
+                throw new BusinessException("파일에 넣을 통계가 없어 기존 자료를 그대로 둡니다.");
+            }
 
             statisticsRepository.deleteAll();
 
@@ -49,20 +53,25 @@ public class MedicalProcedureCodeImportService {
         try (BufferedReader br = createBufferedReader(csvFilePath)) {
             String line;
             boolean isFirstLine = true;
+            int lineNumber = 0;
 
             while ((line = br.readLine()) != null) {
+                lineNumber++;
                 if (isFirstLine) {
                     isFirstLine = false;
                     continue;
                 }
 
                 String[] columns = parseCsvLine(line);
+                if (!line.isBlank() && columns.length < 5) {
+                    throw new BusinessException(lineNumber + "번째 줄의 칸이 모자라 기존 자료를 그대로 둡니다.");
+                }
                 if (columns.length >= 5) {
                     String procedureCode = columns[0].trim();
                     String treatmentYear = columns[1].trim();
                     String institutionType = columns[2].trim();
-                    Long patientCount = parseLong(columns[3].trim());
-                    Long treatmentCount = parseLong(columns[4].trim());
+                    Long patientCount = parseCount(columns[3].trim(), lineNumber);
+                    Long treatmentCount = parseCount(columns[4].trim(), lineNumber);
 
                     MedicalProcedureCodeStatisticsEntity entity =
                         MedicalProcedureCodeStatisticsEntity.builder()
@@ -105,12 +114,15 @@ public class MedicalProcedureCodeImportService {
         return columns.toArray(new String[0]);
     }
 
-    private Long parseLong(String value) {
-        try {
-            return Long.parseLong(value);
-        } catch (NumberFormatException e) {
+    private Long parseCount(String value, int lineNumber) {
+        if (value.isEmpty()) {
             return 0L;
         }
+        String digits = value.replace(",", "");
+        if (!digits.matches("\\d{1,18}")) {
+            throw new BusinessException(lineNumber + "번째 줄의 건수가 숫자가 아니라 기존 자료를 그대로 둡니다.");
+        }
+        return Long.parseLong(digits);
     }
 
     private BufferedReader createBufferedReader(String csvFilePath) throws IOException {

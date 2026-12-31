@@ -20,7 +20,7 @@ import static org.mockito.Mockito.mock;
 
 class Hl7v2ControllerAuthTest {
 
-    private final Hl7v2Controller controller = new Hl7v2Controller(mock(Hl7v2AdtService.class), mock(Hl7v2InboundService.class));
+    private final Hl7v2Controller controller = new Hl7v2Controller(mock(Hl7v2AdtService.class), mock(Hl7v2InboundService.class), mock(org.springframework.beans.factory.ObjectProvider.class));
     private final AuthInterceptor interceptor = new AuthInterceptor();
 
     @AfterEach

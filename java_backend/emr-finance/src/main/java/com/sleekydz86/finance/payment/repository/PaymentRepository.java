@@ -32,6 +32,12 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
     @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity WHERE p.paymentId = :paymentId AND p.inttCd = :inttCd")
     Optional<PaymentEntity> findDetailByIdAndInttCd(@Param("paymentId") Long paymentId, @Param("inttCd") String inttCd);
 
+    @Query("SELECT p.paymentId FROM Payment p WHERE p.treatmentEntity.treatmentId = :treatmentId AND p.inttCd = :inttCd ORDER BY p.paymentId")
+    List<Long> findIdsOfTreatment(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT p.treatmentEntity.treatmentId FROM Payment p WHERE p.paymentId = :paymentId AND p.inttCd = :inttCd")
+    Optional<Long> findTreatmentId(@Param("paymentId") Long paymentId, @Param("inttCd") String inttCd);
+
     @Query("SELECT p FROM Payment p LEFT JOIN FETCH p.patientEntity LEFT JOIN FETCH p.treatmentEntity "
             + "WHERE p.treatmentEntity.treatmentId = :treatmentId AND p.inttCd = :inttCd")
     Optional<PaymentEntity> findByTreatmentIdAndInttCd(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);

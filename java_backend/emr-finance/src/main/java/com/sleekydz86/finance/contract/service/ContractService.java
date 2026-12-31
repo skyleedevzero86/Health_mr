@@ -91,7 +91,7 @@ public class ContractService implements BaseService<ContractEntity, Long> {
                 .contractStatus(ContractStatus.ACTIVE)
                 .contractManager(request.getContractManager())
                 .contractManagerTel(request.getContractManagerTel() != null ? PhoneNumber.of(request.getContractManagerTel()) : null)
-                .contractManagerEmail(request.getContractManagerEmail() != null ? Email.of(request.getContractManagerEmail()) : null)
+                .contractManagerEmail(managerEmail(request.getContractManagerEmail(), null))
                 .build();
 
         ContractEntity saved = contractRepository.save(contract);
@@ -104,9 +104,7 @@ public class ContractService implements BaseService<ContractEntity, Long> {
         ContractEntity contract = requireContract(contractCode);
 
         if (request.getContractCode() != null && !contract.getContractCode().equals(request.getContractCode())) {
-            validateNotDuplicate(contractRepository.existsByContractCode(request.getContractCode()),
-                    "이미 존재하는 계약처 코드입니다: " + request.getContractCode());
-            contract.updateContractCode(request.getContractCode());
+            throw new BusinessException("계약처 코드는 바꿀 수 없습니다. 새 코드로 다시 등록해 주세요.");
         }
 
         if (request.getContractDiscount() != null) {
@@ -127,7 +125,7 @@ public class ContractService implements BaseService<ContractEntity, Long> {
         }
         if (request.getContractManager() != null || request.getContractManagerTel() != null || request.getContractManagerEmail() != null) {
             PhoneNumber managerTel = request.getContractManagerTel() != null ? PhoneNumber.of(request.getContractManagerTel()) : contract.getContractManagerTel();
-            Email managerEmail = request.getContractManagerEmail() != null ? Email.of(request.getContractManagerEmail()) : contract.getContractManagerEmail();
+            Email managerEmail = managerEmail(request.getContractManagerEmail(), contract.getContractManagerEmail());
             contract.updateManager(
                     request.getContractManager() != null ? request.getContractManager() : contract.getContractManager(),
                     managerTel,
@@ -137,6 +135,17 @@ public class ContractService implements BaseService<ContractEntity, Long> {
 
         ContractEntity saved = contractRepository.save(contract);
         return ContractResponse.from(saved);
+    }
+
+    private static Email managerEmail(String value, Email before) {
+        if (value == null) {
+            return before;
+        }
+        try {
+            return Email.of(value);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("담당자 이메일을 확인해 주세요. " + e.getMessage(), e);
+        }
     }
 
     @Transactional

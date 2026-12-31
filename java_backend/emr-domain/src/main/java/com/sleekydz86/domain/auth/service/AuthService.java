@@ -5,9 +5,11 @@ import com.sleekydz86.core.security.jwt.valueobject.LoginSession;
 import org.springframework.dao.DataAccessException;
 import com.sleekydz86.core.security.jwt.ErrorCode;
 import com.sleekydz86.core.security.jwt.CustomAuthenticationException;
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.UnauthorizedException;
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sleekydz86.core.security.jwt.TokenPair;
@@ -45,6 +47,7 @@ import java.util.List;
 public class AuthService {
 
     private static final String INVALID_REFRESH_TOKEN = "유효하지 않은 리프레시 토큰입니다.";
+    private static final String SIGNUP_ACCOUNT = "signup:";
     private static final String REAUTHENTICATION_REQUIRED = "현재 기관 소속을 확인할 수 없습니다. 다시 로그인해 주세요.";
 
     private final UserRepository userRepository;
@@ -56,17 +59,30 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final AccountLockService accountLockService;
     private final EmailVerificationService emailVerificationService;
+    private static final String NOT_INVITED_DEPARTMENT = "초대받은 병원에서 쓰는 부서만 고를 수 있습니다.";
+    private final StaffInviteService staffInviteService;
+    private final com.sleekydz86.domain.department.service.InstitutionDepartmentService institutionDepartmentService;
+    private final com.sleekydz86.domain.user.service.EmailOwnershipService emailOwnershipService;
+    private final AuditService auditService;
     private final TokenBlacklistService tokenBlacklistService;
     private final EventPublisher eventPublisher;
     private final EmploymentHistoryRepository employmentHistoryRepository;
 
     @Transactional
     public void register(RegisterRequest request) {
+        StaffInviteService.Invite invite = staffInviteService.find(request.getInviteCode());
+        String institutionCode = invite.institutionCode();
+        if (request.getInttCd() != null && !request.getInttCd().isBlank() && !institutionCode.equals(request.getInttCd().trim())) {
+            throw new BusinessException("초대받은 병원에만 가입할 수 있습니다.");
+        }
+        if (institutionDepartmentService.activeDepartments(institutionCode).stream().noneMatch(open -> open.getId().equals(request.getDepartmentId()))) {
+            throw new BusinessException(NOT_INVITED_DEPARTMENT);
+        }
+
         if (userRepository.existsByLoginId(request.getLoginId())) {
             throw new DuplicateException("이미 사용 중인 계정입니다.");
         }
 
-        String institutionCode = request.getInttCd().trim();
         String employeeNo = request.getEmployeeNo().trim();
         if (userRepository.existsByInttCdAndEmployeeNo(institutionCode, employeeNo)
                 || employmentHistoryRepository.existsByInttCdAndEmployeeNo(institutionCode, employeeNo)) {
@@ -102,7 +118,15 @@ public class AuthService {
                 .inttCd(institutionCode)
                 .build();
 
+        if (!emailVerificationService.verifyCode(SIGNUP_ACCOUNT + invite.id(), email.getValue(), request.getEmailCode().trim())) {
+            throw new BusinessException("인증 코드가 맞지 않거나 시간이 지났습니다. 코드를 다시 받아 주세요.");
+        }
+        staffInviteService.use(invite);
+        institutionDepartmentService.requireActive(institutionCode, request.getDepartmentId(), NOT_INVITED_DEPARTMENT);
+
         UserEntity savedUser = userRepository.save(user);
+        staffInviteService.recordUsed(invite, savedUser.getId());
+        emailOwnershipService.recordVerified(savedUser, email);
 
         if (savedUser.getEmployeeNo() != null && !savedUser.getEmployeeNo().isBlank()) {
             EmploymentHistoryEntity initialHistory = EmploymentHistoryEntity.builder()
@@ -123,6 +147,13 @@ public class AuthService {
                 savedUser.getId(),
                 savedUser.getLoginIdValue(),
                 savedUser.getRole().name()));
+    }
+
+    public void sendSignupEmailCode(String inviteCode, String email) {
+        StaffInviteService.Invite invite = staffInviteService.find(inviteCode);
+        if (!emailVerificationService.sendVerificationCode(SIGNUP_ACCOUNT + invite.id(), Email.of(email).getValue(), "직원 가입 인증 코드")) {
+            throw new BusinessException("인증 코드를 지금 보낼 수 없습니다. 1분 뒤 다시 시도해 주세요.");
+        }
     }
 
     @Transactional
@@ -282,33 +313,39 @@ public class AuthService {
         return tokenInstitution;
     }
 
-    @Transactional
-    public void requestPasswordReset(String email) {
-        UserEntity user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new NotFoundException("해당 이메일로 등록된 사용자를 찾을 수 없습니다."));
-
-        emailVerificationService.sendVerificationCode(email);
-
-        eventPublisher.publish(new com.sleekydz86.core.event.domain.PasswordResetRequestedEvent(
-                user.getId(),
-                user.getEmailValue()));
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void requestPasswordReset(String loginId, String email) {
+        userRepository.findByLoginId(loginId)
+                .filter(user -> canReset(user, email))
+                .ifPresent(user -> {
+                    emailVerificationService.sendVerificationCode(user.getLoginIdValue(), user.getEmailValue(), "비밀번호 재설정 인증 코드");
+                    eventPublisher.publish(new com.sleekydz86.core.event.domain.PasswordResetRequestedEvent(
+                            user.getId(),
+                            user.getEmailValue()));
+                });
     }
 
     @Transactional
-    public void resetPassword(String email, String code, String newPassword) {
+    public void resetPassword(String loginId, String email, String code, String newPassword) {
+        Password password = Password.fromPlainText(newPassword, passwordEncoder);
+        UserEntity user = userRepository.findByLoginId(loginId)
+                .filter(found -> canReset(found, email))
+                .filter(found -> emailVerificationService.verifyCode(found.getLoginIdValue(), found.getEmailValue(), code))
+                .orElseThrow(() -> new UnauthorizedException("유효하지 않은 인증 코드입니다."));
 
-        if (!emailVerificationService.verifyCode(email, code)) {
-            throw new UnauthorizedException("유효하지 않은 인증 코드입니다.");
-        }
-
-        UserEntity user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new NotFoundException("해당 이메일로 등록된 사용자를 찾을 수 없습니다."));
-
-        user.changePassword(newPassword, passwordEncoder);
+        user.changePassword(password);
         userRepository.save(user);
+        tokenBlacklistService.revokeUserTokens(user.getId());
+        auditService.logAuditRequired(user.getId(), "PASSWORD_RESET_BY_EMAIL", "User", String.valueOf(user.getId()),
+                null, null, null, null);
 
         eventPublisher.publish(new com.sleekydz86.core.event.domain.PasswordResetCompletedEvent(
                 user.getId(),
                 user.getEmailValue()));
+    }
+
+    private boolean canReset(UserEntity user, String email) {
+        return user.canLogin() && user.getEmailValue() != null && user.getEmailValue().equalsIgnoreCase(email.trim())
+                && !emailOwnershipService.needsConfirmation(user);
     }
 }

@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.dto;
 
+import com.sleekydz86.finance.medicalfee.entity.CoverageKind;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import lombok.AllArgsConstructor;
@@ -23,5 +24,6 @@ public class MedicalTypeUpdateRequest {
     private Long medicalTypeFee;
 
     private String medicalTypeDescription;
-}
 
+    private CoverageKind coverageKind;
+}

@@ -73,4 +73,11 @@ public class MedicalDocumentEntity {
     public void moveToVersion(int versionNo) {
         this.currentVersion = versionNo;
     }
+
+    public void discard() {
+        if (status != DocumentStatus.ACTIVE) {
+            throw new IllegalStateException("사용 중인 문서만 폐기할 수 있습니다.");
+        }
+        this.status = DocumentStatus.DISCARDED;
+    }
 }

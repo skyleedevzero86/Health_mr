@@ -25,8 +25,8 @@ public class InstitutionController {
     @Operation(summary = "병원 등록")
     @PostMapping
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<InstitutionResponse> create(@RequestBody InstitutionCreateRequest request) {
-        InstitutionResponse response = institutionService.create(request);
+    public ResponseEntity<InstitutionResponse> create(@AuthUser Long actorId, @RequestBody InstitutionCreateRequest request) {
+        InstitutionResponse response = institutionService.create(actorId, request);
         return ResponseEntity.ok(response);
     }
 
@@ -66,10 +66,11 @@ public class InstitutionController {
     @PutMapping("/{institutionId}")
     @AuthRole(roles = {"ADMIN"})
     public ResponseEntity<InstitutionResponse> update(
+            @AuthUser Long actorId,
             @PathVariable Long institutionId,
             @RequestBody InstitutionUpdateRequest request
     ) {
-        InstitutionResponse response = institutionService.update(institutionId, request);
+        InstitutionResponse response = institutionService.update(actorId, institutionId, request);
         return ResponseEntity.ok(response);
     }
 
@@ -95,8 +96,8 @@ public class InstitutionController {
     @ApiResponse(responseCode = "204", description = "처리됨. 돌려주는 내용 없음", useReturnTypeSchema = true)
     @DeleteMapping("/{institutionId}")
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Void> delete(@PathVariable Long institutionId) {
-        institutionService.delete(institutionId);
+    public ResponseEntity<Void> delete(@AuthUser Long actorId, @PathVariable Long institutionId) {
+        institutionService.delete(actorId, institutionId);
         return ResponseEntity.noContent().build();
     }
 }

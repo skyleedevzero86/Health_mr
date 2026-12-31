@@ -6,6 +6,9 @@ import lombok.Getter;
 
 @Getter
 public class PasswordResetConfirmRequest {
+    @NotBlank(message = "아이디는 필수항목입니다.")
+    private String loginId;
+
     @NotBlank(message = "이메일은 필수항목입니다.")
     private String email;
 

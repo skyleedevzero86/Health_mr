@@ -34,6 +34,7 @@ import org.springframework.data.domain.Page;
 import com.sleekydz86.core.audit.service.AuditService;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -57,7 +58,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     @Value("${clinical.integration.auto-create-checkin-on-reservation-complete:true}")
     private boolean autoCreateCheckInOnReservationComplete;
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationEntity createReservation(ReservationCreateRequest request, Long userId) {
 
         PatientEntity patient = patientService.getPatientInInstitution(request.getPatientNo());
@@ -77,12 +78,9 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
             throw new BusinessException("예약 날짜는 미래 날짜만 가능합니다.");
         }
 
-        if (reservationRepository.existsByPatientEntity_PatientNoAndReservationDate(
-                request.getPatientNo(), request.getReservationDate())) {
-            throw new DuplicateException("이미 예약된 시간입니다.");
-        }
-
-        requireDoctorPresent(user, request.getReservationDate());
+        boolean doctorAway = lockAndCheckAway(user, request.getReservationDate());
+        requireFreeTime(request.getPatientNo(), request.getReservationDate(), 0L);
+        requireDoctorPresent(doctorAway);
 
         ReservationEntity reservation = ReservationEntity.builder()
                 .patientEntity(patient)
@@ -239,7 +237,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
         return reservationRepository.findAllByInttCd(TenantContext.requireTenantId(), pageable);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     @DistributedLock(
             key = "'reservation_update:' + #reservationId",
             waitTime = 3L,
@@ -256,37 +254,36 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
             throw new BusinessException("완료된 예약은 수정할 수 없습니다.");
         }
 
-        if (request.getNewReservationDate() != null) {
-            if (request.getNewReservationDate().isBefore(LocalDateTime.now())) {
-                throw new BusinessException("예약 날짜는 미래 날짜만 가능합니다.");
-            }
+        if (request.getNewReservationDate() != null && request.getNewReservationDate().isBefore(LocalDateTime.now())) {
+            throw new BusinessException("예약 날짜는 미래 날짜만 가능합니다.");
+        }
 
-            if (reservationRepository.existsByPatientEntity_PatientNoAndReservationDate(
-                    reservation.getPatientEntity().getPatientNoValue(), request.getNewReservationDate())) {
-                throw new DuplicateException("이미 예약된 시간입니다.");
-            }
+        boolean cancelling = "N".equals(request.getReservationYn());
+        boolean moving = !cancelling && request.getNewReservationDate() != null
+                && !request.getNewReservationDate().equals(reservation.getReservationDate());
+        boolean doctorAway = moving && lockAndCheckAway(reservation.getUserEntity(), request.getNewReservationDate());
+        if (moving) {
+            requireFreeTime(reservation.getPatientEntity().getPatientNoValue(), request.getNewReservationDate(), reservationId);
         }
 
         if (movesToOtherDay(reservation, request)) {
             checkInService.requireReservationMovable(reservationId);
         }
 
-        if (request.getReservationYn() != null && "N".equals(request.getReservationYn())) {
+        if (cancelling) {
             checkInService.requireReservationCancellable(reservationId);
             reservation.cancel(
                     request.getReservationChangeCause() != null ? request.getReservationChangeCause() : "예약 취소");
         } else {
-            if (request.getNewReservationDate() != null
-                    && !request.getNewReservationDate().equals(reservation.getReservationDate())) {
-                requireDoctorPresent(reservation.getUserEntity(), request.getNewReservationDate());
-            }
-
+            requireDoctorPresent(doctorAway);
             reservation.update(request.getNewReservationDate(), request.getReservationChangeCause());
         }
 
         ReservationEntity saved = reservationRepository.save(reservation);
 
-        if (request.getNewReservationDate() != null) {
+        if (cancelling && request.getNewReservationDate() != null) {
+            announceCancelled(saved, request.getReservationChangeCause());
+        } else if (moving) {
             eventPublisher.publish(new ReservationUpdatedEvent(
                     saved.getReservationId(),
                     saved.getPatientEntity().getPatientNoValue(),
@@ -321,7 +318,10 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
         checkInService.requireReservationCancellable(reservationId);
         reservation.cancel(cancelReason != null ? cancelReason : "예약 취소");
         reservationRepository.save(reservation);
+        announceCancelled(reservation, cancelReason);
+    }
 
+    private void announceCancelled(ReservationEntity reservation, String cancelReason) {
         eventPublisher.publish(new ReservationCancelledEvent(
                 reservation.getReservationId(),
                 reservation.getPatientEntity().getPatientNoValue(),
@@ -388,9 +388,20 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
                 });
     }
 
-    private void requireDoctorPresent(UserEntity doctor, LocalDateTime at) {
-        if (doctor != null && doctor.getRole() == RoleType.DOCTOR
-                && doctorLeaves.lockAndCheck(doctor.getId(), List.of(at))) {
+    private boolean lockAndCheckAway(UserEntity doctor, LocalDateTime at) {
+        return doctor != null && doctor.getRole() == RoleType.DOCTOR
+                && doctorLeaves.lockAndCheck(doctor.getId(), List.of(at));
+    }
+
+    private void requireFreeTime(Long patientNo, LocalDateTime at, Long exceptId) {
+        patientService.lockPatientInInstitution(patientNo);
+        if (reservationRepository.existsActiveAt(patientNo, at, TenantContext.requireTenantId(), exceptId)) {
+            throw new DuplicateException("이미 예약된 시간입니다.");
+        }
+    }
+
+    private void requireDoctorPresent(boolean away) {
+        if (away) {
             throw new BusinessException("담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.");
         }
     }

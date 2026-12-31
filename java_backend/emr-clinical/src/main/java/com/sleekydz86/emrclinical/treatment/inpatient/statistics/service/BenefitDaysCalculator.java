@@ -29,8 +29,9 @@ public class BenefitDaysCalculator {
 
         Set<LocalDate> prescriptionDates = new HashSet<>();
         for (TreatmentEntity treatment : treatments) {
-            prescriptionRepository.findByTreatmentEntity_TreatmentId(treatment.getTreatmentId())
-                    .ifPresent(prescription -> {
+            prescriptionRepository.findByTreatmentEntity_TreatmentId(treatment.getTreatmentId()).stream()
+                    .filter(prescription -> !prescription.isCancelled())
+                    .forEach(prescription -> {
                         LocalDate prescriptionDate = prescription.getPrescriptionDate().toLocalDate();
                         if (prescription.getPrescriptionItems() != null) {
                             for (PrescriptionItemEntity item : prescription.getPrescriptionItems()) {

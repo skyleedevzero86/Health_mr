@@ -11,12 +11,17 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnProperty(prefix = "minio", name = "endpoint")
 public class DocumentStorageConfig {
 
+    private static final long CONNECT_TIMEOUT_MILLIS = 5_000;
+    private static final long TRANSFER_TIMEOUT_MILLIS = 20_000;
+
     @Bean
     public MinioClient minioClient(MinioProperties properties) {
-        return MinioClient.builder()
+        MinioClient client = MinioClient.builder()
                 .endpoint(properties.endpoint())
                 .credentials(properties.accessKey(), properties.secretKey())
                 .build();
+        client.setTimeout(CONNECT_TIMEOUT_MILLIS, TRANSFER_TIMEOUT_MILLIS, TRANSFER_TIMEOUT_MILLIS);
+        return client;
     }
 
     @Bean

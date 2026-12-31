@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.user;
 
+import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -24,6 +25,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -34,6 +36,7 @@ class UserInstitutionScopeTest {
 
     @Mock UserRepository userRepository;
     @Mock UserInstitutionRepository userInstitutionRepository;
+    @Mock AuditService auditService;
     @InjectMocks UserService userService;
 
     @BeforeEach
@@ -75,6 +78,21 @@ class UserInstitutionScopeTest {
 
         // then
         assertNotNull(thrown);
+    }
+
+    @Test
+    @DisplayName("조회 기록을 남기지 못하면 직원 상세를 주지 않는다")
+    void staffDetailIsRefusedWhenReadRecordFails() {
+        // given
+        when(userRepository.findById(5L)).thenReturn(Optional.of(mock(UserEntity.class)));
+        when(userInstitutionRepository.findByUserIdAndInstitutionCode(5L, "T001")).thenReturn(Optional.of(mock(UserInstitution.class)));
+        doThrow(new IllegalStateException("기록 저장 실패")).when(auditService).logRead(1L, "User", "5", null);
+
+        // when
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> userService.readUserInInstitution(1L, 5L));
+
+        // then
+        assertEquals("기록 저장 실패", thrown.getMessage());
     }
 
     @Test

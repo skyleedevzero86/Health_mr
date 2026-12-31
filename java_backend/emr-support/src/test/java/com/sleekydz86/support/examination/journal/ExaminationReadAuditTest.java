@@ -46,7 +46,7 @@ class ExaminationReadAuditTest {
     @BeforeEach
     void setUp() {
         auditService = mock(AuditService.class);
-        resultService = spy(new ExaminationResultService(null, null, null, null, auditService));
+        resultService = spy(new ExaminationResultService(null, null, null, null, auditService, null));
         bloodBankService = spy(new BloodBankService(null, null, null, null, null, auditService));
         HandlerMethodArgumentResolver authUser = new HandlerMethodArgumentResolver() {
             @Override

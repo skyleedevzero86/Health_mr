@@ -8,6 +8,7 @@ import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.boot.jpa.EntityManagerFactoryBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
@@ -34,11 +35,12 @@ public class PostgreSQLDataSourceConfig {
         @Bean(name = "postgresqlEntityManagerFactory")
         public LocalContainerEntityManagerFactoryBean postgresqlEntityManagerFactory(
                         EntityManagerFactoryBuilder builder,
-                        @Qualifier("postgresqlDataSource") DataSource dataSource) {
+                        @Qualifier("postgresqlDataSource") DataSource dataSource,
+                        Environment environment) {
                 Map<String, String> properties = new HashMap<>();
                 properties.put("hibernate.hbm2ddl.auto", "none");
                 properties.put("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect");
-                properties.put("hibernate.show_sql", "true");
+                properties.put("hibernate.show_sql", environment.getProperty("spring.jpa.show-sql", "false"));
                 properties.put("hibernate.format_sql", "true");
 
                 return builder

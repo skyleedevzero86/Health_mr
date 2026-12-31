@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.prescription.dto;
 
+import com.sleekydz86.core.security.masking.annotation.Sensitive;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import com.sleekydz86.emrclinical.types.PrescriptionType;
@@ -19,7 +20,9 @@ public class PrescriptionDetailResponse {
         private String patientName;
         private Long prescriptionDocId;
         private String prescriptionDocName;
+        @Sensitive(type = Sensitive.MaskingType.EMAIL)
         private String prescriptionDocEmail;
+        @Sensitive(type = Sensitive.MaskingType.PHONE)
         private String prescriptionDocTel;
         private PrescriptionStatus prescriptionStatus;
         private PrescriptionType prescriptionType;

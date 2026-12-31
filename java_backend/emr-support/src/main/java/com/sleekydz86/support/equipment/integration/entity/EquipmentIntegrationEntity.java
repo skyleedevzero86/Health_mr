@@ -1,5 +1,6 @@
 package com.sleekydz86.support.equipment.integration.entity;
 
+import com.sleekydz86.core.security.encryption.MarkedSecretConverter;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.support.equipment.entity.EquipmentEntity;
@@ -11,10 +12,12 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import java.time.LocalDateTime;
 
 @Entity(name = "Equipment_Integration")
 @Table(name = "equipment_integration")
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class EquipmentIntegrationEntity extends BaseEntity {
@@ -45,9 +48,11 @@ public class EquipmentIntegrationEntity extends BaseEntity {
     @Column(name = "fhir_endpoint_url", length = 500)
     private String fhirEndpointUrl;
 
+    @Convert(converter = MarkedSecretConverter.class)
     @Column(name = "api_key", length = 500)
     private String apiKey;
 
+    @Convert(converter = MarkedSecretConverter.class)
     @Column(name = "api_secret", length = 500)
     private String apiSecret;
 

@@ -25,5 +25,12 @@ public class ExaminationResultResponse {
     private String examinationResult;
     private Boolean examinationNormal;
     private String examinationNotes;
-}
 
+    private String resultUnit;
+
+    private String referenceRange;
+
+    private java.time.LocalDateTime confirmedAt;
+
+    private Long confirmedBy;
+}

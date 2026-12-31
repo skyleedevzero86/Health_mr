@@ -17,7 +17,7 @@ import java.util.Optional;
 @Repository
 public interface PrescriptionRepository extends BaseRepository<PrescriptionEntity, Long> {
 
-    Optional<PrescriptionEntity> findByTreatmentEntity_TreatmentId(Long treatmentId);
+    List<PrescriptionEntity> findByTreatmentEntity_TreatmentId(Long treatmentId);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Prescription p WHERE p.prescriptionId = :prescriptionId AND p.inttCd = :inttCd")
@@ -49,8 +49,14 @@ public interface PrescriptionRepository extends BaseRepository<PrescriptionEntit
     List<PrescriptionEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
             @Param("inttCd") String inttCd);
 
-    @Query("SELECT p FROM Prescription p WHERE p.treatmentEntity.treatmentId = :treatmentId AND p.inttCd = :inttCd")
-    Optional<PrescriptionEntity> findByTreatmentIdAndInttCd(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);
+    @Query("SELECT p FROM Prescription p WHERE p.treatmentEntity.treatmentId = :treatmentId AND p.inttCd = :inttCd "
+            + "ORDER BY CASE WHEN p.prescriptionStatus = com.sleekydz86.emrclinical.types.PrescriptionStatus.CANCELLED THEN 1 ELSE 0 END, "
+            + "p.prescriptionDate DESC, p.prescriptionId DESC")
+    List<PrescriptionEntity> findListByTreatmentIdAndInttCd(@Param("treatmentId") Long treatmentId, @Param("inttCd") String inttCd);
+
+    default Optional<PrescriptionEntity> findByTreatmentIdAndInttCd(Long treatmentId, String inttCd) {
+        return findListByTreatmentIdAndInttCd(treatmentId, inttCd).stream().findFirst();
+    }
 
     @Query("SELECT p FROM Prescription p WHERE p.patientEntity.patientNo.value = :patientNo")
     List<PrescriptionEntity> findByPatientEntity_PatientNo(@Param("patientNo") Long patientNo);

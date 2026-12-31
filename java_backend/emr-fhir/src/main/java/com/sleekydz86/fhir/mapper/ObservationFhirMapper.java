@@ -17,7 +17,8 @@ public class ObservationFhirMapper {
     public Observation toFhir(ExaminationResultEntity source) {
         Observation target = new Observation();
         target.setId(String.valueOf(source.getExaminationResultId()));
-        target.setStatus(Observation.ObservationStatus.FINAL);
+        target.setStatus(source.getConfirmedAt() != null
+                ? Observation.ObservationStatus.FINAL : Observation.ObservationStatus.PRELIMINARY);
         String name = source.getExaminationEntity().getExaminationName();
         CodeableConcept concept = new CodeableConcept().setText(name);
         String code = findLoinc(name);

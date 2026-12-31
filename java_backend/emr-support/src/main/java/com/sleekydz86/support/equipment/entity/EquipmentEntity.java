@@ -1,5 +1,6 @@
 package com.sleekydz86.support.equipment.entity;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -59,22 +60,22 @@ public class EquipmentEntity extends BaseEntity {
     private void validate(String name, String productNumber, String manufacturer,
                           String location, String state) {
         if (name == null || name.isBlank()) {
-            throw new IllegalArgumentException("장비명은 필수입니다.");
+            throw new BusinessException("장비명은 필수입니다.");
         }
         if (productNumber == null || productNumber.isBlank()) {
-            throw new IllegalArgumentException("제품 번호는 필수입니다.");
+            throw new BusinessException("제품 번호는 필수입니다.");
         }
         if (manufacturer == null || manufacturer.isBlank()) {
-            throw new IllegalArgumentException("제조사는 필수입니다.");
+            throw new BusinessException("제조사는 필수입니다.");
         }
         if (location == null || location.isBlank()) {
-            throw new IllegalArgumentException("장비 위치는 필수입니다.");
+            throw new BusinessException("장비 위치는 필수입니다.");
         }
         if (state == null || state.isBlank()) {
-            throw new IllegalArgumentException("장비 상태는 필수입니다.");
+            throw new BusinessException("장비 상태는 필수입니다.");
         }
         if (!isValidState(state)) {
-            throw new IllegalArgumentException("유효하지 않은 장비 상태입니다: " + state);
+            throw new BusinessException("유효하지 않은 장비 상태입니다: " + state);
         }
     }
 
@@ -93,7 +94,7 @@ public class EquipmentEntity extends BaseEntity {
         boolean allNotNull = name != null && productNumber != null && manufacturer != null;
 
         if (!allNull && !allNotNull) {
-            throw new IllegalArgumentException("장비명, 제품번호, 제조사는 모두 함께 업데이트되어야 합니다.");
+            throw new BusinessException("장비명, 제품번호, 제조사는 모두 함께 업데이트되어야 합니다.");
         }
 
         if (allNotNull) {
@@ -105,17 +106,17 @@ public class EquipmentEntity extends BaseEntity {
 
     public void updateLocation(String location) {
         if (location == null || location.isBlank()) {
-            throw new IllegalArgumentException("장비 위치는 필수입니다.");
+            throw new BusinessException("장비 위치는 필수입니다.");
         }
         this.equipmentLocation = location;
     }
 
     public void changeState(String newState) {
         if (newState == null || newState.isBlank()) {
-            throw new IllegalArgumentException("장비 상태는 필수입니다.");
+            throw new BusinessException("장비 상태는 필수입니다.");
         }
         if (!isValidState(newState)) {
-            throw new IllegalArgumentException("유효하지 않은 장비 상태입니다: " + newState);
+            throw new BusinessException("유효하지 않은 장비 상태입니다: " + newState);
         }
         this.equipmentState = newState;
     }

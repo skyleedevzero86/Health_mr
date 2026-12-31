@@ -46,10 +46,10 @@ class Hl7v2ControllerHttpTest {
                 return 9L;
             }
         };
-        mockMvc = MockMvcBuilders.standaloneSetup(new Hl7v2Controller(mockService, mock(Hl7v2InboundService.class)))
+        mockMvc = MockMvcBuilders.standaloneSetup(new Hl7v2Controller(mockService, mock(Hl7v2InboundService.class), mock(org.springframework.beans.factory.ObjectProvider.class)))
                 .setCustomArgumentResolvers(authUser)
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
-        realMvc = MockMvcBuilders.standaloneSetup(new Hl7v2Controller(service, mock(Hl7v2InboundService.class)))
+        realMvc = MockMvcBuilders.standaloneSetup(new Hl7v2Controller(service, mock(Hl7v2InboundService.class), mock(org.springframework.beans.factory.ObjectProvider.class)))
                 .setCustomArgumentResolvers(authUser)
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }

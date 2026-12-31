@@ -17,7 +17,8 @@ public class AccessAndErrorDescriber implements GlobalOperationCustomizer {
     private static final Map<String, String> ROLE_NAMES = Map.of("ADMIN", "시스템 관리자", "DOCTOR", "의사", "NURSE", "간호사",
             "STAFF", "원무", "PHARMACIST", "약사", "MEDICAL_RECORDS", "의무기록", "WAIT", "승인 대기");
     private static final List<String> WITHOUT_LOGIN = List.of("AuthController.register", "AuthController.login",
-            "AuthController.refreshToken");
+            "AuthController.refreshToken", "AuthController.requestPasswordReset", "AuthController.resetPassword",
+            "AuthController.checkInvite", "AuthController.sendInviteEmailCode");
 
     @Override
     public Operation customize(Operation operation, HandlerMethod method) {
@@ -55,9 +56,9 @@ public class AccessAndErrorDescriber implements GlobalOperationCustomizer {
         ApiResponses responses = operation.getResponses() == null ? new ApiResponses() : operation.getResponses();
         operation.setResponses(responses);
         add(responses, "400", "보낸 값이 잘못됐거나 업무 규칙에 맞지 않음");
-        add(responses, "401", open ? "로그인 정보가 맞지 않음" : "로그인이 끝났거나 토큰이 맞지 않음");
+        add(responses, "401", open ? "로그인 정보가 맞지 않음" : "토큰을 보내지 않았거나 로그인이 끝났거나 토큰이 맞지 않음");
         if (!open) {
-            add(responses, "403", "토큰을 보내지 않았거나 권한이 없거나 일할 병원이 확인되지 않음");
+            add(responses, "403", "로그인은 했지만 권한이 없거나 일할 병원이 확인되지 않음");
             add(responses, "404", "자료가 없음. 다른 병원의 자료도 없는 것으로 답함");
         }
         add(responses, "409", "이미 있거나 다른 직원이 먼저 바꿈");

@@ -175,6 +175,9 @@ public class UserEntity extends BaseEntity {
         if (this.accountStatus == AccountStatus.RETIRED) {
             throw new IllegalStateException("이미 퇴직 처리된 계정입니다.");
         }
+        if (this.accountStatus == AccountStatus.WAITING_APPROVAL) {
+            this.role = RoleType.WAIT;
+        }
         this.accountStatus = AccountStatus.SUSPENDED;
     }
 
@@ -182,6 +185,7 @@ public class UserEntity extends BaseEntity {
         if (this.accountStatus != AccountStatus.SUSPENDED) {
             throw new IllegalStateException("정지된 계정만 승인 대기로 되돌릴 수 있습니다.");
         }
+        this.role = RoleType.WAIT;
         this.accountStatus = AccountStatus.WAITING_APPROVAL;
     }
 

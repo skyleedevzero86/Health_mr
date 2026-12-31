@@ -7,6 +7,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import com.sleekydz86.fhir.hl7v2.mllp.MllpSenderGate;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,10 +29,11 @@ public class Hl7v2Controller {
 
     private static final MediaType HL7_TEXT = new MediaType("text", "plain", StandardCharsets.UTF_8);
 
-    static final int MAX_BODY_BYTES = 3_000_000;
+    public static final int MAX_BODY_BYTES = 3_000_000;
 
     private final Hl7v2AdtService adtService;
     private final Hl7v2InboundService inboundService;
+    private final ObjectProvider<MllpSenderGate> mllpSenderGate;
 
     @Operation(summary = "환자 정보 ADT 메시지 만들기")
     @GetMapping("/adt/{patientNo}")
@@ -50,12 +53,17 @@ public class Hl7v2Controller {
                 .body(adtService.validate(readBody(request)));
     }
 
-    @Operation(summary = "HL7 v2 메시지 받기")
+    @Operation(summary = "HL7 v2 메시지 받기",
+            description = "HL7 전용 접속으로 연결된 곳의 이름과 기관을 쓴 메시지는 받지 않고 AR 로 답한다. "
+                    + "전용 접속을 켠 동안에는 보낸 곳 이름이 50자를 넘거나 영문과 숫자와 기호와 한글이 아닌 글자가 있어도 AR 로 답한다")
     @PostMapping("/receive")
     @AuthRole({"MEDICAL_RECORDS"})
     public ResponseEntity<String> receive(@AuthUser Long userId, HttpServletRequest request) throws IOException {
+        String message = readBody(request);
+        MllpSenderGate gate = mllpSenderGate.getIfAvailable();
+        String refused = gate == null ? null : gate.refuseIfReserved(message);
         return ResponseEntity.ok().contentType(HL7_TEXT).header("X-Content-Type-Options", "nosniff")
-                .body(inboundService.receive(userId, readBody(request)));
+                .body(refused != null ? refused : inboundService.receive(userId, message));
     }
 
     private static String readBody(HttpServletRequest request) throws IOException {

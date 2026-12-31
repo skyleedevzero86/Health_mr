@@ -1,6 +1,7 @@
 package com.sleekydz86.domain.patient.service;
 
 import com.sleekydz86.core.audit.service.AuditService;
+import com.sleekydz86.core.audit.service.ChangedFields;
 import com.sleekydz86.core.clinical.PatientRecordGuard;
 import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
@@ -32,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.HashMap;
 import java.util.Locale;
 
 @Slf4j
@@ -51,6 +53,12 @@ public class PatientService implements BaseService<PatientEntity, Long> {
 
     public PatientEntity getPatientByNo(Long patientNo) {
         return patientRepository.findByPatientNo(patientNo)
+                .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
+    }
+
+    @Transactional
+    public void lockPatientInInstitution(Long patientNo) {
+        patientRepository.findForDeletion(patientNo, TenantContext.requireTenantId())
                 .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
     }
 
@@ -154,6 +162,13 @@ public class PatientService implements BaseService<PatientEntity, Long> {
     }
 
     @Transactional
+    public PatientEntity registerPatient(Long actorId, PatientRegisterRequest request) {
+        PatientEntity patient = registerPatient(request);
+        recordChange(actorId, "CREATE", patient.getPatientNoValue(), null);
+        return patient;
+    }
+
+    @Transactional
     public PatientEntity registerPatient(PatientRegisterRequest request) {
         String institution = TenantContext.requireTenantId();
         Long patientNoValue = patientNumberGenerator.generate();
@@ -212,6 +227,14 @@ public class PatientService implements BaseService<PatientEntity, Long> {
     }
 
     @Transactional
+    public PatientEntity updatePatient(Long actorId, Long patientNo, PatientUpdateRequest request) {
+        Map<String, Object> before = fields(getPatientInCurrentInstitution(patientNo));
+        PatientEntity updated = updatePatient(patientNo, request);
+        recordChange(actorId, "UPDATE", patientNo, ChangedFields.between(before, fields(updated)));
+        return updated;
+    }
+
+    @Transactional
     public PatientEntity updatePatient(Long patientNo, PatientUpdateRequest request) {
         PatientEntity patient = getPatientInCurrentInstitution(patientNo);
 
@@ -246,6 +269,27 @@ public class PatientService implements BaseService<PatientEntity, Long> {
         ));
 
         return updatedPatient;
+    }
+
+    @Transactional
+    public void deletePatient(Long actorId, Long patientNo) {
+        deletePatient(patientNo);
+        recordChange(actorId, "DELETE", patientNo, null);
+    }
+
+    private void recordChange(Long actorId, String action, Long patientNo, Object detail) {
+        auditService.logAuditRequired(actorId, action, "Patient", String.valueOf(patientNo), null, detail, null, null);
+    }
+
+    private static Map<String, Object> fields(PatientEntity patient) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("이름", patient.getPatientName());
+        fields.put("주소", patient.getPatientAddress());
+        fields.put("이메일", patient.getPatientEmailValue());
+        fields.put("연락처", patient.getPatientTelValue());
+        fields.put("하이패스", patient.getPatientHypassYNValue());
+        fields.put("보호자", patient.getGuardian());
+        return fields;
     }
 
     @Transactional

@@ -113,9 +113,9 @@ class RecordingConnection:
         return types.SimpleNamespace(scalar=lambda: self.answers.get(str(statement)))
 
 
-def fail_with(message):
+def fail_with(error):
     def fail(*args, **kwargs):
-        raise RuntimeError(message)
+        raise error if isinstance(error, Exception) else RuntimeError(error)
 
     return fail
 
@@ -841,12 +841,13 @@ def compared(monkeypatch, source, stored, full=False):
     ],
     ids=("남은_돈", "상태", "병원끼리_상쇄", "결제_수단", "거래_시간", "영원_완납", "영원_완납이_풀림"),
 )
-def test_수정_시각과_건수에_안_드러나는_지난_변경도_평소_적재가_찾는다(monkeypatch, table, source, stored):
+@pytest.mark.parametrize("full", (False, True))
+def test_수정_시각과_건수에_안_드러나는_지난_변경도_평소와_전체_적재가_찾는다(monkeypatch, table, source, stored, full):
     # given
     rows = {day["metric_date"]: [] for day in stored} | {day["metric_date"]: source for day in source}
 
     # when
-    changes, _ = compared(monkeypatch, {table.name: source}, {table.name: stored})
+    changes, _ = compared(monkeypatch, {table.name: source}, {table.name: stored}, full)
 
     # then
     assert changes == {PAYMENT.name: {}, RECEIPT.name: {}} | {table.name: rows}
@@ -1057,23 +1058,96 @@ def test_수납만_돌리다_실패하면_수납_작업_이름으로_실패를_�
 
 
 @pytest.mark.parametrize("full", (True, False))
-def test_전체를_다시_만들라고_하면_앞_결과_표를_읽지_않고_원본만으로_새로_만든다(monkeypatch, full):
+@pytest.mark.parametrize(("changes", "number"), [({}, 7), ({date(2025, 7, 14): [{}]}, READ_AT + 5)])
+def test_전체를_다시_만들라고_해도_모든_줄이_같으면_새_표를_만들지_않는다(monkeypatch, full, changes, number):
     # given
     base = PaymentResult(READ_AT - 60_000_000, 7, READ_AT - 60_000_000)
-    follow_payment(monkeypatch, base, {})
-    seen = []
-    monkeypatch.setattr(
-        sync_statistics,
-        "payment_changes",
-        lambda connection, client, given, whole, *args: seen.append((given, whole)) or {PAYMENT.name: {}, RECEIPT.name: {}},
-    )
+    built, ranges = follow_payment(monkeypatch, base, changes)
 
     # when
     result = publish(RecordingClient(), payment_connection(), full=full)
 
     # then
-    assert seen == [(None, True) if full else (base, False)]
-    assert result.result_no == (READ_AT + 5 if full else 7)
+    assert ranges == [full]
+    assert built == ([(table.name, number) for table in PAYMENT_TABLES] if changes else [])
+    assert (result.result_no, result.full_read_at) == (number, READ_AT if full else base.full_read_at)
+
+
+def test_모든_줄이_같아도_합계가_원본과_다르면_공개하지_않는다(monkeypatch):
+    # given
+    client = RecordingClient()
+    base = PaymentResult(READ_AT - 60_000_000, 7, READ_AT - 60_000_000)
+    built, _ = follow_payment(monkeypatch, base, {}, (False,))
+
+    # when
+    with pytest.raises(RuntimeError, match="합계가 원본과 달라"):
+        publish(client, payment_connection(), full=True)
+
+    # then
+    assert (built, client.inserted) == ([], [])
+
+
+@pytest.mark.parametrize("broken", [table.name for table in PAYMENT_TABLES])
+@pytest.mark.parametrize("code", (16, 32, 33, 40, 47, 60, 107, 117, 226, 228, 246, 271))
+def test_앞_결과의_두_표_가운데_하나라도_없거나_망가졌으면_원본만으로_새로_만든다(monkeypatch, broken, code):
+    # given
+    built, seen, asked = full_with_failing_table(monkeypatch, broken, f"received ClickHouse error code {code}")
+
+    # when
+    result = publish(asked, payment_connection(), full=True)
+
+    # then
+    assert result.result_no == READ_AT + 5
+    assert seen == [(None, True)]
+    assert built == [(table.name, READ_AT + 5) for table in PAYMENT_TABLES]
+
+
+@pytest.mark.parametrize("message", ("error code 209", "error code 210", "error code 241", "error code 516", "연결 끊김"))
+def test_잠깐의_서버_오류면_앞_결과가_망가진_것으로_보지_않고_표를_만들지_않은_채_멈춘다(monkeypatch, message):
+    # given
+    client_table = PAYMENT_TABLES[-1].name
+    built, seen, asked = full_with_failing_table(monkeypatch, client_table, message)
+
+    # when
+    with pytest.raises(RuntimeError, match=message):
+        publish(asked, payment_connection(), full=True)
+
+    # then
+    assert (built, seen, asked.inserted) == ([], [], [])
+
+
+def test_앞_결과를_확인할_때_두_표의_모든_칸을_읽는다():
+    # given
+    asked = []
+    client = types.SimpleNamespace(query=asked.append)
+    base = PaymentResult(READ_AT, 7, READ_AT)
+
+    # when
+    result = sync_statistics.readable_result(client, base)
+
+    # then
+    assert result == base
+    assert asked == [
+        f"SELECT sum(cityHash64({', '.join(table.columns)})) FROM {table.name}_r7" for table in PAYMENT_TABLES
+    ]
+
+
+def full_with_failing_table(monkeypatch, broken, message):
+    built, _ = follow_payment(monkeypatch, PaymentResult(READ_AT - 60_000_000, 7, READ_AT - 60_000_000), {})
+    client, seen = RecordingClient(), []
+
+    def query(sql, parameters=None):
+        if sql.endswith(f" {broken}_r7"):
+            raise RuntimeError(message)
+        return types.SimpleNamespace(result_rows=[])
+
+    def payment_changes(connection, client, base, whole, *args):
+        seen.append((base, whole))
+        return {table.name: {} for table in PAYMENT_TABLES}
+
+    client.query = query
+    monkeypatch.setattr(sync_statistics, "payment_changes", payment_changes)
+    return built, seen, client
 
 
 class AnsweringClient(RecordingClient):

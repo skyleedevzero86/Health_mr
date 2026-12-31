@@ -77,8 +77,8 @@ class ManagementPortApplicationTest {
         HttpResponse<String> adminStatus = get(base + "/api/admin/ai/status");
 
         // then
-        assertThat(prometheus.statusCode()).isNotEqualTo(200);
-        assertThat(adminStatus.statusCode()).isIn(401, 403);
+        assertThat(prometheus.statusCode()).isEqualTo(401);
+        assertThat(adminStatus.statusCode()).isEqualTo(401);
     }
 
     private HttpResponse<String> get(String url) throws Exception {

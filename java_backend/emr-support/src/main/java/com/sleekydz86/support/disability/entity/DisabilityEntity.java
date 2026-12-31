@@ -1,5 +1,6 @@
 package com.sleekydz86.support.disability.entity;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import jakarta.persistence.*;
@@ -55,13 +56,13 @@ public class DisabilityEntity extends BaseEntity {
 
     private void validate(PatientEntity patientEntity, String disabilityGrade, Boolean needsAssistiveDevice) {
         if (patientEntity == null) {
-            throw new IllegalArgumentException("환자 정보는 필수입니다.");
+            throw new BusinessException("환자 정보는 필수입니다.");
         }
         if (disabilityGrade == null || disabilityGrade.isBlank()) {
-            throw new IllegalArgumentException("장애 등급은 필수입니다.");
+            throw new BusinessException("장애 등급은 필수입니다.");
         }
         if (!isValidGrade(disabilityGrade)) {
-            throw new IllegalArgumentException("유효하지 않은 장애 등급입니다: " + disabilityGrade);
+            throw new BusinessException("유효하지 않은 장애 등급입니다: " + disabilityGrade);
         }
     }
 
@@ -74,7 +75,7 @@ public class DisabilityEntity extends BaseEntity {
     public void updateInfo(String grade, String type) {
         if (grade != null && !grade.isBlank()) {
             if (!isValidGrade(grade)) {
-                throw new IllegalArgumentException("유효하지 않은 장애 등급입니다: " + grade);
+                throw new BusinessException("유효하지 않은 장애 등급입니다: " + grade);
             }
             this.disabilityGrade = grade;
         }

@@ -19,6 +19,7 @@ public record MedicalDocumentItem(
         MedicalDocumentState state,
         LocalDateTime signedAt,
         LocalDateTime endedAt,
-        String cancelReason
+        String cancelReason,
+        String issuerName
 ) {
 }

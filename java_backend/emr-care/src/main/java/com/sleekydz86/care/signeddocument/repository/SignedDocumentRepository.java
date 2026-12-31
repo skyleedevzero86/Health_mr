@@ -17,6 +17,9 @@ public interface SignedDocumentRepository extends JpaRepository<SignedDocumentEn
 
     Optional<SignedDocumentEntity> findBySignedIdAndInttCd(Long signedId, String inttCd);
 
+    @Query("SELECT d.documentKind FROM SignedDocument d WHERE d.signedId = :signedId AND d.inttCd = :inttCd")
+    Optional<SignedDocumentKind> findKind(@Param("signedId") Long signedId, @Param("inttCd") String inttCd);
+
     Optional<SignedDocumentEntity> findByActiveSource(String activeSource);
 
     List<SignedDocumentEntity> findByInttCdAndDocumentKindAndSourceIdOrderByVersionNoDesc(

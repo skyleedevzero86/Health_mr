@@ -64,12 +64,12 @@ public class InpatientStatisticsImportScheduler {
 
                 if ("LATEST_ONLY".equals(processingStrategy)) {
                     Path latestFile = matchingFiles.get(0);
-                    importService.importFromXls(latestFile.toString());
+                    importService.importFromXls(latestFile.toAbsolutePath().toString());
                     log.info("입원일수 통계 데이터 자동 임포트 완료: file={}", latestFile.getFileName());
                 } else if ("MERGE_ALL".equals(processingStrategy)) {
-                    for (Path file : matchingFiles) {
+                    for (Path file : matchingFiles.reversed()) {
                         try {
-                            importService.importFromXls(file.toString());
+                            importService.importFromXls(file.toAbsolutePath().toString());
                             log.info("입원일수 통계 데이터 임포트 완료: file={}", file.getFileName());
                         } catch (Exception e) {
                             log.error("파일 임포트 실패: file={}", file.getFileName(), e);

@@ -40,6 +40,10 @@ public class MedicalTypeEntity extends BaseEntity {
     @Column(name = "is_active", nullable = false)
     private Boolean isActive;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "coverage_kind", columnDefinition = "VARCHAR(20)")
+    private CoverageKind coverageKind;
+
     @Builder
     private MedicalTypeEntity(
             Long medicalTypeId,
@@ -99,6 +103,10 @@ public class MedicalTypeEntity extends BaseEntity {
             throw new IllegalArgumentException("진료 유형 코드는 필수입니다.");
         }
         this.medicalTypeCode = code;
+    }
+
+    public void updateCoverageKind(CoverageKind coverageKind) {
+        this.coverageKind = coverageKind;
     }
 
     public boolean isActive() {

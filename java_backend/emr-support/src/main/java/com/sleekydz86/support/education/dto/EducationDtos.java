@@ -20,19 +20,21 @@ public final class EducationDtos {
     public record RejectRequest(String reason) {
     }
 
-    public record CourseResponse(Long courseId, String title, boolean mandatory, LocalDate dueDate, String institutionCode) {
-        public static CourseResponse from(EducationCourseEntity c) {
-            return new CourseResponse(c.getCourseId(), c.getTitle(), c.isMandatory(), c.getDueDate(), c.getInttCd());
+    public record CourseResponse(Long courseId, String title, boolean mandatory, LocalDate dueDate, String institutionCode,
+                                 String institutionName) {
+        public static CourseResponse from(EducationCourseEntity c, String institutionName) {
+            return new CourseResponse(c.getCourseId(), c.getTitle(), c.isMandatory(), c.getDueDate(), c.getInttCd(),
+                    institutionName);
         }
     }
 
     public record RecordResponse(Long recordId, Long courseId, String courseTitle, Long userId, LocalDate completedDate,
                                  String content, String status, LocalDateTime reviewedAt, String rejectReason,
-                                 String institutionCode) {
-        public static RecordResponse from(EducationRecordEntity r) {
+                                 String institutionCode, String institutionName) {
+        public static RecordResponse from(EducationRecordEntity r, String institutionName) {
             return new RecordResponse(r.getRecordId(), r.getCourse().getCourseId(), r.getCourse().getTitle(),
                     r.getUserId(), r.getCompletedDate(), r.getContent(), r.getStatus().name(),
-                    r.getReviewedAt(), r.getRejectReason(), r.getInttCd());
+                    r.getReviewedAt(), r.getRejectReason(), r.getInttCd(), institutionName);
         }
     }
 }

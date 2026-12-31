@@ -89,6 +89,7 @@ class ConsentConfirmDocumentIsolationTest {
                 return files.containsKey(objectKey);
             }
         };
+        instanceRepository = mock(ConsentInstanceRepository.class);
         MedicalDocumentRepository documentRepository = mock(MedicalDocumentRepository.class);
         when(documentRepository.save(any())).thenAnswer(invocation -> {
             MedicalDocumentEntity document = invocation.getArgument(0);
@@ -96,6 +97,9 @@ class ConsentConfirmDocumentIsolationTest {
             documents.put(1L, document);
             return document;
         });
+        when(documentRepository.lockForChange(anyLong(), any(), any()))
+                .thenAnswer(invocation -> Optional.ofNullable(documents.get(invocation.<Long>getArgument(0)))
+                        .filter(document -> document.getInttCd().equals(invocation.getArgument(1))));
         DocumentVersionRepository versionRepository = mock(DocumentVersionRepository.class);
         when(versionRepository.save(any())).thenAnswer(invocation -> invocation.<DocumentVersionEntity>getArgument(0));
         PatientRepository patientRepository = mock(PatientRepository.class);
@@ -106,9 +110,7 @@ class ConsentConfirmDocumentIsolationTest {
         when(patientRepository.findByPatientNoAndInttCd(100L, "T002")).thenReturn(Optional.empty());
         when(patientRepository.findForNewRecord(100L, "T002")).thenReturn(Optional.empty());
         DocumentService documentService = new DocumentService(documentRepository, versionRepository, storage,
-                patientRepository, mock(TreatmentRepository.class), mock(AuditService.class));
-
-        instanceRepository = mock(ConsentInstanceRepository.class);
+                patientRepository, mock(TreatmentRepository.class), mock(AuditService.class), instanceRepository);
         ConsentInstanceEntity consent = mock(ConsentInstanceEntity.class);
         when(consent.getPatientNo()).thenReturn(100L);
         when(consent.getTemplateId()).thenReturn(1L);

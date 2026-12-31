@@ -14,6 +14,8 @@ import java.io.IOException;
 public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
     public static final String RETRY_AFTER_SECONDS = "5";
+    public static final String CHALLENGE = "Bearer";
+    private static final String INVALID_TOKEN = CHALLENGE + " error=\"invalid_token\"";
 
     private final JwtSendErrorService jwtSendErrorService;
 
@@ -24,6 +26,10 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
                 ? custom.getErrorCode() : ErrorCode.UNAUTHORIZED;
         if (errorCode == ErrorCode.TOKEN_CHECK_UNAVAILABLE) {
             response.setHeader(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
+        }
+        if (errorCode.getStatus() == HttpServletResponse.SC_UNAUTHORIZED) {
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE,
+                    authenticationException instanceof CustomAuthenticationException ? INVALID_TOKEN : CHALLENGE);
         }
         jwtSendErrorService.sendErrorResponseProcess(response, errorCode, errorCode.getStatus());
     }
