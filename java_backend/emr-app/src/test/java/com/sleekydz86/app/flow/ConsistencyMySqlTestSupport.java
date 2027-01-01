@@ -17,6 +17,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.Mockito;
+import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -93,7 +94,14 @@ abstract class ConsistencyMySqlTestSupport {
 
         @Bean
         StringRedisTemplate stringRedisTemplate() {
-            return Mockito.mock(StringRedisTemplate.class);
+            return Mockito.mock(StringRedisTemplate.class, call -> countsLoginAttempt(call)
+                    ? Long.valueOf(1) : Mockito.RETURNS_DEFAULTS.answer(call));
+        }
+
+        private static boolean countsLoginAttempt(InvocationOnMock call) {
+            return call.getMethod().getName().equals("execute") && call.getArguments().length > 1
+                    && call.getArgument(1) instanceof List<?> keys && !keys.isEmpty()
+                    && String.valueOf(keys.getFirst()).startsWith("failed_attempt:");
         }
     }
 

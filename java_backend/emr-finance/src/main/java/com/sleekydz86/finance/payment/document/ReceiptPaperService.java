@@ -44,7 +44,7 @@ public class ReceiptPaperService {
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("yyyyMM");
     private static final DateTimeFormatter ISSUED = DateTimeFormatter.ofPattern("yyyy년 M월 d일");
     private static final String OTHER = "기타";
-    private static final List<Integer> BODY = List.of(26, 98, 56, 56, 56, 30, 36, 96, 56);
+    private static final List<Integer> BODY = List.of(24, 104, 58, 58, 58, 26, 34, 90, 58);
     private static final List<Integer> SIX = List.of(80, 110, 60, 100, 60, 100);
 
     public record Paper(byte[] content, String name) {

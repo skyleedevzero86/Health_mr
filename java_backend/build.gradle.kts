@@ -41,9 +41,16 @@ subprojects {
     val migrationSqlReaders = setOf("emr-app", "emr-care", "emr-clinical", "emr-core", "emr-fhir", "emr-finance", "emr-support")
     val clickHouseSqlReaders = setOf("emr-clinical")
     val moduleBoundaryReaders = setOf("emr-app")
+    val consentFont = rootProject.file("emr-care/src/main/resources/fonts/NanumGothic-Regular.ttf")
 
     tasks.withType<Test>().configureEach {
         testSecrets.forEach { (name, value) -> environment(name, value) }
+        if (project.name != "emr-care" && consentFont.isFile) {
+            systemProperty("consent.pdf.font-path", consentFont.absolutePath)
+        }
+        if (project.name == "emr-app" && name == "test") {
+            setForkEvery(1)
+        }
         listOf("DUR_REAL_DIR", "COMPAT_GENERATE", "SQLTUNE_ANOMALY").forEach { name ->
             inputs.property("env.$name", providers.environmentVariable(name).orElse(""))
         }

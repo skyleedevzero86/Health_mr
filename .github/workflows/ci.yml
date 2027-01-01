@@ -116,6 +116,21 @@ jobs:
           printf 'FROM scratch\nCOPY minio /minio\nENV HOME=/\nVOLUME /data\nENTRYPOINT ["/minio"]\nLABEL minio.sha256=%s\n' "$MINIO_SHA256" > Dockerfile
           docker build -t "$image" .
           docker events --filter "image=$image" --filter event=start --filter event=pull --format '{{.Action}} {{index .Actor.Attributes "minio.sha256"}}' > "$RUNNER_TEMP/minio-events" 2>&1 < /dev/null &
+      - name: MinIO for the storage test
+        if: ${{ !cancelled() && steps.minio.outcome == 'success' }}
+        run: |
+          user="ci-$(openssl rand -hex 8)"
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          mkdir -p "$RUNNER_TEMP/minio-data"
+          MINIO_ROOT_USER="$user" MINIO_ROOT_PASSWORD="$password" nohup "$RUNNER_TEMP/minio/image/minio" server --address 127.0.0.1:9000 "$RUNNER_TEMP/minio-data" > "$RUNNER_TEMP/minio-server.log" 2>&1 < /dev/null &
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:9000/minio/health/live
+          {
+            echo "HM_TEST_MINIO_DIRECT=true"
+            echo "HM_TEST_MINIO_ENDPOINT=http://127.0.0.1:9000"
+            echo "HM_TEST_MINIO_USER=$user"
+            echo "HM_TEST_MINIO_PASSWORD=$password"
+          } >> "$GITHUB_ENV"
       - name: Regular regression tests
         if: ${{ !cancelled() && steps.minio.outcome != 'skipped' }}
         env:

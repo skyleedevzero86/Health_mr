@@ -19,7 +19,7 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.support.EncodedResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -44,7 +44,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -116,13 +115,14 @@ class StaffSignatureMySqlTest extends ConsistencyMySqlTestSupport {
     @SuppressWarnings("unchecked")
     void wrongPasswordStoresNothing() {
         // given
-        ValueOperations<String, String> attempts = mock(ValueOperations.class);
-        when(loginAttempts.opsForValue()).thenReturn(attempts);
         SignatureRegisterRequest wrong = new SignatureRegisterRequest(SignatureMethod.DRAW, png(20), "Wrong!2345");
 
         // when then
         assertThatThrownBy(() -> signatureService.register(doctor(), wrong)).isInstanceOf(BusinessException.class);
-        verify(attempts).set("failed_attempt:doctor-" + HOME, "1", 1, TimeUnit.HOURS);
+        String loginId = "doctor-" + HOME;
+        verify(loginAttempts).execute(any(RedisScript.class),
+                eq(List.of("failed_attempt:" + loginId, "locked_account:" + loginId, "running_attempt:" + loginId)),
+                eq("5"), eq(String.valueOf(TimeUnit.HOURS.toMillis(1))), eq("1800000"));
         verify(documentObjectStorage, never()).put(anyString(), any(), anyString());
         assertThat(count()).isZero();
     }
