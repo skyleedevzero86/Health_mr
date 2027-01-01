@@ -14,7 +14,7 @@ public record PaperSheet(String title, String number, Style style, List<Block> b
     public static final String IMAGE_SIGNATURE_NOTE = "이 서명은 그림으로 넣은 것이며 인증서로 만든 전자서명이 아닙니다.";
     public static final String COPY_NOTE = "편집할 수 있는 사본입니다. 서명은 없으며 발급 원본은 병원이 보관한 PDF 입니다.";
 
-    public enum Style { PRESCRIPTION, OPINION, STATEMENT }
+    public enum Style { PRESCRIPTION, OPINION, STATEMENT, RECEIPT }
 
     public enum Kind { LABEL, VALUE, PLAIN, SIGNATURE, ISSUED }
 

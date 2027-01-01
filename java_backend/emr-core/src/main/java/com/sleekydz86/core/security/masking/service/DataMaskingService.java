@@ -1,5 +1,6 @@
 package com.sleekydz86.core.security.masking.service;
 
+import com.sleekydz86.core.security.encryption.UnreadableValue;
 import com.sleekydz86.core.security.masking.annotation.Sensitive;
 import com.sleekydz86.core.security.masking.util.DataMaskingUtil;
 import org.springframework.stereotype.Service;
@@ -182,6 +183,9 @@ public class DataMaskingService {
     }
 
     private String maskValue(String value, Sensitive.MaskingType type) {
+        if (UnreadableValue.is(value)) {
+            return value;
+        }
         return switch (type) {
             case RRN -> DataMaskingUtil.maskRRN(value);
             case PHONE -> DataMaskingUtil.maskPhone(value);

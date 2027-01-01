@@ -1,10 +1,13 @@
 package com.sleekydz86.emrclinical.prescription.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.domain.common.tenant.MedicalActGuard;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
+import com.sleekydz86.domain.common.page.RowChunks;
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -15,6 +18,7 @@ import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionItemR
 import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionResponse;
 import com.sleekydz86.emrclinical.prescription.api.dto.DrugInfoItemResponse;
 import com.sleekydz86.emrclinical.prescription.dto.PrescriptionCreateRequest;
+import com.sleekydz86.emrclinical.prescription.dto.PrescriptionExportRow;
 import com.sleekydz86.emrclinical.prescription.dto.PrescriptionItemCreateRequest;
 import com.sleekydz86.emrclinical.prescription.dto.PrescriptionUpdateRequest;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
@@ -31,6 +35,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import com.sleekydz86.core.audit.service.AuditService;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -45,6 +50,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 @Slf4j
 @Service
@@ -86,7 +92,8 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     @Transactional
     public List<PrescriptionEntity> readPrescriptionsByTreatmentId(Long userId, Long treatmentId, String reason) {
-        List<PrescriptionEntity> prescriptions = prescriptionRepository.findListByTreatmentIdAndInttCd(treatmentId, TenantContext.requireTenantId());
+        List<PrescriptionEntity> prescriptions = withDetails(
+                prescriptionRepository.findListByTreatmentIdAndInttCd(treatmentId, TenantContext.requireTenantId()));
         if (prescriptions.isEmpty()) {
             throw new NotFoundException("해당 진료에 대한 처방을 찾을 수 없습니다. TreatmentId: " + treatmentId);
         }
@@ -144,25 +151,52 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
     }
 
     @Transactional
-    public List<PrescriptionEntity> readPrescriptionsForExport(
-            Long userId, Long patientNo, Long doctorId, LocalDate startDate, LocalDate endDate, String reason) {
-        List<PrescriptionEntity> prescriptions;
+    public void exportPrescriptions(Long userId, Long patientNo, Long doctorId, LocalDate startDate, LocalDate endDate,
+                                    String reason, Consumer<PrescriptionExportRow> sink) {
         String target;
         if (patientNo != null) {
-            prescriptions = getPrescriptionsByPatientNo(patientNo, Pageable.unpaged()).getContent();
+            patientService.getPatientInInstitution(patientNo);
+            exportRows(patientNo, null, sink);
             target = "export:patient:" + patientNo;
         } else if (doctorId != null) {
-            prescriptions = getPrescriptionsByDoctor(doctorId, Pageable.unpaged()).getContent();
+            userService.getUserInInstitution(doctorId);
+            exportRows(null, doctorId, sink);
             target = "export:doctor:" + doctorId;
         } else if (startDate != null && endDate != null) {
-            prescriptions = getPrescriptionsByDateRange(startDate, endDate);
+            String institution = TenantContext.requireTenantId();
+            LocalDateTime end = DayEnd.of(endDate);
+            RowChunks.forEach(last -> prescriptionRepository.findExportRowsByPeriod(institution,
+                    last == null ? startDate.atStartOfDay() : last.prescriptionDate(), end,
+                    last == null ? 0L : last.prescriptionId(), Limit.of(RowChunks.SIZE)), sink);
             target = "export:date-range:" + startDate + "~" + endDate;
         } else {
-            prescriptions = getAllPrescriptions(Pageable.unpaged()).getContent();
+            exportRows(null, null, sink);
             target = "export:all";
         }
         auditService.logRead(userId, "Prescription", target, reason);
+    }
+
+    private void exportRows(Long patientNo, Long doctorId, Consumer<PrescriptionExportRow> sink) {
+        String institution = TenantContext.requireTenantId();
+        RowChunks.forEach(last -> prescriptionRepository.findExportRows(institution, patientNo, doctorId,
+                last == null ? 0L : last.prescriptionId(), Limit.of(RowChunks.SIZE)), sink);
+    }
+
+    private Page<PrescriptionEntity> withDetails(Page<PrescriptionEntity> page) {
+        withDetails(page.getContent());
+        return page;
+    }
+
+    private List<PrescriptionEntity> withDetails(List<PrescriptionEntity> prescriptions) {
+        RowChunks.split(prescriptions.stream().map(PrescriptionEntity::getPrescriptionId).toList(), ids -> {
+            prescriptionRepository.loadPeople(ids);
+            prescriptionRepository.loadItems(ids);
+        });
         return prescriptions;
+    }
+
+    private static Pageable stable(Pageable pageable) {
+        return StablePage.of(pageable, PrescriptionEntity.class, "prescriptionId");
     }
 
     public PrescriptionEntity getPrescriptionById(Long prescriptionId) {
@@ -178,34 +212,34 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     public Page<PrescriptionEntity> getPrescriptionsByPatientNo(Long patientNo, Pageable pageable) {
         patientService.getPatientInInstitution(patientNo);
-        return prescriptionRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable);
+        return withDetails(prescriptionRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public Page<PrescriptionEntity> getPrescriptionsByDoctor(Long doctorId, Pageable pageable) {
         userService.getUserInInstitution(doctorId);
-        return prescriptionRepository.findByDoctorIdAndInttCd(doctorId, TenantContext.requireTenantId(), pageable);
+        return withDetails(prescriptionRepository.findByDoctorIdAndInttCd(doctorId, TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public Page<PrescriptionEntity> getPrescriptionsByStatus(PrescriptionStatus status, Pageable pageable) {
-        return prescriptionRepository.findByPrescriptionStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
+        return withDetails(prescriptionRepository.findByPrescriptionStatusAndInttCd(status, TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public Page<PrescriptionEntity> getPrescriptionsByType(PrescriptionType type, Pageable pageable) {
-        return prescriptionRepository.findByPrescriptionTypeAndInttCd(type, TenantContext.requireTenantId(), pageable);
+        return withDetails(prescriptionRepository.findByPrescriptionTypeAndInttCd(type, TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public Page<PrescriptionEntity> getAllPrescriptions(Pageable pageable) {
-        return prescriptionRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
+        return withDetails(prescriptionRepository.findByInttCd(TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public List<PrescriptionEntity> getPrescriptionsByDateRange(LocalDate start, LocalDate end) {
         LocalDateTime startDateTime = start.atStartOfDay();
-        LocalDateTime endDateTime = end.atTime(23, 59, 59);
-        return prescriptionRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId());
+        LocalDateTime endDateTime = DayEnd.of(end);
+        return withDetails(prescriptionRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId()));
     }
 
     public List<PrescriptionEntity> getTodayPrescriptions() {
-        return prescriptionRepository.findByPeriodAndInttCd(LocalDate.now().atStartOfDay(), LocalDate.now().atTime(23, 59, 59), TenantContext.requireTenantId());
+        return withDetails(prescriptionRepository.findByPeriodAndInttCd(LocalDate.now().atStartOfDay(), DayEnd.of(LocalDate.now()), TenantContext.requireTenantId()));
     }
 
     @Transactional(propagation = Propagation.SUPPORTS)

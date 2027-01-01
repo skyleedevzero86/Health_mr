@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.repository;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.querydsl.core.BooleanBuilder;
 import com.querydsl.jpa.impl.JPAQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -147,7 +148,7 @@ public class TreatmentRepositoryImpl implements TreatmentRepositoryCustom {
     @Override
     public List<TreatmentEntity> findTodayTreatments(LocalDate date) {
         LocalDateTime startOfDay = date.atStartOfDay();
-        LocalDateTime endOfDay = date.atTime(23, 59, 59);
+        LocalDateTime endOfDay = DayEnd.of(date);
 
         return queryFactory
                 .selectFrom(treatment)

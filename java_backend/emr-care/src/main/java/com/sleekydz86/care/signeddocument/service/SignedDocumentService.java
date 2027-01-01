@@ -19,6 +19,7 @@ import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
+import com.sleekydz86.core.common.exception.custom.ValidationException;
 import com.sleekydz86.core.file.document.DocumentExporter;
 import com.sleekydz86.core.file.document.DocumentFormat;
 import com.sleekydz86.core.file.document.PaperPdf;
@@ -167,10 +168,13 @@ public class SignedDocumentService {
     }
 
     public FileContent file(Long userId, Long signedId, DocumentFormat format) {
+        if (format != DocumentFormat.PDF) {
+            throw new ValidationException("환자에게 드리는 문서는 PDF 로만 받을 수 있습니다.");
+        }
         SignedDocumentEntity document = readable(userId, signedId);
         byte[] content = verified(file(document, format));
         transaction.executeWithoutResult(status -> recordPrint(userId, document, format));
-        String name = printName(document) + (format == DocumentFormat.PDF ? "" : "_편집용사본");
+        String name = printName(document);
         printLog.recordFile(name, format.extension());
         return new FileContent(content, format, name + "." + format.extension());
     }

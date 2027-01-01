@@ -1,5 +1,7 @@
 package com.sleekydz86.domain.patient.entity;
 
+import com.sleekydz86.core.common.exception.custom.BusinessException;
+import com.sleekydz86.core.security.encryption.UnreadableValue;
 import com.sleekydz86.core.security.encryption.PassportEncryptedConverter;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.domain.common.valueobject.Email;
@@ -13,9 +15,11 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import java.time.LocalDate;
 
 @Entity(name = "Patient")
+@DynamicUpdate
 @EntityListeners(PatientBlindIndexListener.class)
 @Table(uniqueConstraints = {
         @UniqueConstraint(name = PatientEntity.RRN_HMAC_UNIQUE, columnNames = "rrn_hmac")
@@ -173,6 +177,9 @@ public class PatientEntity extends BaseEntity {
     }
 
     public void setForeign(boolean isForeign) {
+        if (!isForeign && UnreadableValue.is(patientPassport)) {
+            throw new BusinessException("여권번호를 해독할 수 없는 환자입니다. 여권을 확인해 복구한 뒤 외국인 표시를 바꿔 주세요.");
+        }
         this.isForeign = isForeign;
         if (!isForeign) {
             this.patientPassport = null;

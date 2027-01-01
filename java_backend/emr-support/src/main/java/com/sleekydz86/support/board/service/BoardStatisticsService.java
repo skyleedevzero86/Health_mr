@@ -1,5 +1,6 @@
 package com.sleekydz86.support.board.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.domain.permission.OperationPermissionGate;
 import com.sleekydz86.domain.permission.OperationPermission;
 import com.sleekydz86.domain.user.entity.UserEntity;
@@ -54,7 +55,7 @@ public class BoardStatisticsService {
 
     public BoardStatisticsResponse getDailyStatistics(LocalDate date, Long viewerId) {
         LocalDateTime start = date.atStartOfDay();
-        LocalDateTime end = date.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(date);
 
         List<BoardEntity> boards = visibleBoards(viewerId).stream()
                 .filter(board -> !board.getCreatedAt().isBefore(start) && !board.getCreatedAt().isAfter(end))
@@ -65,7 +66,7 @@ public class BoardStatisticsService {
 
     public BoardStatisticsResponse getWeeklyStatistics(LocalDate startDate, LocalDate endDate, Long viewerId) {
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<BoardEntity> boards = visibleBoards(viewerId).stream()
                 .filter(board -> !board.getCreatedAt().isBefore(start) && !board.getCreatedAt().isAfter(end))
@@ -78,7 +79,7 @@ public class BoardStatisticsService {
         LocalDate startDate = LocalDate.of(year, month, 1);
         LocalDate endDate = startDate.withDayOfMonth(startDate.lengthOfMonth());
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<BoardEntity> boards = visibleBoards(viewerId).stream()
                 .filter(board -> !board.getCreatedAt().isBefore(start) && !board.getCreatedAt().isAfter(end))
@@ -92,7 +93,7 @@ public class BoardStatisticsService {
                 .orElseThrow(() -> new RuntimeException("사용자를 찾을 수 없습니다."));
 
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
-        LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
+        LocalDateTime end = endDate != null ? DayEnd.of(endDate) : LocalDateTime.now();
 
         List<BoardEntity> boards = visibleBoards(userId).stream()
                 .filter(board -> board.isWrittenBy(userId))
@@ -109,7 +110,7 @@ public class BoardStatisticsService {
         permissions.require(viewerId, OperationPermission.STATISTICS_VIEW);
 
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
-        LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
+        LocalDateTime end = endDate != null ? DayEnd.of(endDate) : LocalDateTime.now();
 
         List<BoardEntity> boards = visibleBoards(viewerId).stream()
                 .filter(board -> !board.getCreatedAt().isBefore(start) && !board.getCreatedAt().isAfter(end))

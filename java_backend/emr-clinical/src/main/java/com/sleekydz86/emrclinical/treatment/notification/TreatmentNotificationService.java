@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.notification;
 
+import com.sleekydz86.core.security.encryption.UnreadableValue;
 import com.sleekydz86.core.notification.service.NotificationService;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
@@ -31,7 +32,7 @@ public class TreatmentNotificationService {
 
             String patientEmail = null;
             if (treatment.getCheckInEntity() != null && treatment.getCheckInEntity().getPatientEntity() != null) {
-                patientEmail = treatment.getCheckInEntity().getPatientEntity().getPatientEmailValue();
+                patientEmail = UnreadableValue.orNull(treatment.getCheckInEntity().getPatientEntity().getPatientEmailValue());
             }
 
             if (patientEmail == null || patientEmail.isBlank()) {

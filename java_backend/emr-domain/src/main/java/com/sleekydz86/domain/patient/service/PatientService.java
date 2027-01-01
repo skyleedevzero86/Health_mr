@@ -1,5 +1,7 @@
 package com.sleekydz86.domain.patient.service;
 
+import com.sleekydz86.core.security.encryption.UnreadableValue;
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.audit.service.ChangedFields;
 import com.sleekydz86.core.clinical.PatientRecordGuard;
@@ -146,7 +148,7 @@ public class PatientService implements BaseService<PatientEntity, Long> {
     }
 
     public Page<PatientEntity> getAllPatients(Pageable pageable) {
-        return patientRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
+        return patientRepository.findByInttCd(TenantContext.requireTenantId(), StablePage.of(pageable, PatientEntity.class, "patientNo.value"));
     }
 
     public List<PatientEntity> getRecentPatients(int days) {
@@ -156,9 +158,13 @@ public class PatientService implements BaseService<PatientEntity, Long> {
     }
 
     public String findPatientRrnByPatientNo(Long patientNo) {
-        return patientRepository.findByPatientNo(patientNo)
+        String rrn = patientRepository.findByPatientNo(patientNo)
                 .map(PatientEntity::getPatientRrnValue)
                 .orElseThrow(() -> new NotFoundException("해당 환자의 주민번호를 찾을 수 없습니다. patientNo: " + patientNo));
+        if (UnreadableValue.is(rrn)) {
+            throw new BusinessException("주민등록번호를 해독할 수 없어 진행하지 않습니다. 신분증을 확인해 복구한 뒤 다시 시도해 주세요.");
+        }
+        return rrn;
     }
 
     @Transactional

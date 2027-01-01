@@ -17,7 +17,6 @@ import com.sleekydz86.finance.payment.dto.PaymentResponse;
 import com.sleekydz86.finance.payment.dto.PaymentUpdateRequest;
 import com.sleekydz86.finance.payment.dto.PeriodPaymentStatistics;
 import com.sleekydz86.finance.payment.dto.UnpaidPaymentStatistics;
-import com.sleekydz86.finance.payment.entity.PaymentEntity;
 import com.sleekydz86.finance.payment.exception.PaymentAmountCheckException;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.payment.service.PaymentRegistrationService;
@@ -361,8 +360,6 @@ public class PaymentController {
             @RequestParam(required = false) PaymentStatus status,
             HttpServletResponse response) throws IOException {
 
-        List<PaymentEntity> payments = paymentService.readPaymentsForExport(userId, startDate, endDate, status, reason);
-
         List<String> headers = List.of(
                 "결제ID",
                 "환자번호",
@@ -378,26 +375,23 @@ public class PaymentController {
                 "결제일시"
         );
 
-        List<Map<String, Object>> data = payments.stream()
-                .map(payment -> {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("결제ID", payment.getPaymentId());
-                    row.put("환자번호", payment.getPatientEntity() != null ? payment.getPatientEntity().getPatientNo() : "");
-                    row.put("환자명", payment.getPatientEntity() != null ? payment.getPatientEntity().getPatientName() : "");
-                    row.put("진료ID", payment.getTreatmentEntity() != null ? payment.getTreatmentEntity().getTreatmentId() : "");
-                    row.put("결제상태", payment.getPaymentStatus() != null ? payment.getPaymentStatus().name() : "");
-                    row.put("총금액", payment.getPaymentTotalAmount() != null ? payment.getPaymentTotalAmount() : 0);
-                    row.put("본인부담금", payment.getPaymentSelfPay() != null ? payment.getPaymentSelfPay() : "");
-                    row.put("보험금", payment.getPaymentInsuranceMoney() != null ? payment.getPaymentInsuranceMoney() : "");
-                    row.put("현재수납금", payment.getPaymentCurrentMoney() != null ? payment.getPaymentCurrentMoney() : 0);
-                    row.put("잔여수납금", payment.getPaymentRemainMoney() != null ? payment.getPaymentRemainMoney() : "");
-                    row.put("결제수단", payment.getPaymentMethod() != null ? payment.getPaymentMethod().name() : "");
-                    row.put("결제일시", payment.getPaymentDate() != null ? payment.getPaymentDate().toString() : "");
-                    return row;
-                })
-                .toList();
-
         String filename = "payments_" + LocalDate.now() + ".xlsx";
-        excelExportService.exportToExcel(headers, data, filename, response);
+        excelExportService.exportRows(headers, sink -> paymentService.exportPayments(
+                userId, startDate, endDate, status, reason, payment -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("결제ID", payment.paymentId());
+                    row.put("환자번호", payment.patientNo());
+                    row.put("환자명", payment.patientName());
+                    row.put("진료ID", payment.treatmentId());
+                    row.put("결제상태", payment.status() != null ? payment.status().name() : "");
+                    row.put("총금액", payment.totalAmount() != null ? payment.totalAmount() : 0);
+                    row.put("본인부담금", payment.selfPay() != null ? payment.selfPay() : "");
+                    row.put("보험금", payment.insuranceMoney() != null ? payment.insuranceMoney() : "");
+                    row.put("현재수납금", payment.currentMoney() != null ? payment.currentMoney() : 0);
+                    row.put("잔여수납금", payment.remainMoney() != null ? payment.remainMoney() : "");
+                    row.put("결제수단", payment.method() != null ? payment.method().name() : "");
+                    row.put("결제일시", payment.paymentDate() != null ? payment.paymentDate().toString() : "");
+                    sink.accept(row);
+                }), filename, response);
     }
 }

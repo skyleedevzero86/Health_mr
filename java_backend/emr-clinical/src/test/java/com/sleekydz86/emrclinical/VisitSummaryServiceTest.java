@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.user.entity.UserEntity;
 import com.sleekydz86.domain.user.type.RoleType;
@@ -62,7 +63,7 @@ class VisitSummaryServiceTest {
                 checkIn(CheckInStatus.COMPLETED, RoleType.DOCTOR),
                 checkIn(CheckInStatus.CANCELLED, null));
         when(checkIns.findByDayAndInttCd(day, "T001")).thenReturn(rows);
-        when(reservations.countByPeriodAndInttCd(day.atStartOfDay(), day.atTime(23, 59, 59), "T001",
+        when(reservations.countByPeriodAndInttCd(day.atStartOfDay(), DayEnd.of(day), "T001",
                 ReservationStatus.CANCELLED)).thenReturn(7L);
 
         // when

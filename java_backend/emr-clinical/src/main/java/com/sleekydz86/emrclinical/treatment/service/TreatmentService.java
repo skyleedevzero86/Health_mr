@@ -1,6 +1,10 @@
 package com.sleekydz86.emrclinical.treatment.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
+import com.sleekydz86.domain.common.page.RowChunks;
+import com.sleekydz86.domain.common.page.StablePage;
+import com.sleekydz86.emrclinical.treatment.dto.TreatmentExportRow;
 import com.sleekydz86.domain.common.tenant.CancelReason;
 import com.sleekydz86.domain.common.tenant.MedicalActGuard;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -47,6 +51,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import com.sleekydz86.core.audit.service.AuditService;
 import org.springframework.data.domain.Pageable;
@@ -55,6 +60,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.function.Consumer;
 
 @Service
 @RequiredArgsConstructor
@@ -242,25 +248,31 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     }
 
     @Transactional
-    public List<TreatmentEntity> readTreatmentsForExport(
-            Long userId, Long patientNo, Long doctorId, LocalDate startDate, LocalDate endDate, String reason) {
-        List<TreatmentEntity> treatments;
+    public void exportTreatments(Long userId, Long patientNo, Long doctorId, LocalDate startDate, LocalDate endDate,
+                                 String reason, Consumer<TreatmentExportRow> sink) {
         String target;
         if (patientNo != null) {
-            treatments = getTreatmentsByPatientNo(patientNo, Pageable.unpaged()).getContent();
+            patientService.getPatientInInstitution(patientNo);
+            exportRows(patientNo, null, null, null, sink);
             target = "export:patient:" + patientNo;
         } else if (doctorId != null) {
-            treatments = getTreatmentsByDoctor(doctorId, Pageable.unpaged()).getContent();
+            userService.getUserInInstitution(doctorId);
+            exportRows(null, doctorId, null, null, sink);
             target = "export:doctor:" + doctorId;
         } else if (startDate != null && endDate != null) {
-            treatments = getTreatmentsByDateRange(startDate, endDate);
+            exportRows(null, null, startDate.atStartOfDay(), DayEnd.of(endDate), sink);
             target = "export:date-range:" + startDate + "~" + endDate;
         } else {
-            treatments = getAllTreatments(Pageable.unpaged()).getContent();
+            exportRows(null, null, null, null, sink);
             target = "export:all";
         }
         auditService.logRead(userId, "Treatment", target, reason);
-        return treatments;
+    }
+
+    private void exportRows(Long patientNo, Long doctorId, LocalDateTime start, LocalDateTime end, Consumer<TreatmentExportRow> sink) {
+        String institution = TenantContext.requireTenantId();
+        RowChunks.forEach(last -> treatmentRepository.findExportRows(institution, patientNo, doctorId, start, end,
+                last == null ? 0L : last.treatmentId(), Limit.of(RowChunks.SIZE)), sink);
     }
 
     public TreatmentEntity getTreatmentById(Long treatmentId) {
@@ -276,32 +288,32 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     public Page<TreatmentEntity> getTreatmentsByPatientNo(Long patientNo, Pageable pageable) {
 
         patientService.getPatientInInstitution(patientNo);
-        return treatmentRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable);
+        return withPeople(treatmentRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public Page<TreatmentEntity> getTreatmentsByDoctor(Long doctorId, Pageable pageable) {
 
         userService.getUserInInstitution(doctorId);
-        return treatmentRepository.findByDoctorIdAndInttCd(doctorId, TenantContext.requireTenantId(), pageable);
+        return withPeople(treatmentRepository.findByDoctorIdAndInttCd(doctorId, TenantContext.requireTenantId(), stable(pageable)));
     }
 
 
     public Page<TreatmentEntity> getTreatmentsByType(TreatmentType type, Pageable pageable) {
-        return treatmentRepository.findByTreatmentTypeAndInttCd(type, TenantContext.requireTenantId(), pageable);
+        return withPeople(treatmentRepository.findByTreatmentTypeAndInttCd(type, TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public Page<TreatmentEntity> getTreatmentsByStatus(TreatmentStatus status, Pageable pageable) {
-        return treatmentRepository.findByTreatmentStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
+        return withPeople(treatmentRepository.findByTreatmentStatusAndInttCd(status, TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public List<TreatmentEntity> getTreatmentsByDateRange(LocalDate start, LocalDate end) {
         LocalDateTime startDateTime = start.atStartOfDay();
-        LocalDateTime endDateTime = end.atTime(23, 59, 59);
-        return treatmentRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId());
+        LocalDateTime endDateTime = DayEnd.of(end);
+        return withPeople(treatmentRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId()));
     }
 
     public List<TreatmentEntity> getTodayTreatments() {
-        return treatmentRepository.findByPeriodAndInttCd(LocalDate.now().atStartOfDay(), LocalDate.now().atTime(23, 59, 59), TenantContext.requireTenantId());
+        return withPeople(treatmentRepository.findByPeriodAndInttCd(LocalDate.now().atStartOfDay(), DayEnd.of(LocalDate.now()), TenantContext.requireTenantId()));
     }
 
     public TreatmentEntity getTreatmentByCheckInId(Long checkInId) {
@@ -312,8 +324,22 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         return treatments.get(0);
     }
 
+    private Page<TreatmentEntity> withPeople(Page<TreatmentEntity> page) {
+        withPeople(page.getContent());
+        return page;
+    }
+
+    private List<TreatmentEntity> withPeople(List<TreatmentEntity> treatments) {
+        RowChunks.split(treatments.stream().map(TreatmentEntity::getTreatmentId).toList(), treatmentRepository::loadPeople);
+        return treatments;
+    }
+
+    private static Pageable stable(Pageable pageable) {
+        return StablePage.of(pageable, TreatmentEntity.class, "treatmentId");
+    }
+
     public Page<TreatmentEntity> getAllTreatments(Pageable pageable) {
-        return treatmentRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
+        return withPeople(treatmentRepository.findByInttCd(TenantContext.requireTenantId(), stable(pageable)));
     }
     public boolean isDoctor(Long userId) {
         return userService.getUserById(userId).getRole() == com.sleekydz86.domain.user.type.RoleType.DOCTOR;

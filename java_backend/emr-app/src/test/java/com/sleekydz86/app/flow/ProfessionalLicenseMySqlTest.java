@@ -425,7 +425,7 @@ class ProfessionalLicenseMySqlTest extends ConsistencyMySqlTestSupport {
     }
 
     @Test
-    @DisplayName("한 병원에서 휴직하고 다른 병원에서 퇴직한 의사를 휴직한 병원에서도 퇴직 처리하면 계정이 퇴직된다")
+    @DisplayName("한 병원에서 휴직하고 다른 병원에서 퇴직한 의사를 휴직한 병원에서도 퇴직 처리하면 계정은 퇴직되고 두 병원의 정지는 남는다")
     void retiringFromBothHospitalsRetiresAccount() {
         // given
         worksInBoth();
@@ -440,7 +440,8 @@ class ProfessionalLicenseMySqlTest extends ConsistencyMySqlTestSupport {
 
         // then
         assertThat(jdbc.queryForObject("SELECT account_status FROM `user` WHERE id = ?", String.class, doctor)).isEqualTo("RETIRED");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM account_suspension WHERE user_id = ? AND active_owner IS NOT NULL", Integer.class, doctor)).isZero();
+        assertThat(jdbc.queryForList("SELECT intt_cd FROM account_suspension WHERE user_id = ? AND active_owner IS NOT NULL", String.class, doctor))
+                .containsExactlyInAnyOrder(HOME, OTHER);
         assertThat(activeInstitutions("staff_signature", "active_owner IS NOT NULL")).isEmpty();
         assertThat(activeInstitutions("finance_permission_grant", "active_marker = 1")).isEmpty();
     }

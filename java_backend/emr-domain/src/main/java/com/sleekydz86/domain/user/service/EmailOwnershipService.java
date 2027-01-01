@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.user.service;
 
+import com.sleekydz86.core.security.encryption.UnreadableValue;
 import com.sleekydz86.core.audit.service.AuditHistoryService;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
@@ -56,10 +57,10 @@ public class EmailOwnershipService {
     }
 
     public void notifyPrevious(Email previous) {
-        if (previous == null) {
+        String address = previous == null ? null : UnreadableValue.orNull(previous.getValue());
+        if (address == null) {
             return;
         }
-        String address = previous.getValue();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {

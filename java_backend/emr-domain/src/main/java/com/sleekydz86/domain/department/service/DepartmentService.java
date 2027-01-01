@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.department.service;
 
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.domain.common.service.BaseService;
@@ -41,7 +42,7 @@ public class DepartmentService implements BaseService<DepartmentEntity, Long> {
     }
 
     public Page<DepartmentEntity> getAllDepartments(Pageable pageable) {
-        return departmentRepository.findAll(pageable);
+        return departmentRepository.findAll(StablePage.of(pageable, DepartmentEntity.class, "id"));
     }
 
     public List<DepartmentEntity> getDepartmentsByType(DepartmentType type) {

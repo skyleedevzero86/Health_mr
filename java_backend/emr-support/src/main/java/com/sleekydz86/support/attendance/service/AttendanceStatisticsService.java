@@ -1,5 +1,6 @@
 package com.sleekydz86.support.attendance.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.domain.permission.OperationPermissionGate;
 import com.sleekydz86.domain.permission.OperationPermission;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -35,7 +36,7 @@ public class AttendanceStatisticsService {
     public AttendanceStatisticsResponse getDailyStatistics(Long actorId, LocalDate date) {
         permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
         LocalDateTime start = date.atStartOfDay();
-        LocalDateTime end = date.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(date);
 
         List<AttendanceEntity> attendances = attendanceRepository
                 .findByAttendanceTime_ValueBetweenAndInttCd(start, WorkShift.latestEnd(end), TenantContext.requireTenantId());
@@ -46,7 +47,7 @@ public class AttendanceStatisticsService {
     public AttendanceStatisticsResponse getWeeklyStatistics(Long actorId, LocalDate startDate, LocalDate endDate) {
         permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<AttendanceEntity> attendances = attendanceRepository
                 .findByAttendanceTime_ValueBetweenAndInttCd(start, WorkShift.latestEnd(end), TenantContext.requireTenantId());
@@ -59,7 +60,7 @@ public class AttendanceStatisticsService {
         LocalDate startDate = LocalDate.of(year, month, 1);
         LocalDate endDate = startDate.withDayOfMonth(startDate.lengthOfMonth());
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<AttendanceEntity> attendances = attendanceRepository
                 .findByAttendanceTime_ValueBetweenAndInttCd(start, WorkShift.latestEnd(end), TenantContext.requireTenantId());
@@ -72,7 +73,7 @@ public class AttendanceStatisticsService {
                 .orElseThrow(() -> new RuntimeException("사용자를 찾을 수 없습니다."));
 
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
-        LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
+        LocalDateTime end = endDate != null ? DayEnd.of(endDate) : LocalDateTime.now();
 
         List<AttendanceEntity> attendances = attendanceRepository
                 .findByUserEntity_IdAndAttendanceTime_ValueBetween(userId, start, WorkShift.latestEnd(end));
@@ -87,7 +88,7 @@ public class AttendanceStatisticsService {
         permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
 
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
-        LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
+        LocalDateTime end = endDate != null ? DayEnd.of(endDate) : LocalDateTime.now();
 
         List<AttendanceEntity> attendances = attendanceRepository
                 .findByAttendanceTime_ValueBetweenAndInttCd(start, WorkShift.latestEnd(end), TenantContext.requireTenantId());

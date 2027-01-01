@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.statistics;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.emrclinical.types.TreatmentStatus;
@@ -31,7 +32,7 @@ public class TreatmentStatisticsService {
 
     public TreatmentStatisticsResponse getDailyStatistics(LocalDate date) {
         LocalDateTime start = date.atStartOfDay();
-        LocalDateTime end = date.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(date);
 
         Long totalCount = (long) scopedPeriod(start, end).size();
         Long completedCount = scopedPeriod(start, end).stream()
@@ -68,7 +69,7 @@ public class TreatmentStatisticsService {
 
     public TreatmentStatisticsResponse getPeriodStatistics(LocalDate startDate, LocalDate endDate) {
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(endDate);
 
         Long totalCount = (long) scopedPeriod(start, end).size();
         Long completedCount = scopedPeriod(start, end).stream()
@@ -106,7 +107,7 @@ public class TreatmentStatisticsService {
 
     public TreatmentStatisticsResponse getDoctorStatistics(Long doctorId, LocalDate startDate, LocalDate endDate) {
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(endDate);
 
         Long totalCount = (long) scopedDoctor(doctorId).stream().filter(t -> !t.getTreatmentDate().isBefore(start) && !t.getTreatmentDate().isAfter(end)).count();
         Long completedCount = scopedDoctor(doctorId).stream()

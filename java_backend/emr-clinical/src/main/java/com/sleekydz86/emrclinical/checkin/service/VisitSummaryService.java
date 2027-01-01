@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.checkin.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.emrclinical.checkin.dto.DepartmentVisitResponse;
@@ -41,7 +42,7 @@ public class VisitSummaryService {
                 waiting,
                 checkIns.stream().filter(checkIn -> checkIn.getCheckInStatus() == CheckInStatus.COMPLETED).count(),
                 checkIns.stream().filter(checkIn -> checkIn.getCheckInStatus() == CheckInStatus.CANCELLED).count(),
-                reservationRepository.countByPeriodAndInttCd(day.atStartOfDay(), day.atTime(23, 59, 59), institution,
+                reservationRepository.countByPeriodAndInttCd(day.atStartOfDay(), DayEnd.of(day), institution,
                         ReservationStatus.CANCELLED));
     }
 
@@ -52,7 +53,7 @@ public class VisitSummaryService {
                 .collect(Collectors.groupingBy(checkIn -> nameOf(
                         checkIn.getDepartmentEntity() == null ? null : checkIn.getDepartmentEntity().getName())));
         Map<String, Long> reservations = new HashMap<>();
-        reservationRepository.countByDepartment(day.atStartOfDay(), day.atTime(23, 59, 59), institution,
+        reservationRepository.countByDepartment(day.atStartOfDay(), DayEnd.of(day), institution,
                 ReservationStatus.CANCELLED).forEach(row ->
                 reservations.merge(nameOf(row.getDepartmentName()), row.getReservations(), Long::sum));
         TreeSet<String> names = new TreeSet<>(checkIns.keySet());

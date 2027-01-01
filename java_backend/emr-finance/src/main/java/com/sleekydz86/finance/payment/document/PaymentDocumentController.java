@@ -18,7 +18,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -71,6 +73,18 @@ public class PaymentDocumentController {
     private final ListDocumentService listDocumentService;
     private final DocumentExporter documentExporter;
     private final PatientService patientService;
+    private final ReceiptPaperService receiptPaperService;
+
+    @Operation(summary = "진료비 영수증 PDF 받기",
+            description = "환자에게 드리는 진료비 계산서와 영수증을 PDF 로 준다. 받은 금액이 확정된 수납만 되고 취소했거나 금액이 정해지지 않은 수납은 거절한다. "
+                    + "진료가 취소됐어도 받은 금액이 남아 있으면 주고 취소된 진료라고 적는다. 모두 환불했으면 영수증이 아니라 환불 내역서를 준다. "
+                    + "받을 때마다 지금 수납 내용으로 새로 만들며 병원에 따로 보관하지 않는다. 누가 받았는지 출력 기록을 남긴다")
+    @GetMapping(value = "/{paymentId}/receipt", produces = MediaType.APPLICATION_PDF_VALUE)
+    @AuthRole({ "STAFF", "ADMIN" })
+    public void receipt(@AuthUser Long userId, @PathVariable Long paymentId, HttpServletResponse response) throws IOException {
+        ReceiptPaperService.Paper paper = receiptPaperService.issue(userId, paymentId);
+        documentExporter.send(paper.content(), DocumentFormat.PDF, paper.name(), response);
+    }
 
     @Operation(summary = "수납 내역 문서 내려받기",
             description = "엑셀이나 PDF 나 한글이나 워드 문서로 준다. 하루나 최대 7일이나 한 달 전체만 고를 수 있다. "

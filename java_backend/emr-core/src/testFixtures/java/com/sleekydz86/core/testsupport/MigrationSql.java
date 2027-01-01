@@ -14,6 +14,7 @@ public final class MigrationSql {
 
     private static final Path NEW_DATABASE = Path.of("..", "emr-app", "src", "main", "resources", "db", "migration", "mysql");
     private static final Path UPGRADE = Path.of("..", "db", "upgrade", "mysql");
+    private static final Path ROLLBACK = Path.of("..", "db", "rollback", "mysql");
     private static final Pattern SECTION = Pattern.compile("(?m)^-- ---\\R-- ([a-z0-9_]+): ");
 
     private MigrationSql() {
@@ -25,6 +26,10 @@ public final class MigrationSql {
 
     public static List<Path> upgradeFiles() {
         return files(UPGRADE);
+    }
+
+    public static List<Path> rollbackFiles() {
+        return files(ROLLBACK);
     }
 
     public static Path upgrade(String section) {

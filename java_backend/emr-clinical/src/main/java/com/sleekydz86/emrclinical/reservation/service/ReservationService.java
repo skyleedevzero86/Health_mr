@@ -1,7 +1,11 @@
 package com.sleekydz86.emrclinical.reservation.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
 import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.common.page.RowChunks;
+import com.sleekydz86.domain.common.page.StablePage;
+import com.sleekydz86.emrclinical.reservation.dto.ReservationExportRow;
 import com.sleekydz86.domain.notification.service.NotificationDraft;
 import com.sleekydz86.domain.notification.service.NotificationPublisher;
 import com.sleekydz86.domain.notification.type.NotificationType;
@@ -30,6 +34,7 @@ import com.sleekydz86.emrclinical.reservation.repository.ReservationRepository;
 import com.sleekydz86.emrclinical.types.ReservationStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import com.sleekydz86.core.audit.service.AuditService;
 import org.springframework.data.domain.Pageable;
@@ -39,6 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
 
 @Service
 @RequiredArgsConstructor
@@ -57,6 +64,11 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
 
     @Value("${clinical.integration.auto-create-checkin-on-reservation-complete:true}")
     private boolean autoCreateCheckInOnReservationComplete;
+
+    public Optional<ReservationEntity> findNextVisit(Long patientNo) {
+        return reservationRepository.findUpcoming(patientNo, TenantContext.requireTenantId(),
+                List.of(ReservationStatus.PENDING, ReservationStatus.CONFIRMED), LocalDateTime.now(), Limit.of(1)).stream().findFirst();
+    }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationEntity createReservation(ReservationCreateRequest request, Long userId) {
@@ -161,22 +173,25 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     }
 
     @Transactional
-    public List<ReservationEntity> readReservationsForExport(
-            Long userId, Long patientNo, LocalDate startDate, LocalDate endDate, String reason) {
-        List<ReservationEntity> reservations;
+    public void exportReservations(Long userId, Long patientNo, LocalDate startDate, LocalDate endDate, String reason,
+                                   Consumer<ReservationExportRow> sink) {
+        String institution = TenantContext.requireTenantId();
         String target;
-        if (patientNo != null) {
-            reservations = getReservationsByPatientNo(patientNo, Pageable.unpaged()).getContent();
-            target = "export:patient:" + patientNo;
-        } else if (startDate != null && endDate != null) {
-            reservations = getReservationsByDateRange(startDate, endDate);
+        if (patientNo == null && startDate != null && endDate != null) {
+            LocalDateTime end = DayEnd.of(endDate);
+            RowChunks.forEach(last -> reservationRepository.findExportRowsByPeriod(institution,
+                    last == null ? startDate.atStartOfDay() : last.reservationDate(), end,
+                    last == null ? 0L : last.reservationId(), Limit.of(RowChunks.SIZE)), sink);
             target = "export:date-range:" + startDate + "~" + endDate;
         } else {
-            reservations = getAllReservations(Pageable.unpaged()).getContent();
-            target = "export:all";
+            if (patientNo != null) {
+                patientService.getPatientInInstitution(patientNo);
+            }
+            RowChunks.forEach(last -> reservationRepository.findExportRows(institution, patientNo,
+                    last == null ? 0L : last.reservationId(), Limit.of(RowChunks.SIZE)), sink);
+            target = patientNo != null ? "export:patient:" + patientNo : "export:all";
         }
         auditService.logRead(userId, "Reservation", target, reason);
-        return reservations;
     }
 
     public ReservationEntity getReservationById(Long reservationId) {
@@ -188,18 +203,18 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     public Page<ReservationEntity> getReservationsByPatientNo(Long patientNo, Pageable pageable) {
 
         patientService.getPatientInInstitution(patientNo);
-        return reservationRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable);
+        return withPeople(reservationRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public List<ReservationEntity> getReservationsByDate(LocalDate date) {
-        return reservationRepository.findByPeriodAndInttCd(
-                date.atStartOfDay(), date.atTime(23, 59, 59), TenantContext.requireTenantId());
+        return withPeople(reservationRepository.findByPeriodAndInttCd(
+                date.atStartOfDay(), DayEnd.of(date), TenantContext.requireTenantId()));
     }
 
     public List<ReservationEntity> getReservationsByDateRange(LocalDate start, LocalDate end) {
         LocalDateTime startDateTime = start.atStartOfDay();
-        LocalDateTime endDateTime = end.atTime(23, 59, 59);
-        return reservationRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId());
+        LocalDateTime endDateTime = DayEnd.of(end);
+        return withPeople(reservationRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId()));
     }
 
     public List<ReservationEntity> getTodayReservations() {
@@ -207,7 +222,7 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     }
 
     public Page<ReservationEntity> getReservationsByStatus(ReservationStatus status, Pageable pageable) {
-        return reservationRepository.findByStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
+        return withPeople(reservationRepository.findByStatusAndInttCd(status, TenantContext.requireTenantId(), stable(pageable)));
     }
 
     public List<ReservationEntity> getReservationsByDoctor(Long doctorId, LocalDate date) {
@@ -217,12 +232,12 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
         List<ReservationEntity> allReservations = reservationRepository.findByDoctorIdAndInttCd(doctorId, TenantContext.requireTenantId());
 
         if (date != null) {
-            return allReservations.stream()
+            return withPeople(allReservations.stream()
                     .filter(r -> r.getReservationDate().toLocalDate().equals(date))
-                    .toList();
+                    .toList());
         }
 
-        return allReservations;
+        return withPeople(allReservations);
     }
 
     private void notifyReservation(ReservationEntity reservation, NotificationType type, String title, String body, String dedupeKey) {
@@ -233,8 +248,22 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
                 "RESERVATION", String.valueOf(reservation.getReservationId()), dedupeKey));
     }
 
+    private Page<ReservationEntity> withPeople(Page<ReservationEntity> page) {
+        withPeople(page.getContent());
+        return page;
+    }
+
+    private List<ReservationEntity> withPeople(List<ReservationEntity> reservations) {
+        RowChunks.split(reservations.stream().map(ReservationEntity::getReservationId).toList(), reservationRepository::loadPeople);
+        return reservations;
+    }
+
+    private static Pageable stable(Pageable pageable) {
+        return StablePage.of(pageable, ReservationEntity.class, "reservationId");
+    }
+
     public Page<ReservationEntity> getAllReservations(Pageable pageable) {
-        return reservationRepository.findAllByInttCd(TenantContext.requireTenantId(), pageable);
+        return withPeople(reservationRepository.findAllByInttCd(TenantContext.requireTenantId(), stable(pageable)));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

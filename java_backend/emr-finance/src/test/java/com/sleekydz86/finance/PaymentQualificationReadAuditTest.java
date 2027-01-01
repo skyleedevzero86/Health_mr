@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -10,7 +11,6 @@ import com.sleekydz86.finance.payment.controller.PaymentController;
 import com.sleekydz86.finance.payment.dto.PaymentCalculationResult;
 import com.sleekydz86.finance.payment.dto.PaymentDetailResponse;
 import com.sleekydz86.finance.payment.dto.PaymentResponse;
-import com.sleekydz86.finance.payment.entity.PaymentEntity;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.payment.service.PaymentService;
 import com.sleekydz86.finance.payment.service.PaymentStatisticsService;
@@ -80,7 +80,7 @@ class PaymentQualificationReadAuditTest {
             }
         };
         mockMvc = MockMvcBuilders.standaloneSetup(
-                        new PaymentController(paymentService, mock(PaymentStatisticsService.class), mock(ExcelExportService.class), paymentRepository,
+                        new PaymentController(paymentService, mock(PaymentStatisticsService.class), new ExcelExportService(), paymentRepository,
                                 mock(com.sleekydz86.finance.payment.service.PaymentRegistrationService.class),
                                 mock(com.sleekydz86.finance.permission.grant.FinancePermissionService.class),
                                 mock(com.sleekydz86.finance.payment.service.PaymentBasisGate.class)))
@@ -194,16 +194,17 @@ class PaymentQualificationReadAuditTest {
         com.sleekydz86.core.tenant.TenantContext.clear();
         com.sleekydz86.core.tenant.TenantContext.setTenantIds(List.of("T001"));
         com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
-        when(paymentRepository.findByStatusAndInttCd(PaymentStatus.PAID, "T001")).thenReturn(List.<PaymentEntity>of());
-        when(paymentRepository.findAllByInttCd("T001")).thenReturn(List.<PaymentEntity>of());
-        when(paymentRepository.findByPeriodAndInttCd(any(), any(), eq("T001"))).thenReturn(List.<PaymentEntity>of());
 
         // when
         mockMvc.perform(get("/api/payment/export").param("status", "PAID")).andReturn();
         mockMvc.perform(get("/api/payment/export")).andReturn();
-        paymentService.readPaymentsForExport(9L, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 13), PaymentStatus.PAID, null);
+        paymentService.exportPayments(9L, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 13), PaymentStatus.PAID, null, row -> { });
 
         // then
+        verify(paymentRepository).findExportRows(eq("T001"), eq(PaymentStatus.PAID), eq(0L), any());
+        verify(paymentRepository).findExportRows(eq("T001"), eq(null), eq(0L), any());
+        verify(paymentRepository).findExportRowsByPeriod(eq("T001"), eq(PaymentStatus.PAID), eq(LocalDate.of(2026, 12, 1).atStartOfDay()),
+                eq(DayEnd.of(LocalDate.of(2026, 12, 13))), eq(0L), any());
         verify(auditService, times(1)).logRead(9L, "Payment", "export:status:PAID", null);
         verify(auditService, times(1)).logRead(9L, "Payment", "export:all", null);
         verify(auditService, times(1)).logRead(9L, "Payment", "export:date-range:2026-12-01~2026-12-13:status:PAID", null);

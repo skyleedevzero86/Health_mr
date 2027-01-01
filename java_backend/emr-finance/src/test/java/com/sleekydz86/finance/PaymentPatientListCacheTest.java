@@ -23,6 +23,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
@@ -43,6 +44,7 @@ import static org.mockito.Mockito.when;
 class PaymentPatientListCacheTest {
 
     private static final Pageable FIRST_PAGE = PageRequest.of(0, 20);
+    private static final Pageable FIRST_PAGE_BY_ID = PageRequest.of(0, 20, Sort.by("paymentId"));
 
     private PaymentRepository paymentRepository;
     private PaymentService service;
@@ -83,7 +85,7 @@ class PaymentPatientListCacheTest {
         when(payment.getPaymentId()).thenReturn(903L);
         when(payment.getTreatmentEntity()).thenReturn(treatment);
         when(payment.getPaymentDate()).thenReturn(LocalDateTime.of(2026, 12, 23, 18, 0));
-        when(paymentRepository.findByPatientNoAndInttCd(905L, "T001", FIRST_PAGE))
+        when(paymentRepository.findByPatientNoAndInttCd(905L, "T001", FIRST_PAGE_BY_ID))
                 .thenReturn(new PageImpl<>(List.of(payment), FIRST_PAGE, 1));
 
         // when
@@ -97,7 +99,7 @@ class PaymentPatientListCacheTest {
     @DisplayName("수납 내역이 없는 환자의 목록을 두 번 읽어도 실패하지 않는다")
     void emptyListIsReadableTwice() {
         // given
-        when(paymentRepository.findByPatientNoAndInttCd(904L, "T001", FIRST_PAGE))
+        when(paymentRepository.findByPatientNoAndInttCd(904L, "T001", FIRST_PAGE_BY_ID))
                 .thenReturn(new PageImpl<>(List.of(), FIRST_PAGE, 0));
 
         // when

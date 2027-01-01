@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.core.lock.service.DistributedLockService;
 import com.sleekydz86.core.lock.service.IdempotencyService;
@@ -99,6 +100,34 @@ class DailyLookupBoundaryMySqlTest {
         // then
         assertThat(foundPayments).containsExactlyInAnyOrderElementsOf(payments.subList(1, 3));
         assertThat(foundPrescriptions).containsExactlyInAnyOrderElementsOf(prescriptions.subList(1, 3));
+    }
+
+    @Test
+    @DisplayName("기간 조회의 하루 끝은 마지막 1초를 빠뜨리지 않고 다음 날 0시도 섞지 않는다")
+    void dayEndKeepsLastSecondOnly() throws SQLException {
+        // given
+        List<Long> payments = insertDates("payment", "payment_id", "payment_date", BOUNDARIES.stream()
+                .map(date -> date.replace("2000-", "2001-").replace("1999-", "2000-")).toList());
+        LocalDate day = LocalDate.of(2001, 1, 1);
+        try (Connection connection = dataSource.getConnection(); Statement st = connection.createStatement()) {
+            st.executeUpdate("UPDATE payment SET intt_cd = 'DAYEND' WHERE payment_id IN ("
+                    + payments.stream().map(String::valueOf).collect(Collectors.joining(",")) + ")");
+        }
+
+        // when
+        List<Long> wholeDay = idsUntil(day, DayEnd.of(day));
+        List<Long> untilSecond = idsUntil(day, day.atTime(23, 59, 59));
+        List<Long> untilMax = idsUntil(day, day.atTime(java.time.LocalTime.MAX));
+
+        // then
+        assertThat(wholeDay).containsExactlyInAnyOrderElementsOf(payments.subList(1, 3));
+        assertThat(untilSecond).as("옛 방식은 마지막 1초를 빠뜨림").containsExactly(payments.get(1));
+        assertThat(untilMax).as("나노초 끝은 반올림되어 다음 날 0시를 섞음").containsExactlyInAnyOrderElementsOf(payments.subList(1, 4));
+    }
+
+    private List<Long> idsUntil(LocalDate day, java.time.LocalDateTime end) {
+        return paymentRepository.findByPeriodAndInttCd(day.atStartOfDay(), end, "DAYEND").stream()
+                .map(PaymentEntity::getPaymentId).collect(Collectors.toList());
     }
 
     @Test

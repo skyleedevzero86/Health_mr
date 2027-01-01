@@ -1,9 +1,11 @@
 package com.sleekydz86.emrclinical.prescription.repository;
 
 import com.sleekydz86.domain.common.repository.BaseRepository;
+import com.sleekydz86.emrclinical.prescription.dto.PrescriptionExportRow;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import com.sleekydz86.emrclinical.types.PrescriptionStatus;
 import com.sleekydz86.emrclinical.types.PrescriptionType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -44,6 +46,30 @@ public interface PrescriptionRepository extends BaseRepository<PrescriptionEntit
     Page<PrescriptionEntity> findByPrescriptionTypeAndInttCd(PrescriptionType type, String inttCd, Pageable pageable);
 
     Page<PrescriptionEntity> findByInttCd(String inttCd, Pageable pageable);
+
+    @Query("SELECT pt, u FROM Prescription p LEFT JOIN p.patientEntity pt LEFT JOIN p.prescriptionDoc u "
+            + "WHERE p.prescriptionId IN :prescriptionIds")
+    List<Object[]> loadPeople(@Param("prescriptionIds") List<Long> prescriptionIds);
+
+    @Query("SELECT p FROM Prescription p LEFT JOIN FETCH p.prescriptionItems i WHERE p.prescriptionId IN :prescriptionIds "
+            + "ORDER BY p.prescriptionId, i.prescriptionItemId")
+    List<PrescriptionEntity> loadItems(@Param("prescriptionIds") List<Long> prescriptionIds);
+
+    @Query("SELECT new com.sleekydz86.emrclinical.prescription.dto.PrescriptionExportRow(p.prescriptionId, pt.patientNo.value, "
+            + "pt.patientName, u.name, p.prescriptionDate, p.prescriptionStatus, p.prescriptionType, p.prescriptionMemo) "
+            + "FROM Prescription p LEFT JOIN p.patientEntity pt LEFT JOIN p.prescriptionDoc u WHERE p.inttCd = :inttCd "
+            + "AND p.prescriptionId > :after AND (:patientNo IS NULL OR pt.patientNo.value = :patientNo) "
+            + "AND (:doctorId IS NULL OR u.id = :doctorId) ORDER BY p.prescriptionId")
+    List<PrescriptionExportRow> findExportRows(@Param("inttCd") String inttCd, @Param("patientNo") Long patientNo,
+            @Param("doctorId") Long doctorId, @Param("after") Long after, Limit limit);
+
+    @Query("SELECT new com.sleekydz86.emrclinical.prescription.dto.PrescriptionExportRow(p.prescriptionId, pt.patientNo.value, "
+            + "pt.patientName, u.name, p.prescriptionDate, p.prescriptionStatus, p.prescriptionType, p.prescriptionMemo) "
+            + "FROM Prescription p LEFT JOIN p.patientEntity pt LEFT JOIN p.prescriptionDoc u WHERE p.inttCd = :inttCd "
+            + "AND p.prescriptionDate >= :from AND p.prescriptionDate <= :end AND (p.prescriptionDate > :from "
+            + "OR (p.prescriptionDate = :from AND p.prescriptionId > :after)) ORDER BY p.prescriptionDate, p.prescriptionId")
+    List<PrescriptionExportRow> findExportRowsByPeriod(@Param("inttCd") String inttCd, @Param("from") LocalDateTime from,
+            @Param("end") LocalDateTime end, @Param("after") Long after, Limit limit);
 
     @Query("SELECT p FROM Prescription p WHERE p.prescriptionDate >= :start AND p.prescriptionDate <= :end AND p.inttCd = :inttCd")
     List<PrescriptionEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,

@@ -1,9 +1,11 @@
 package com.sleekydz86.emrclinical.treatment.repository;
 
 import com.sleekydz86.domain.common.repository.BaseRepository;
+import com.sleekydz86.emrclinical.treatment.dto.TreatmentExportRow;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import com.sleekydz86.emrclinical.types.TreatmentType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -60,7 +62,8 @@ public interface TreatmentRepository extends BaseRepository<TreatmentEntity, Lon
 
     Page<TreatmentEntity> findByTreatmentStatusAndInttCd(TreatmentStatus status, String inttCd, Pageable pageable);
 
-    @Query("SELECT t FROM Treatments t WHERE t.treatmentDate >= :start AND t.treatmentDate <= :end AND t.inttCd = :inttCd")
+    @Query("SELECT t FROM Treatments t WHERE t.treatmentDate >= :start AND t.treatmentDate <= :end AND t.inttCd = :inttCd "
+            + "ORDER BY t.treatmentId")
     List<TreatmentEntity> findByPeriodAndInttCd(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
             @Param("inttCd") String inttCd);
 
@@ -74,6 +77,20 @@ public interface TreatmentRepository extends BaseRepository<TreatmentEntity, Lon
 
     @Query("SELECT t FROM Treatments t WHERE t.checkInEntity.checkInId = :checkInId AND t.inttCd = :inttCd")
     List<TreatmentEntity> findByCheckInIdAndInttCd(@Param("checkInId") Long checkInId, @Param("inttCd") String inttCd);
+
+    @Query("SELECT p, u, d FROM Treatments t LEFT JOIN t.patientEntity p LEFT JOIN t.treatmentDoc u "
+            + "LEFT JOIN t.departmentEntity d WHERE t.treatmentId IN :treatmentIds")
+    List<Object[]> loadPeople(@Param("treatmentIds") List<Long> treatmentIds);
+
+    @Query("SELECT new com.sleekydz86.emrclinical.treatment.dto.TreatmentExportRow(t.treatmentId, cp.patientNo.value, cp.patientName, "
+            + "u.name, t.treatmentDate, t.treatmentStatus, t.treatmentType, d.name) FROM Treatments t LEFT JOIN t.checkInEntity c "
+            + "LEFT JOIN c.patientEntity cp LEFT JOIN t.patientEntity p LEFT JOIN t.treatmentDoc u LEFT JOIN t.departmentEntity d "
+            + "WHERE t.inttCd = :inttCd AND t.treatmentId > :after AND (:patientNo IS NULL OR p.patientNo.value = :patientNo) "
+            + "AND (:doctorId IS NULL OR u.id = :doctorId) AND (:start IS NULL OR t.treatmentDate >= :start) "
+            + "AND (:end IS NULL OR t.treatmentDate <= :end) ORDER BY t.treatmentId")
+    List<TreatmentExportRow> findExportRows(@Param("inttCd") String inttCd, @Param("patientNo") Long patientNo,
+            @Param("doctorId") Long doctorId, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end,
+            @Param("after") Long after, Limit limit);
 
     Page<TreatmentEntity> findByInttCd(String inttCd, Pageable pageable);
 

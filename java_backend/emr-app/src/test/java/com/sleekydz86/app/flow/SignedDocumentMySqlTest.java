@@ -41,6 +41,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import com.sleekydz86.core.common.exception.custom.ValidationException;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.support.EncodedResource;
@@ -153,6 +156,23 @@ class SignedDocumentMySqlTest extends ConsistencyMySqlTestSupport {
         byte[] pdf = documentService.file(doctor(), issued.signedId(), DocumentFormat.PDF).content();
         assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
         assertThat(pdf).isEqualTo(stored.get(key(issued.signedId(), "PDF")));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = DocumentFormat.class, names = "PDF", mode = EnumSource.Mode.EXCLUDE)
+    @DisplayName("환자에게 드리는 문서는 PDF 로만 주고 보관한 다른 형식 파일은 지우지 않으며 거절한 요청은 출력 기록에 남지 않는다")
+    void givesOnlyPdf(DocumentFormat format) {
+        // given
+        SignedDocumentResponse issued = issue(prescribed());
+        Map<String, byte[]> before = Map.copyOf(stored);
+
+        // when
+        assertThatThrownBy(() -> documentService.file(doctor(), issued.signedId(), format))
+                .isInstanceOf(ValidationException.class).hasMessage("환자에게 드리는 문서는 PDF 로만 받을 수 있습니다.");
+
+        // then
+        assertThat(stored).containsExactlyInAnyOrderEntriesOf(before);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE action_type = 'DOCUMENT_PRINT'", Integer.class)).isZero();
     }
 
     @Test

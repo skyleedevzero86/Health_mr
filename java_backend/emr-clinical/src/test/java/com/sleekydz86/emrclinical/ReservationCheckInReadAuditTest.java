@@ -1,5 +1,10 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.common.time.DayEnd;
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.patient.service.PatientService;
+import com.sleekydz86.emrclinical.reservation.repository.ReservationRepository;
+import com.sleekydz86.emrclinical.reservation.dto.ReservationExportRow;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -36,6 +41,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -43,6 +49,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 class ReservationCheckInReadAuditTest {
@@ -127,24 +134,66 @@ class ReservationCheckInReadAuditTest {
     }
 
     @Test
-    @DisplayName("예약 내보내기는 가지마다 export 표시가 붙는다")
-    void reservationExportRecordsAreMarked() {
+    @DisplayName("내보내기는 가지마다 그 조건만 저장소에 넘기고 export 표시가 붙은 기록을 한 줄씩 남긴다")
+    void exportRecordsAreMarked() {
         // given
+        ReservationRepository repository = mock(ReservationRepository.class);
+        ReservationService exporter = new ReservationService(repository, mock(PatientService.class), null, null, null, null, auditService, null, null);
         LocalDate start = LocalDate.of(2026, 12, 1);
         LocalDate end = LocalDate.of(2026, 12, 13);
-        doReturn(page).when(reservationService).getReservationsByPatientNo(100L, Pageable.unpaged());
-        doReturn(List.of(reservation)).when(reservationService).getReservationsByDateRange(start, end);
-        doReturn(page).when(reservationService).getAllReservations(Pageable.unpaged());
 
         // when
-        reservationService.readReservationsForExport(9L, 100L, null, null, null);
-        reservationService.readReservationsForExport(9L, null, start, end, null);
-        reservationService.readReservationsForExport(9L, null, null, null, null);
+        inInstitution(() -> {
+            exporter.exportReservations(9L, 100L, start, end, null, row -> { });
+            exporter.exportReservations(9L, null, start, end, null, row -> { });
+            exporter.exportReservations(9L, null, null, null, "정기 점검", row -> { });
+        });
 
         // then
         verify(auditService).logRead(9L, "Reservation", "export:patient:100", null);
         verify(auditService).logRead(9L, "Reservation", "export:date-range:2026-12-01~2026-12-13", null);
-        verify(auditService).logRead(9L, "Reservation", "export:all", null);
+        verify(auditService).logRead(9L, "Reservation", "export:all", "정기 점검");
+        verify(repository).findExportRows(eq("T001"), eq(100L), eq(0L), any());
+        verify(repository).findExportRowsByPeriod(eq("T001"), eq(start.atStartOfDay()), eq(DayEnd.of(end)), eq(0L), any());
+        verify(repository).findExportRows(eq("T001"), eq(null), eq(0L), any());
+        verify(auditService, times(3)).logRead(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("내보내기는 500줄씩 마지막 번호 뒤부터 읽어 모두 순서대로 넘기고 그 뒤에 기록한다")
+    void exportReadsInChunks() {
+        // given
+        ReservationRepository repository = mock(ReservationRepository.class);
+        ReservationService exporter = new ReservationService(repository, mock(PatientService.class), null, null, null, null, auditService, null, null);
+        List<ReservationExportRow> first = java.util.stream.LongStream.rangeClosed(1, 500).mapToObj(ReservationCheckInReadAuditTest::row).toList();
+        when(repository.findExportRows(any(), any(), eq(0L), any())).thenReturn(first);
+        when(repository.findExportRows(any(), any(), eq(500L), any())).thenReturn(List.of(row(501L)));
+        List<ReservationExportRow> written = new java.util.ArrayList<>();
+
+        // when
+        inInstitution(() -> exporter.exportReservations(9L, null, null, null, null, rows -> {
+            verify(auditService, never()).logRead(any(), any(), any(), any());
+            written.add(rows);
+        }));
+
+        // then
+        assertThat(written).hasSize(501).startsWith(first.get(0)).endsWith(row(501L));
+        verify(auditService, times(1)).logRead(9L, "Reservation", "export:all", null);
+    }
+
+    private static ReservationExportRow row(long id) {
+        return new ReservationExportRow(id, null, "이가온", java.time.LocalDateTime.of(2026, 12, 1, 9, 0), null, null);
+    }
+
+    private static void inInstitution(Runnable work) {
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of("T001"));
+        TenantContext.setTenantId("T001");
+        try {
+            work.run();
+        } finally {
+            TenantContext.clear();
+        }
     }
 
     @Test

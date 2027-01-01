@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.contract.entity;
 
+import org.hibernate.annotations.DynamicUpdate;
 import com.sleekydz86.domain.common.entity.BaseEntity;
 import com.sleekydz86.domain.common.valueobject.Email;
 import com.sleekydz86.domain.common.valueobject.PhoneNumber;
@@ -17,6 +18,7 @@ import java.time.LocalDate;
 
 
 @Entity(name = "Contract")
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ContractEntity extends BaseEntity {

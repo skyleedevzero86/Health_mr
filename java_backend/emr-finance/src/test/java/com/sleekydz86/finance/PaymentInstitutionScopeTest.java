@@ -106,7 +106,7 @@ class PaymentInstitutionScopeTest {
         ForbiddenException today = assertThrows(ForbiddenException.class, () -> service.getTodayPayments());
         ForbiddenException byStatus = assertThrows(ForbiddenException.class, () -> service.getPaymentsByStatus(PaymentStatus.PAID, PageRequest.of(0, 10)));
         ForbiddenException forExport = assertThrows(ForbiddenException.class,
-                () -> service.readPaymentsForExport(1L, null, null, null, null));
+                () -> service.exportPayments(1L, null, null, null, null, row -> { }));
 
         // then
         assertNotNull(byTreatment);

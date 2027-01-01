@@ -1,5 +1,6 @@
 package com.sleekydz86.fhir.service;
 
+import com.sleekydz86.core.security.encryption.UnreadableValue;
 import com.sleekydz86.core.security.masking.annotation.Sensitive;
 import com.sleekydz86.core.security.masking.service.DataMaskingService;
 import com.sleekydz86.domain.patient.dto.PatientDetailResponse;
@@ -39,7 +40,7 @@ public class FhirContactMasking {
         if (!currentRoles().contains(ADMIN)) {
             contact = (StaffContact) dataMaskingService.maskCopy(contact, Set.of());
         }
-        return new FhirContact(null, contact.phone(), contact.email());
+        return new FhirContact(null, UnreadableValue.orNull(contact.phone()), UnreadableValue.orNull(contact.email()));
     }
 
     private FhirContact patient(PatientEntity patient, Set<String> roles) {
@@ -47,7 +48,8 @@ public class FhirContactMasking {
         if (!roles.contains(ADMIN)) {
             detail = (PatientDetailResponse) dataMaskingService.maskCopy(detail, roles);
         }
-        return new FhirContact(detail.patientAddress(), detail.patientTel(), detail.patientEmail());
+        return new FhirContact(detail.patientAddress(), UnreadableValue.orNull(detail.patientTel()),
+                UnreadableValue.orNull(detail.patientEmail()));
     }
 
     private static Set<String> currentRoles() {

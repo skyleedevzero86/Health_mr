@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.parking;
 
+import org.hibernate.annotations.DynamicUpdate;
 import com.sleekydz86.core.security.encryption.EncryptedStringConverter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -29,6 +30,7 @@ import java.time.LocalDateTime;
         @Index(name = "idx_pass_certificate", columnList = "intt_cd, certificate_id"),
         @Index(name = "idx_pass_status_closed", columnList = "status, closed_at")
 })
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ParkingPassEntity {

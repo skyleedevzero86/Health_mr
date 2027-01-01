@@ -9,8 +9,11 @@ import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.*;
 import java.nio.file.Files;
@@ -29,6 +32,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class InpatientStatisticsImportService {
 
+    private static final int REPLACE_ATTEMPTS = 5;
     private static final String ALL_TYPES = "전체";
     private static final List<String> YEAR_TITLES = List.of("연도", "진료년도");
     private static final List<String> REGION_TITLES = List.of("시도", "지역");
@@ -42,8 +46,8 @@ public class InpatientStatisticsImportService {
     private final InpatientStatisticsRepository statisticsRepository;
     private final RegionCodeExtractor regionCodeExtractor;
     private final StatisticsCacheVersion cacheVersion;
+    private final PlatformTransactionManager transactionManager;
 
-    @Transactional
     public void importFromXls(String xlsFilePath) {
         try {
             List<InpatientStatisticsEntity> statistics = parseXlsFile(xlsFilePath);
@@ -51,8 +55,7 @@ public class InpatientStatisticsImportService {
                 throw new BusinessException("파일에 넣을 통계가 없어 기존 자료를 그대로 둡니다.");
             }
 
-            replaceSameRows(statistics);
-            cacheVersion.renewAfterCommit(InpatientStatisticsService.CACHE_PREFIX);
+            replaceWithRetry(statistics);
 
             log.info("입원일수 통계 데이터 임포트 완료: {}건", statistics.size());
         } catch (Exception e) {
@@ -61,12 +64,31 @@ public class InpatientStatisticsImportService {
         }
     }
 
+    private void replaceWithRetry(List<InpatientStatisticsEntity> statistics) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        for (int attempt = 1; ; attempt++) {
+            try {
+                transaction.executeWithoutResult(status -> {
+                    replaceSameRows(statistics.stream().map(InpatientStatisticsEntity::copyForInsert).toList());
+                    cacheVersion.renewAfterCommit(InpatientStatisticsService.CACHE_PREFIX);
+                });
+                return;
+            } catch (PessimisticLockingFailureException e) {
+                if (attempt == REPLACE_ATTEMPTS) {
+                    throw e;
+                }
+                log.warn("다른 가져오기와 겹쳐 입원일수 통계를 처음부터 다시 바꿉니다. {}번째 시도", attempt);
+            }
+        }
+    }
+
     private void replaceSameRows(List<InpatientStatisticsEntity> statistics) {
         Map<RowKey, InpatientStatisticsEntity> incoming = new LinkedHashMap<>();
         statistics.forEach(entity -> incoming.put(RowKey.of(entity), entity));
         Set<String> years = statistics.stream().map(InpatientStatisticsEntity::getStatisticsYear).collect(Collectors.toSet());
 
-        List<Long> replaced = statisticsRepository.findByStatisticsYearIn(years).stream()
+        List<Long> replaced = statisticsRepository.lockByStatisticsYearIn(years).stream()
                 .filter(saved -> incoming.containsKey(RowKey.of(saved)))
                 .map(InpatientStatisticsEntity::getStatisticsId)
                 .toList();

@@ -142,8 +142,8 @@ class KeyIntegrityGuardTest {
     }
 
     @Test
-    @DisplayName("차단 상태가 아닐 때 변환기의 기존 동작은 그대로다")
-    void converterKeepsExistingBehaviorWhenNotBlocked() {
+    @DisplayName("차단 상태가 아닐 때 정상 값은 원문으로 읽고 해독하지 못한 값은 원문 대신 해독 불가로 읽는다")
+    void converterMarksOnlyUnreadableValueWhenNotBlocked() {
         // given
         EncryptedStringConverter converter = new EncryptedStringConverter(encryption);
         guard.update(KeyIntegrityState.VERIFIED);
@@ -154,6 +154,6 @@ class KeyIntegrityGuardTest {
 
         // then
         assertThat(roundTrip).isEqualTo("평문");
-        assertThat(raw).isEqualTo("복호화-안-되는-값");
+        assertThat(raw).startsWith("해독 불가").doesNotContain("복호화-안-되는-값");
     }
 }

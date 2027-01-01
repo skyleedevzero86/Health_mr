@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.service;
 
+import com.sleekydz86.core.security.encryption.UnreadableValue;
 import com.sleekydz86.core.notification.service.NotificationService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.finance.medicalfee.entity.MedicalFeeEntity;
@@ -26,7 +27,7 @@ public class MedicalFeeNotificationService {
                 return;
             }
 
-            String patientEmail = patient.getPatientEmailValue();
+            String patientEmail = UnreadableValue.orNull(patient.getPatientEmailValue());
             if (patientEmail != null && !patientEmail.isEmpty()) {
                 String subject = messageBuilder.buildSubject();
                 String message = messageBuilder.buildMessage(patient, medicalFee);

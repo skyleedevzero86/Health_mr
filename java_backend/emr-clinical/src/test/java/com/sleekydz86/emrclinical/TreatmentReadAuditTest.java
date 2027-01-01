@@ -1,5 +1,11 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.common.time.DayEnd;
+import com.sleekydz86.core.tenant.TenantContext;
+import com.sleekydz86.domain.patient.service.PatientService;
+import com.sleekydz86.domain.user.service.UserService;
+import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
+import com.sleekydz86.emrclinical.treatment.dto.TreatmentExportRow;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -33,6 +39,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -144,27 +151,69 @@ class TreatmentReadAuditTest {
     }
 
     @Test
-    @DisplayName("내보내기는 가지마다 export 표시가 붙어 일반 조회와 구분된다")
+    @DisplayName("내보내기는 가지마다 그 조건만 저장소에 넘기고 export 표시가 붙은 기록을 한 줄씩 남긴다")
     void exportRecordsAreMarked() {
         // given
+        TreatmentRepository repository = mock(TreatmentRepository.class);
+        TreatmentService exporter = new TreatmentService(repository, null, mock(PatientService.class), mock(UserService.class), null, null, null, null, null, null, null, null, auditService, null, null);
         LocalDate start = LocalDate.of(2026, 12, 1);
         LocalDate end = LocalDate.of(2026, 12, 13);
-        doReturn(page).when(service).getTreatmentsByPatientNo(100L, Pageable.unpaged());
-        doReturn(page).when(service).getTreatmentsByDoctor(3L, Pageable.unpaged());
-        doReturn(List.of(treatment)).when(service).getTreatmentsByDateRange(start, end);
-        doReturn(page).when(service).getAllTreatments(Pageable.unpaged());
 
         // when
-        service.readTreatmentsForExport(9L, 100L, null, null, null, null);
-        service.readTreatmentsForExport(9L, null, 3L, null, null, null);
-        service.readTreatmentsForExport(9L, null, null, start, end, null);
-        service.readTreatmentsForExport(9L, null, null, null, null, "정기 점검");
+        inInstitution(() -> {
+            exporter.exportTreatments(9L, 100L, 3L, start, end, null, row -> { });
+            exporter.exportTreatments(9L, null, 3L, start, end, null, row -> { });
+            exporter.exportTreatments(9L, null, null, start, end, null, row -> { });
+            exporter.exportTreatments(9L, null, null, null, null, "정기 점검", row -> { });
+        });
 
         // then
         verify(auditService).logRead(9L, "Treatment", "export:patient:100", null);
         verify(auditService).logRead(9L, "Treatment", "export:doctor:3", null);
         verify(auditService).logRead(9L, "Treatment", "export:date-range:2026-12-01~2026-12-13", null);
         verify(auditService).logRead(9L, "Treatment", "export:all", "정기 점검");
+        verify(repository).findExportRows(eq("T001"), eq(100L), eq(null), eq(null), eq(null), eq(0L), any());
+        verify(repository).findExportRows(eq("T001"), eq(null), eq(3L), eq(null), eq(null), eq(0L), any());
+        verify(repository).findExportRows(eq("T001"), eq(null), eq(null), eq(start.atStartOfDay()), eq(DayEnd.of(end)), eq(0L), any());
+        verify(repository).findExportRows(eq("T001"), eq(null), eq(null), eq(null), eq(null), eq(0L), any());
+        verify(auditService, times(4)).logRead(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("내보내기는 500줄씩 마지막 번호 뒤부터 읽어 모두 순서대로 넘기고 그 뒤에 기록한다")
+    void exportReadsInChunks() {
+        // given
+        TreatmentRepository repository = mock(TreatmentRepository.class);
+        TreatmentService exporter = new TreatmentService(repository, null, mock(PatientService.class), mock(UserService.class), null, null, null, null, null, null, null, null, auditService, null, null);
+        List<TreatmentExportRow> first = java.util.stream.LongStream.rangeClosed(1, 500).mapToObj(TreatmentReadAuditTest::row).toList();
+        when(repository.findExportRows(any(), any(), any(), any(), any(), eq(0L), any())).thenReturn(first);
+        when(repository.findExportRows(any(), any(), any(), any(), any(), eq(500L), any())).thenReturn(List.of(row(501L)));
+        List<TreatmentExportRow> written = new java.util.ArrayList<>();
+
+        // when
+        inInstitution(() -> exporter.exportTreatments(9L, null, null, null, null, null, rows -> {
+            verify(auditService, never()).logRead(any(), any(), any(), any());
+            written.add(rows);
+        }));
+
+        // then
+        assertThat(written).hasSize(501).startsWith(first.get(0)).endsWith(row(501L));
+        verify(auditService, times(1)).logRead(9L, "Treatment", "export:all", null);
+    }
+
+    private static TreatmentExportRow row(long id) {
+        return new TreatmentExportRow(id, 100L, "이가온", "박하준", java.time.LocalDateTime.of(2026, 12, 1, 9, 0), null, null, null);
+    }
+
+    private static void inInstitution(Runnable work) {
+        TenantContext.clear();
+        TenantContext.setTenantIds(List.of("T001"));
+        TenantContext.setTenantId("T001");
+        try {
+            work.run();
+        } finally {
+            TenantContext.clear();
+        }
     }
 
     @Test

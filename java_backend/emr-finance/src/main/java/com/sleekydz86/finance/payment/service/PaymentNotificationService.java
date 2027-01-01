@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.payment.service;
 
+import com.sleekydz86.core.security.encryption.UnreadableValue;
 import com.sleekydz86.core.notification.service.NotificationService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
@@ -22,7 +23,7 @@ public class PaymentNotificationService {
                 return;
             }
 
-            String patientEmail = patient.getPatientEmailValue();
+            String patientEmail = UnreadableValue.orNull(patient.getPatientEmailValue());
             if (patientEmail != null && !patientEmail.isEmpty()) {
                 String subject = "결제 완료 안내";
                 String message = String.format(
@@ -62,7 +63,7 @@ public class PaymentNotificationService {
                 return;
             }
 
-            String patientEmail = patient.getPatientEmailValue();
+            String patientEmail = UnreadableValue.orNull(patient.getPatientEmailValue());
             if (patientEmail != null && !patientEmail.isEmpty()) {
                 String subject = "미납 안내";
                 String message = String.format(

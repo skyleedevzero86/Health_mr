@@ -196,6 +196,51 @@ class TokenBlacklistServiceTest {
         assertThatThrownBy(() -> service.revokeUserTokens(USER)).isInstanceOf(DataAccessResourceFailureException.class);
     }
 
+    @Test
+    @DisplayName("끝내지 못한 로그아웃은 저장이 되살아나면 마저 적고 그 전에도 그 로그인을 통과시키지 않는다")
+    void unfinishedLogoutIsRecordedLater() {
+        // given
+        TokenBlacklistService retrying = new TokenBlacklistService(store, Duration.ofMillis(300), Duration.ofMillis(50));
+        when(store.find(USER, SESSION)).thenReturn(new Status(true, false, null));
+        doThrow(new DataAccessResourceFailureException("연결 실패")).doThrow(new DataAccessResourceFailureException("연결 실패"))
+                .doNothing().when(store).revokeSession(USER, SESSION);
+
+        // when
+        retrying.finishLogoutLater(access(SESSION));
+
+        // then
+        assertThatThrownBy(() -> retrying.requireActive(access(SESSION))).isInstanceOf(CustomAuthenticationException.class);
+        verify(store, timeout(5_000).times(3)).revokeSession(USER, SESSION);
+    }
+
+    @Test
+    @DisplayName("끝내지 못한 로그아웃이 있어도 다른 로그인은 그대로 통과한다")
+    void unfinishedLogoutDoesNotTouchOthers() {
+        // given
+        when(store.find(USER, "login-2")).thenReturn(new Status(true, false, null));
+        doThrow(new DataAccessResourceFailureException("연결 실패")).when(store).revokeSession(USER, SESSION);
+
+        // when
+        service.finishLogoutLater(access(SESSION));
+
+        // then
+        assertThatCode(() -> service.requireActive(access("login-2"))).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("다른 저장 작업 안에서 끝내지 못한 로그아웃을 만나면 함께 되돌려질 기록을 적지 않고 확인 장애로 알린다")
+    void unfinishedLogoutIsNotWrittenInsideTransaction() {
+        // given
+        when(store.find(USER, SESSION)).thenReturn(new Status(true, false, null));
+        service.finishLogoutLater(access(SESSION));
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+
+        // when
+        // then
+        assertRefused(SESSION, ErrorCode.TOKEN_CHECK_UNAVAILABLE);
+        verify(store, org.mockito.Mockito.never()).revokeSession(any(), any());
+    }
+
     private void assertRefused(String sessionId, ErrorCode expected) {
         assertThatThrownBy(() -> service.requireActive(access(sessionId)))
                 .isInstanceOfSatisfying(CustomAuthenticationException.class,

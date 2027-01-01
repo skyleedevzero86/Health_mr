@@ -19,7 +19,7 @@ public class PasswordRecheckService {
         UserEntity user = userRepository.findById(userId).filter(UserEntity::canLogin)
                 .orElseThrow(() -> new BusinessException("지금 쓸 수 없는 계정입니다."));
         String loginId = user.getLoginIdValue();
-        if (accountLockService.isAccountLocked(loginId)) {
+        if (accountLockService.isAccountLocked(loginId) || accountLockService.tooManyAttempts(loginId)) {
             throw new BusinessException("비밀번호를 여러 번 틀려 잠겼습니다. 잠시 후 다시 시도해 주세요.");
         }
         if (password == null || password.isBlank() || !user.verifyPassword(password, passwordEncoder)) {

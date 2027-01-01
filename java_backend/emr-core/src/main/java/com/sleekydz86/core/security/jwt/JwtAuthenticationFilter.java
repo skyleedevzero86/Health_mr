@@ -34,6 +34,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String AUTHORIZATION_HEADER = "Authorization";
     private static final String ROLE_PREFIX = "ROLE_";
     private static final String ADMIN_ROLE = "ADMIN";
+    private static final String LOGOUT_PATH = "/api/auth/logout";
 
     @Override
     protected boolean shouldNotFilterAsyncDispatch() {
@@ -59,6 +60,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             jwtAuthenticationEntryPoint.commence(request, response, e);
         } finally {
             TenantContext.clear();
+            finishFailedLogoutLater(request, response);
+        }
+    }
+
+    private void finishFailedLogoutLater(HttpServletRequest request, HttpServletResponse response) {
+        if (response.getStatus() < HttpServletResponse.SC_INTERNAL_SERVER_ERROR
+                || !"POST".equals(request.getMethod()) || !LOGOUT_PATH.equals(request.getRequestURI())) {
+            return;
+        }
+        try {
+            String token = jwtUtil.resolveToken(request.getHeader(AUTHORIZATION_HEADER));
+            if (StringUtils.hasText(token) && jwtUtil.validateToken(token)) {
+                tokenBlacklistService.finishLogoutLater(jwtUtil.parseAccessToken(token));
+            }
+        } catch (RuntimeException exception) {
+            log.warn("실패한 로그아웃을 나중에 마치도록 기억하지 못했습니다. 원인 종류: {}", exception.getClass().getSimpleName());
         }
     }
 

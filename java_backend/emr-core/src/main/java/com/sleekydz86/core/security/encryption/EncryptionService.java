@@ -5,13 +5,16 @@ import com.sleekydz86.core.security.keycheck.KeyIntegrityGuard;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Optional;
@@ -85,6 +88,19 @@ public class EncryptionService {
         return Optional.ofNullable(decryptQuietly(encryptedText));
     }
 
+    String decryptOrMark(String encryptedText) {
+        requireKeyIntegrity();
+        SecretKey secretKey = getSecretKey();
+        try {
+            return decryptUnchecked(encryptedText, secretKey);
+        } catch (AEADBadTagException | IllegalArgumentException | BufferUnderflowException e) {
+            log.error("저장된 암호문을 해독하지 못해 그 칸만 해독 불가로 표시합니다. 원인 종류: {}", e.getClass().getSimpleName());
+            return UnreadableValue.TEXT;
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("암호 기능을 쓸 수 없어 해독하지 못했습니다.", e);
+        }
+    }
+
     String decryptQuietly(String encryptedText) {
         try {
             return decryptUnchecked(encryptedText);
@@ -93,8 +109,11 @@ public class EncryptionService {
         }
     }
 
-    private String decryptUnchecked(String encryptedText) throws Exception {
-        SecretKey secretKey = getSecretKey();
+    private String decryptUnchecked(String encryptedText) throws GeneralSecurityException {
+        return decryptUnchecked(encryptedText, getSecretKey());
+    }
+
+    private String decryptUnchecked(String encryptedText, SecretKey secretKey) throws GeneralSecurityException {
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
 
         byte[] decodedBytes = Base64.getDecoder().decode(encryptedText);

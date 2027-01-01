@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.service;
 
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -51,7 +52,7 @@ public class MedicalTypeService implements BaseService<MedicalTypeEntity, Long> 
     }
 
     public Page<MedicalTypeResponse> getAllMedicalTypes(Pageable pageable) {
-        Page<MedicalTypeEntity> medicalTypes = medicalTypeRepository.findAll(pageable);
+        Page<MedicalTypeEntity> medicalTypes = medicalTypeRepository.findAll(StablePage.of(pageable, MedicalTypeEntity.class, "medicalTypeId"));
         return medicalTypes.map(MedicalTypeResponse::from);
     }
 

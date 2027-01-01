@@ -123,6 +123,27 @@ class DocumentPrintLogTest {
     }
 
     @Test
+    @DisplayName("줄을 읽다가 중간에 실패하면 파일도 파일 이름도 보내지 않고 출력 기록도 남기지 않는다")
+    void sendsNothingWhenReadingFails() {
+        // given
+        ExcelExportService excel = new ExcelExportService(printLog);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        // when
+        Throwable failed = catchThrowable(() -> excel.exportRows(List.of("번호"), sink -> {
+            sink.accept(Map.of("번호", 1));
+            throw new IllegalStateException("둘째 묶음을 읽지 못함");
+        }, "payments", response));
+
+        // then
+        assertThat(failed).isInstanceOf(IllegalStateException.class);
+        assertThat(response.isCommitted()).isFalse();
+        assertThat(response.getContentAsByteArray()).isEmpty();
+        assertThat(response.getHeaderNames()).isEmpty();
+        assertThat(written()).isEmpty();
+    }
+
+    @Test
     @DisplayName("이름에 줄바꿈이나 칸 나눔 글자가 있어도 기록 한 줄이 나뉘지 않는다")
     void keepsOneLine() {
         // given

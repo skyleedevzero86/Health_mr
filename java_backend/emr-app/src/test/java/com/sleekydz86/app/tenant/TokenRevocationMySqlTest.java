@@ -200,6 +200,7 @@ class TokenRevocationMySqlTest {
 
     @AfterEach
     void clear() {
+        ((java.util.Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(blacklist, "unfinishedLogouts")).clear();
         reset(store, refreshTokenService, accountLockService, auditService);
         redis.down = false;
         REDIS.clear(redis);
@@ -2102,6 +2103,128 @@ class TokenRevocationMySqlTest {
         org.mockito.Mockito.verify(notificationService, org.mockito.Mockito.timeout(5_000))
                 .send(org.mockito.ArgumentMatchers.eq(address), any(), text.capture());
         return text.getValue().replaceAll("\\D", "");
+    }
+
+    @Test
+    @DisplayName("Redis 와 DB 가 모두 끊긴 동안의 로그아웃은 실패로 답하고 DB 가 돌아오면 요청이 더 없어도 그 로그인을 폐기한다")
+    void logoutDuringTotalOutageIsFinishedLater() throws Exception {
+        // given
+        Login leaving = login(staff, "STAFF");
+        Login staying = login(staff, "STAFF");
+        redis.down = true;
+        doThrow(new DataAccessResourceFailureException("연결 실패")).when(store).find(any(), any());
+        doThrow(new DataAccessResourceFailureException("연결 실패")).when(store).revokeSession(any(), any());
+
+        // when
+        int answered = logout(leaving).statusCode();
+        reset(store);
+        redis.down = false;
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(15).toNanos();
+        while (revocations() == 0 && System.nanoTime() < deadline) {
+            pause(200);
+        }
+
+        // then
+        assertThat(answered).isEqualTo(503);
+        assertThat(revocations()).isEqualTo(1);
+        assertThat(List.of(read(leaving).statusCode(), refresh(leaving).statusCode())).containsOnly(401);
+        assertThat(read(staying).statusCode()).as("다른 로그인은 그대로").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("틀린 비밀번호 서른 번이 한꺼번에 와도 비밀번호 확인은 다섯 번까지만 하고 대소문자를 바꿔도 횟수를 나누지 못한다")
+    void parallelWrongPasswordsAreCountedOnce() throws Exception {
+        // given
+        resetPassword(login(admin, "ADMIN").access());
+        List<Integer> codes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<String> ids = List.of("revoke-staff", "Revoke-Staff", "REVOKE-STAFF");
+        var ready = new java.util.concurrent.CyclicBarrier(30);
+
+        // when
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(30)) {
+            for (int i = 0; i < 30; i++) {
+                String id = ids.get(i % ids.size());
+                pool.submit(() -> {
+                    ready.await();
+                    return codes.add(signIn(id, "Wrongpass9!"));
+                });
+            }
+        }
+        int right = signIn("revoke-staff", "Renewedpass9!");
+
+        // then
+        assertThat(codes).hasSize(30).containsOnly(401);
+        org.mockito.Mockito.verify(accountLockService, org.mockito.Mockito.times(5)).recordFailedAttempt(any());
+        assertThat(right).as("잠긴 뒤에는 맞는 비밀번호도 거절").isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("네 번 틀린 뒤 맞으면 로그인되고 횟수는 처음부터 다시 센다")
+    void correctPasswordClearsCount() throws Exception {
+        // given
+        resetPassword(login(admin, "ADMIN").access());
+
+        // when
+        List<Integer> answers = new java.util.ArrayList<>();
+        for (int round = 0; round < 2; round++) {
+            for (int i = 0; i < 4; i++) {
+                signIn("revoke-staff", "Wrongpass9!");
+            }
+            answers.add(signIn("revoke-staff", "Renewedpass9!"));
+        }
+
+        // then
+        assertThat(answers).containsOnly(200);
+    }
+
+    @Test
+    @DisplayName("정지된 직원이 맞는 비밀번호로 여러 번 시도해도 실패 횟수로 세지 않아 해제 뒤 바로 로그인된다")
+    void suspendedAttemptsAreNotCounted() throws Exception {
+        // given
+        resetPassword(login(admin, "ADMIN").access());
+        jdbc.update("UPDATE `user` SET account_status = 'SUSPENDED' WHERE id = ?", staff);
+
+        // when
+        List<Integer> refused = new java.util.ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            refused.add(signIn("revoke-staff", "Renewedpass9!"));
+        }
+        jdbc.update("UPDATE `user` SET account_status = 'ACTIVE' WHERE id = ?", staff);
+
+        // then
+        assertThat(refused).containsOnly(401);
+        assertThat(signIn("revoke-staff", "Renewedpass9!")).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("로그인 처리가 끝맺지 못하고 끊겨도 30초 안에 자리가 비고 진행 중인 로그인은 실패로 세지 않는다")
+    void unfinishedAttemptsExpire() throws Exception {
+        // given
+        resetPassword(login(admin, "ADMIN").access());
+        for (int i = 0; i < 4; i++) {
+            accountLockService.tooManyAttempts("revoke-staff");
+        }
+
+        // when
+        int wrong = signIn("revoke-staff", "Wrongpass9!");
+        boolean locked = accountLockService.isAccountLocked("revoke-staff");
+        Long left = codes().getExpire("running_attempt:revoke-staff", java.util.concurrent.TimeUnit.MILLISECONDS);
+        codes().delete("running_attempt:revoke-staff");
+
+        // then
+        assertThat(wrong).isEqualTo(401);
+        assertThat(locked).as("진행 중인 네 건과 실패 한 건으로 잠기지 않음").isFalse();
+        assertThat(left).isBetween(1L, 30_000L);
+        assertThat(signIn("revoke-staff", "Renewedpass9!")).isEqualTo(200);
+    }
+
+    private int signIn(String loginId, String password) throws Exception {
+        return send("POST", "/api/auth/login", null,
+                "{\"loginId\":\"" + loginId + "\",\"password\":\"" + password + "\"}").statusCode();
+    }
+
+    private long revocations() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM token_revocation", Long.class);
     }
 
     private Long user(String loginId, String role) {

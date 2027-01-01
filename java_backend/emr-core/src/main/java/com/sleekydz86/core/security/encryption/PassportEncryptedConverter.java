@@ -19,6 +19,7 @@ public class PassportEncryptedConverter implements AttributeConverter<String, St
         if (attribute == null || attribute.isEmpty()) {
             return attribute;
         }
+        UnreadableValue.requireReadable(attribute);
         return encryptionService.encrypt(attribute);
     }
 
@@ -27,6 +28,6 @@ public class PassportEncryptedConverter implements AttributeConverter<String, St
         if (dbData == null || dbData.isEmpty()) {
             return dbData;
         }
-        return encryptionService.decrypt(dbData);
+        return encryptionService.decryptOrMark(dbData);
     }
 }

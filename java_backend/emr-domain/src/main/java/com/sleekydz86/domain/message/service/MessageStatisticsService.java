@@ -1,5 +1,6 @@
 package com.sleekydz86.domain.message.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.domain.message.type.MessageStatus;
 import com.sleekydz86.domain.permission.OperationPermissionGate;
 import com.sleekydz86.domain.permission.OperationPermission;
@@ -30,7 +31,7 @@ public class MessageStatisticsService {
     public MessageStatisticsResponse getDailyStatistics(Long actorId, LocalDate date) {
         permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
         LocalDateTime start = date.atStartOfDay();
-        LocalDateTime end = date.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(date);
 
         List<MessageEntity> messages = messagesOfInstitution(start, end);
 
@@ -40,7 +41,7 @@ public class MessageStatisticsService {
     public MessageStatisticsResponse getWeeklyStatistics(Long actorId, LocalDate startDate, LocalDate endDate) {
         permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<MessageEntity> messages = messagesOfInstitution(start, end);
 
@@ -52,7 +53,7 @@ public class MessageStatisticsService {
         LocalDate startDate = LocalDate.of(year, month, 1);
         LocalDate endDate = startDate.withDayOfMonth(startDate.lengthOfMonth());
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<MessageEntity> messages = messagesOfInstitution(start, end);
 
@@ -65,7 +66,7 @@ public class MessageStatisticsService {
                 .orElseThrow(() -> new RuntimeException("사용자를 찾을 수 없습니다."));
 
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
-        LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
+        LocalDateTime end = endDate != null ? DayEnd.of(endDate) : LocalDateTime.now();
 
         List<MessageEntity> sentMessages = messageRepository.findBySender_Id(userId).stream()
                 .filter(msg -> institution.equals(msg.getInttCd()))
@@ -92,7 +93,7 @@ public class MessageStatisticsService {
         permissions.require(actorId, OperationPermission.STATISTICS_VIEW);
 
         LocalDateTime start = startDate != null ? startDate.atStartOfDay() : LocalDateTime.now().minusMonths(1);
-        LocalDateTime end = endDate != null ? endDate.atTime(23, 59, 59) : LocalDateTime.now();
+        LocalDateTime end = endDate != null ? DayEnd.of(endDate) : LocalDateTime.now();
 
         List<MessageEntity> messages = messagesOfInstitution(start, end);
 

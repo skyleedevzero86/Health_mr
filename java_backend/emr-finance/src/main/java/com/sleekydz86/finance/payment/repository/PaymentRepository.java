@@ -1,10 +1,13 @@
 package com.sleekydz86.finance.payment.repository;
 
 import com.sleekydz86.domain.common.repository.BaseRepository;
+import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.finance.payment.dto.OpenPaymentCounts;
+import com.sleekydz86.finance.payment.dto.PaymentExportRow;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
 import com.sleekydz86.finance.type.PaymentMethod;
 import com.sleekydz86.finance.type.PaymentStatus;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
@@ -76,6 +79,26 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
 
     @Query("SELECT p FROM Payment p WHERE p.inttCd = :inttCd")
     List<PaymentEntity> findAllByInttCd(@Param("inttCd") String inttCd);
+
+    @Query("SELECT pt FROM Payment p JOIN p.patientEntity pt WHERE p.paymentId IN :paymentIds")
+    List<PatientEntity> loadPatients(@Param("paymentIds") List<Long> paymentIds);
+
+    @Query("SELECT new com.sleekydz86.finance.payment.dto.PaymentExportRow(p.paymentId, pt.patientNo, pt.patientName, "
+            + "p.treatmentEntity.treatmentId, p.paymentStatus, p.paymentTotalAmount, p.paymentSelfPay, p.paymentInsuranceMoney, "
+            + "p.paymentCurrentMoney, p.paymentRemainMoney, p.paymentMethod, p.paymentDate) "
+            + "FROM Payment p LEFT JOIN p.patientEntity pt WHERE p.inttCd = :inttCd AND (:status IS NULL OR p.paymentStatus = :status) "
+            + "AND p.paymentId > :after ORDER BY p.paymentId")
+    List<PaymentExportRow> findExportRows(@Param("inttCd") String inttCd, @Param("status") PaymentStatus status,
+            @Param("after") Long after, Limit limit);
+
+    @Query("SELECT new com.sleekydz86.finance.payment.dto.PaymentExportRow(p.paymentId, pt.patientNo, pt.patientName, "
+            + "p.treatmentEntity.treatmentId, p.paymentStatus, p.paymentTotalAmount, p.paymentSelfPay, p.paymentInsuranceMoney, "
+            + "p.paymentCurrentMoney, p.paymentRemainMoney, p.paymentMethod, p.paymentDate) "
+            + "FROM Payment p LEFT JOIN p.patientEntity pt WHERE p.inttCd = :inttCd AND (:status IS NULL OR p.paymentStatus = :status) "
+            + "AND p.paymentDate >= :from AND p.paymentDate <= :end AND (p.paymentDate > :from "
+            + "OR (p.paymentDate = :from AND p.paymentId > :after)) ORDER BY p.paymentDate, p.paymentId")
+    List<PaymentExportRow> findExportRowsByPeriod(@Param("inttCd") String inttCd, @Param("status") PaymentStatus status,
+            @Param("from") LocalDateTime from, @Param("end") LocalDateTime end, @Param("after") Long after, Limit limit);
 
     @Query("SELECT p FROM Payment p WHERE p.paymentId = :paymentId AND p.inttCd = :inttCd")
     @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)

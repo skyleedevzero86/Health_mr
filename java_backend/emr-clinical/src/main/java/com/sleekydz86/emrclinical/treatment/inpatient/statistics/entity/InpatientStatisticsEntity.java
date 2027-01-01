@@ -85,5 +85,9 @@ public class InpatientStatisticsEntity extends BaseEntity {
         this.dataSource = dataSource;
         this.dataDate = dataDate;
     }
-}
 
+    public InpatientStatisticsEntity copyForInsert() {
+        return new InpatientStatisticsEntity(null, statisticsYear, institutionType, regionCode, regionName,
+                visitDays, benefitDays, medicalFee, benefitFee, dataSource, dataDate);
+    }
+}

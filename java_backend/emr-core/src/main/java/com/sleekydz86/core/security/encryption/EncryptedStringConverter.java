@@ -2,7 +2,6 @@ package com.sleekydz86.core.security.encryption;
 
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
-import com.sleekydz86.core.security.keycheck.KeyIntegrityException;
 
 import java.util.Objects;
 
@@ -20,6 +19,7 @@ public class EncryptedStringConverter implements AttributeConverter<String, Stri
         if (attribute == null || attribute.isEmpty()) {
             return attribute;
         }
+        UnreadableValue.requireReadable(attribute);
         try {
             return encryptionService.encrypt(attribute);
         } catch (Exception e) {
@@ -32,12 +32,6 @@ public class EncryptedStringConverter implements AttributeConverter<String, Stri
         if (dbData == null || dbData.isEmpty()) {
             return dbData;
         }
-        try {
-            return encryptionService.decrypt(dbData);
-        } catch (KeyIntegrityException e) {
-            throw e;
-        } catch (Exception e) {
-            return dbData;
-        }
+        return encryptionService.decryptOrMark(dbData);
     }
 }

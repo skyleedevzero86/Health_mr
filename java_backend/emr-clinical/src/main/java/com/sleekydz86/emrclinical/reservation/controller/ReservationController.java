@@ -29,6 +29,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.io.IOException;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -237,20 +238,18 @@ public class ReservationController {
             @RequestParam(required = false) LocalDate endDate,
             HttpServletResponse response) throws IOException {
 
-        List<ReservationEntity> reservations = reservationService.readReservationsForExport(
-                actorId, patientNo, startDate, endDate, reason);
-
         List<String> headers = List.of("예약 ID", "환자 번호", "환자 이름", "예약 일시", "예약 상태", "담당 직원");
-        List<Map<String, Object>> data = reservations.stream().map(r -> Map.of(
-                "예약 ID", r.getReservationId(),
-                "환자 번호", r.getPatientEntity().getPatientNo(),
-                "환자 이름", r.getPatientEntity().getPatientName(),
-                "예약 일시", r.getReservationDate(),
-                "예약 상태", r.getReservationStatus().name(),
-                "담당 직원", r.getUserEntity() != null ? r.getUserEntity().getName() : ""
-        )).collect(Collectors.toList());
-
-        excelExportService.exportToExcel(headers, data, "reservations.xlsx", response);
+        excelExportService.exportRows(headers, sink -> reservationService.exportReservations(
+                actorId, patientNo, startDate, endDate, reason, r -> {
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("예약 ID", r.reservationId());
+                    row.put("환자 번호", r.patientNo());
+                    row.put("환자 이름", r.patientName());
+                    row.put("예약 일시", r.reservationDate());
+                    row.put("예약 상태", r.status().name());
+                    row.put("담당 직원", r.staffName());
+                    sink.accept(row);
+                }), "reservations.xlsx", response);
     }
 
     private Function<ReservationEntity, ReservationResponse> withLeave(List<ReservationEntity> reservations) {

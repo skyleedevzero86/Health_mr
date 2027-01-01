@@ -105,9 +105,7 @@ public class InpatientStatisticsController {
     }
 
     private String saveTempFile(MultipartFile file) throws IOException {
-        String tempDir = System.getProperty("java.io.tmpdir");
-        String fileName = "inpatient_statistics_" + System.currentTimeMillis() + ".xls";
-        Path tempPath = Paths.get(tempDir, fileName);
+        Path tempPath = Files.createTempFile("inpatient_statistics_", ".xls");
         Files.write(tempPath, file.getBytes());
         return tempPath.toString();
     }

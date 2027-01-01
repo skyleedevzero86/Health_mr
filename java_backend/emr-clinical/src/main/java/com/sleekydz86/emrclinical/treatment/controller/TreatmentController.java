@@ -293,9 +293,6 @@ public class TreatmentController {
             @RequestParam(required = false) LocalDate endDate,
             HttpServletResponse response) throws IOException {
 
-        List<TreatmentEntity> treatments = treatmentService.readTreatmentsForExport(
-                userId, patientNo, doctorId, startDate, endDate, reason);
-
         List<String> headers = List.of(
                 "진료ID",
                 "환자번호",
@@ -307,25 +304,18 @@ public class TreatmentController {
                 "진료과"
         );
 
-        List<Map<String, Object>> data = treatments.stream()
-                .map(treatment -> {
+        excelExportService.exportRows(headers, sink -> treatmentService.exportTreatments(
+                userId, patientNo, doctorId, startDate, endDate, reason, treatment -> {
                     Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("진료ID", treatment.getTreatmentId());
-                    row.put("환자번호", treatment.getCheckInEntity() != null
-                            ? treatment.getCheckInEntity().getPatientEntity().getPatientNoValue()
-                            : "");
-                    row.put("환자명", treatment.getCheckInEntity() != null
-                            ? treatment.getCheckInEntity().getPatientEntity().getPatientName()
-                            : "");
-                    row.put("진료의사", treatment.getTreatmentDoc() != null ? treatment.getTreatmentDoc().getName() : "");
-                    row.put("진료일시", treatment.getTreatmentDate());
-                    row.put("진료상태", treatment.getTreatmentStatus() != null ? treatment.getTreatmentStatus().name() : "");
-                    row.put("진료유형", treatment.getTreatmentType() != null ? treatment.getTreatmentType().name() : "");
-                    row.put("진료과", treatment.getDepartmentEntity() != null ? treatment.getDepartmentEntity().getName() : "");
-                    return row;
-                })
-                .toList();
-
-        excelExportService.exportToExcel(headers, data, "treatments.xlsx", response);
+                    row.put("진료ID", treatment.treatmentId());
+                    row.put("환자번호", treatment.patientNo());
+                    row.put("환자명", treatment.patientName());
+                    row.put("진료의사", treatment.doctorName());
+                    row.put("진료일시", treatment.treatmentDate());
+                    row.put("진료상태", treatment.status() != null ? treatment.status().name() : "");
+                    row.put("진료유형", treatment.type() != null ? treatment.type().name() : "");
+                    row.put("진료과", treatment.departmentName());
+                    sink.accept(row);
+                }), "treatments.xlsx", response);
     }
 }

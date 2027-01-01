@@ -165,12 +165,17 @@ public class AuthService {
         UserEntity user = userRepository.findByLoginId(request.getLoginId())
                 .orElseThrow(() -> new UnauthorizedException("존재하지 않는 사용자입니다."));
 
+        String loginId = user.getLoginIdValue();
+        if (accountLockService.tooManyAttempts(loginId)) {
+            throw new UnauthorizedException("계정이 잠겼습니다. 잠시 후 다시 시도해주세요.");
+        }
         if (!user.verifyPassword(request.getPassword(), passwordEncoder)) {
-            accountLockService.recordFailedAttempt(request.getLoginId());
+            accountLockService.recordFailedAttempt(loginId);
             throw new UnauthorizedException("비밀번호가 일치하지 않습니다.");
         }
 
         if (!user.canLogin()) {
+            accountLockService.releaseAttempt(loginId);
             String message = switch (user.getAccountStatus()) {
                 case WAITING_APPROVAL -> "관리자 승인 대기 중인 계정입니다.";
                 case SUSPENDED -> "정지된 계정입니다. 시스템 운영자에게 연락해 주세요.";
@@ -180,7 +185,7 @@ public class AuthService {
             throw new UnauthorizedException(message);
         }
 
-        accountLockService.clearFailedAttempts(request.getLoginId());
+        accountLockService.clearFailedAttempts(loginId);
 
         String primaryInstitutionCode = null;
         if (!user.isAdmin()) {

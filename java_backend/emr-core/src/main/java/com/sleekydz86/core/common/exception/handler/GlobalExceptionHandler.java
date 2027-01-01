@@ -18,9 +18,12 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -146,6 +149,19 @@ public class GlobalExceptionHandler {
         ErrorCode code = ErrorCode.NOT_FOUND;
         return ResponseEntity.status(code.getStatus())
                 .body(CustomErrorResponse.of(code.getStatus(), code.getMessage(), code.name(), request.getRequestURI()));
+    }
+
+    @ExceptionHandler({MissingServletRequestParameterException.class, MissingServletRequestPartException.class,
+            MissingRequestHeaderException.class})
+    public ResponseEntity<CustomErrorResponse> handleMissingValue(Exception e, HttpServletRequest request) {
+        String name = e instanceof MissingServletRequestParameterException parameter ? parameter.getParameterName()
+                : e instanceof MissingServletRequestPartException part ? part.getRequestPartName()
+                : ((MissingRequestHeaderException) e).getHeaderName();
+        log.warn("필수 값이 없어 거절했습니다. 방식={} 주소={} 이름={}", request.getMethod(), request.getRequestURI(), name);
+        ErrorCode code = ErrorCode.VALIDATION_ERROR;
+        return ResponseEntity.status(code.getStatus())
+                .body(CustomErrorResponse.of(code.getStatus(), code.getMessage(), code.name(), request.getRequestURI(),
+                        Map.of(name, "필수 값입니다.")));
     }
 
     @ExceptionHandler(Exception.class)

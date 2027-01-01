@@ -1,6 +1,7 @@
 package com.sleekydz86.domain.user.service;
 
 import java.util.HashMap;
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.domain.permission.OperationPermissionGate;
 import com.sleekydz86.domain.permission.OperationPermission;
@@ -139,7 +140,7 @@ public class UserService implements BaseService<UserEntity, Long> {
 
     public Page<UserEntity> getAllUsers(Long actorId, Pageable pageable) {
         permissions.require(actorId, OperationPermission.STAFF_MANAGE);
-        return userRepository.findManageable(TenantContext.requireTenantId(), TenantContext.isAdmin(), pageable);
+        return userRepository.findManageable(TenantContext.requireTenantId(), TenantContext.isAdmin(), StablePage.of(pageable, UserEntity.class, "id"));
     }
 
     public List<UserEntity> getUsersByDepartment(Long departmentId) {

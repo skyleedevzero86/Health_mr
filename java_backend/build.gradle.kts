@@ -48,7 +48,8 @@ subprojects {
             inputs.property("env.$name", providers.environmentVariable(name).orElse(""))
         }
         if (project.name in migrationSqlReaders) {
-            mapOf("migration" to "emr-app/src/main/resources/db/migration/mysql", "upgrade" to "db/upgrade/mysql").forEach { (name, path) ->
+            mapOf("migration" to "emr-app/src/main/resources/db/migration/mysql", "upgrade" to "db/upgrade/mysql",
+                "rollback" to "db/rollback/mysql").forEach { (name, path) ->
                 inputs.dir(rootProject.layout.projectDirectory.dir(path))
                     .withPathSensitivity(PathSensitivity.RELATIVE)
                     .withPropertyName("mysqlSql.$name")

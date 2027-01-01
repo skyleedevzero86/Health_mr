@@ -15,6 +15,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 @Service
 public class ExcelExportService {
@@ -31,10 +32,14 @@ public class ExcelExportService {
     }
 
     public void exportToExcel(List<String> headers, List<Map<String, Object>> data, String filename, HttpServletResponse response) throws IOException {
+        exportRows(headers, sink -> data.forEach(sink), filename, response);
+    }
+
+    public void exportRows(List<String> headers, Consumer<Consumer<Map<String, Object>>> source, String filename, HttpServletResponse response) throws IOException {
         SXSSFWorkbook workbook = new SXSSFWorkbook(100);
 
         try {
-            fill(workbook, headers, data);
+            fill(workbook, headers, source);
             describe(filename, response);
 
             try (OutputStream outputStream = response.getOutputStream()) {
@@ -50,7 +55,7 @@ public class ExcelExportService {
         SXSSFWorkbook workbook = new SXSSFWorkbook(100);
 
         try {
-            fill(workbook, headers, data);
+            fill(workbook, headers, sink -> data.forEach(sink));
             ByteArrayOutputStream file = new ByteArrayOutputStream();
             workbook.write(file);
             return file.toByteArray();
@@ -71,7 +76,7 @@ public class ExcelExportService {
         }
     }
 
-    private void fill(SXSSFWorkbook workbook, List<String> headers, List<Map<String, Object>> data) {
+    private void fill(SXSSFWorkbook workbook, List<String> headers, Consumer<Consumer<Map<String, Object>>> source) {
         SXSSFSheet sheet = workbook.createSheet("Sheet1");
         sheet.trackAllColumnsForAutoSizing();
         CellStyle headerStyle = createHeaderStyle(workbook);
@@ -84,9 +89,8 @@ public class ExcelExportService {
             cell.setCellStyle(headerStyle);
         }
 
-        int rowNum = 1;
-        for (Map<String, Object> rowData : data) {
-            Row row = sheet.createRow(rowNum++);
+        source.accept(rowData -> {
+            Row row = sheet.createRow(sheet.getLastRowNum() + 1);
             int colNum = 0;
             for (String header : headers) {
                 Cell cell = row.createCell(colNum++);
@@ -94,7 +98,7 @@ public class ExcelExportService {
                 setCellValue(cell, value);
                 cell.setCellStyle(dataStyle);
             }
-        }
+        });
 
         for (int i = 0; i < headers.size(); i++) {
             sheet.autoSizeColumn(i);

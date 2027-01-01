@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.treatment.statistics.department.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.treatment.inpatient.statistics.service.MedicalFeeCalculator;
@@ -16,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -126,7 +126,7 @@ public class TreatmentDepartmentStatisticsService {
             String departmentName, String regionCode) {
 
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(LocalTime.MAX);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<TreatmentEntity> allTreatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
         List<TreatmentEntity> treatments = treatmentFilter.filterTreatments(
@@ -151,7 +151,7 @@ public class TreatmentDepartmentStatisticsService {
             LocalDate startDate, LocalDate endDate) {
 
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(LocalTime.MAX);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<TreatmentEntity> treatments =
                 treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
@@ -198,7 +198,7 @@ public class TreatmentDepartmentStatisticsService {
             LocalDate startDate, LocalDate endDate, String regionCode) {
 
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(LocalTime.MAX);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<TreatmentEntity> allTreatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
         List<TreatmentEntity> treatments = treatmentFilter.filterTreatments(
@@ -246,7 +246,7 @@ public class TreatmentDepartmentStatisticsService {
             LocalDate startDate, LocalDate endDate, String departmentName) {
 
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(LocalTime.MAX);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<TreatmentEntity> allTreatments = treatmentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
         List<TreatmentEntity> treatments = treatmentFilter.filterTreatments(

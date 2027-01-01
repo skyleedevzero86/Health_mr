@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.prescription.statistics;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import java.util.List;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -37,7 +38,7 @@ public class PrescriptionStatisticsService {
 
     private List<PrescriptionEntity> findInInstitution(LocalDate startDate, LocalDate endDate) {
         return prescriptionRepository.findByPeriodAndInttCd(
-                startDate.atStartOfDay(), endDate.atTime(23, 59, 59), TenantContext.requireTenantId());
+                startDate.atStartOfDay(), DayEnd.of(endDate), TenantContext.requireTenantId());
     }
 
     private PrescriptionStatisticsResponse.PrescriptionStatisticsResponseBuilder summarize(

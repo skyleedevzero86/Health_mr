@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.diagnosis.service;
 
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.emrclinical.diagnosis.entity.KcdCodeEntity;
 import com.sleekydz86.emrclinical.diagnosis.repository.KcdCodeRepository;
@@ -22,10 +23,10 @@ public class KcdCodeService {
     }
 
     public Page<KcdCodeEntity> searchByKeyword(String keyword, Pageable pageable) {
-        return kcdCodeRepository.searchByKeyword(keyword, pageable);
+        return kcdCodeRepository.searchByKeyword(keyword, StablePage.of(pageable, KcdCodeEntity.class, "id"));
     }
 
     public Page<KcdCodeEntity> findByCategory(String category, Pageable pageable) {
-        return kcdCodeRepository.findByCategory(category, pageable);
+        return kcdCodeRepository.findByCategory(category, StablePage.of(pageable, KcdCodeEntity.class, "id"));
     }
 }

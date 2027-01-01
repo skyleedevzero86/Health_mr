@@ -188,35 +188,59 @@ class PatientPassportEncryptionMySqlTest {
     }
 
     @Test
-    @DisplayName("버전 1인데 암호문이 손상된 행은 읽으면 실패하고 원본은 그대로다")
-    void damagedCiphertextFailsToReadAndStaysUntouched() {
+    @DisplayName("암호문이 손상된 여권은 해독 불가로 읽히고 다른 정보를 고쳐도 원본과 버전과 해시가 그대로다")
+    void damagedCiphertextIsMarkedAndStaysUntouched() {
         // given
-        PatientEntity saved = patientService.registerPatient(request(6, "Y", PASSPORT));
-        Long patientNo = saved.getPatientNoValue();
+        Long patientNo = patientService.registerPatient(request(6, "Y", PASSPORT)).getPatientNoValue();
         jdbc.update("UPDATE patient SET patient_passport = ? WHERE patient_no = ?", "손상된-암호문", patientNo);
+        Map<String, Object> before = rawRow(patientNo);
 
         // when
-        Throwable thrown = catchThrowable(() -> patientRepository.findByPatientNo(saved.getPatientNoValue()).orElseThrow().getPatientPassport());
+        String read = patientRepository.findByPatientNo(patientNo).orElseThrow().getPatientPassport();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                patientRepository.findByPatientNo(patientNo).orElseThrow().updateInfo("새이름", "서울", null, null));
 
         // then
-        assertThat(thrown).isNotNull();
-        assertThat(rawRow(patientNo).get("patient_passport")).isEqualTo("손상된-암호문");
+        assertThat(read).startsWith("해독 불가").doesNotContain("암호문");
+        assertThat(jdbc.queryForObject("SELECT patient_name FROM patient WHERE patient_no = ?", String.class, patientNo)).isEqualTo("새이름");
+        assertThat(rawRow(patientNo)).isEqualTo(before).containsEntry("patient_passport", "손상된-암호문");
+        assertThat(before.get("passport_hmac")).isEqualTo(blindIndexService.hmacPassport(PASSPORT));
     }
 
     @Test
-    @DisplayName("버전이 비어 있는 옛 평문 여권은 일반 조회로 읽으면 실패하고 값이 바뀌지 않는다")
-    void legacyPlaintextFailsToReadThroughJpa() {
+    @DisplayName("버전이 비어 있는 옛 평문 여권은 평문을 보이지 않고 해독 불가로 읽히며 값과 버전이 바뀌지 않는다")
+    void legacyPlaintextIsMarkedThroughJpa() {
         // given
-        PatientEntity saved = patientService.registerPatient(request(7, "Y", PASSPORT));
-        Long patientNo = saved.getPatientNoValue();
+        Long patientNo = patientService.registerPatient(request(7, "Y", PASSPORT)).getPatientNoValue();
         jdbc.update("UPDATE patient SET patient_passport = ?, passport_enc_version = NULL WHERE patient_no = ?", PASSPORT, patientNo);
 
         // when
-        Throwable thrown = catchThrowable(() -> patientRepository.findByPatientNo(saved.getPatientNoValue()).orElseThrow().getPatientPassport());
+        String read = patientRepository.findByPatientNo(patientNo).orElseThrow().getPatientPassport();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                patientRepository.findByPatientNo(patientNo).orElseThrow().updateInfo("새이름", null, null, null));
 
         // then
-        assertThat(thrown).isNotNull();
+        assertThat(read).startsWith("해독 불가").doesNotContain(PASSPORT);
         assertThat(rawRow(patientNo).get("patient_passport")).isEqualTo(PASSPORT);
+        assertThat(rawRow(patientNo).get("passport_enc_version")).as("이관 실행기가 계속 찾을 수 있게 비워 둔다").isNull();
+    }
+
+    @Test
+    @DisplayName("여권을 해독할 수 없는 환자는 외국인 표시를 끌 수 없고 같은 여권번호의 새 등록도 거절되며 원본이 남는다")
+    void damagedPassportBlocksClearingAndDuplicate() {
+        // given
+        Long patientNo = patientService.registerPatient(request(13, "Y", PASSPORT)).getPatientNoValue();
+        jdbc.update("UPDATE patient SET patient_passport = ? WHERE patient_no = ?", "손상된-암호문", patientNo);
+
+        // when
+        Throwable cleared = catchThrowable(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                patientRepository.findByPatientNo(patientNo).orElseThrow().setForeign(false)));
+        Throwable duplicated = catchThrowable(() -> patientService.registerPatient(request(14, "Y", PASSPORT)));
+
+        // then
+        assertThat(cleared).hasMessageContaining("해독할 수 없는");
+        assertThat(duplicated).hasMessageContaining("이미 등록된 여권번호");
+        assertThat(rawRow(patientNo).get("patient_passport")).isEqualTo("손상된-암호문");
     }
 
     @Test
@@ -234,21 +258,20 @@ class PatientPassportEncryptionMySqlTest {
     }
 
     @Test
-    @DisplayName("이름 검색 목록에 여권 암호문이 손상된 환자가 한 명이라도 있으면 목록 전체가 실패하고 암호문을 돌려주지 않는다")
-    void damagedPassportFailsWholeNameSearchList() {
+    @DisplayName("이름 검색 목록에 여권 암호문이 손상된 환자가 섞여 있어도 목록은 모두 나오고 그 환자의 여권만 해독 불가다")
+    void damagedPassportKeepsNameSearchList() {
         // given
         Long healthy = patientService.registerPatient(request(10, "Y", "M10000001")).getPatientNoValue();
         Long damaged = patientService.registerPatient(request(11, "Y", "M10000002")).getPatientNoValue();
         jdbc.update("UPDATE patient SET patient_passport = ? WHERE patient_no = ?", "손상된-암호문", damaged);
 
         // when
-        Throwable listRead = catchThrowable(() -> patientRepository.findByPatientNameContaining("여권환자1")
-                .forEach(PatientEntity::getPatientPassport));
-        String healthyPassport = patientRepository.findByPatientNo(healthy).orElseThrow().getPatientPassport();
+        Map<Long, String> passports = patientRepository.findByPatientNameContaining("여권환자1").stream()
+                .collect(java.util.stream.Collectors.toMap(PatientEntity::getPatientNoValue, PatientEntity::getPatientPassport));
 
         // then
-        assertThat(listRead).isNotNull();
-        assertThat(healthyPassport).isEqualTo("M10000001");
+        assertThat(passports).hasSize(2).containsEntry(healthy, "M10000001");
+        assertThat(passports.get(damaged)).startsWith("해독 불가").doesNotContain("암호문");
         assertThat(rawRow(damaged).get("patient_passport")).isEqualTo("손상된-암호문");
     }
 
@@ -266,5 +289,43 @@ class PatientPassportEncryptionMySqlTest {
         // then
         assertThat(row.get("patient_passport")).isNull();
         assertThat(row.get("passport_enc_version")).isNull();
+    }
+
+    @Test
+    @DisplayName("연락처 암호문이 손상된 환자가 있어도 목록은 읽히고 그 칸만 해독 불가이며 이름을 고쳐도 손상된 원본과 해시는 그대로다")
+    void damagedContactIsMarkedAndKept() {
+        // given
+        Long healthy = patientService.registerPatient(request(20, "N", null)).getPatientNoValue();
+        Long damaged = patientService.registerPatient(request(21, "N", null)).getPatientNoValue();
+        jdbc.update("UPDATE patient SET patient_tel = ?, patient_rrn = ? WHERE patient_no = ?", "손상된-암호문", "손상된-번호", damaged);
+        String columns = "SELECT patient_tel, patient_rrn, patient_email, tel_hmac, rrn_hmac, email_hmac FROM patient WHERE patient_no = ?";
+        Map<String, Object> before = jdbc.queryForMap(columns, damaged);
+
+        // when
+        Map<Long, String> phones = patientRepository.findByPatientNameContaining("여권환자2").stream()
+                .collect(java.util.stream.Collectors.toMap(PatientEntity::getPatientNoValue, PatientEntity::getPatientTelValue));
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                patientRepository.findByPatientNo(damaged).orElseThrow().updateInfo("새이름", null, null, null));
+
+        // then
+        assertThat(phones.get(healthy)).contains("9000");
+        assertThat(phones.get(damaged)).startsWith("해독 불가").doesNotContain("암호문");
+        assertThat(jdbc.queryForObject("SELECT patient_name FROM patient WHERE patient_no = ?", String.class, damaged)).isEqualTo("새이름");
+        assertThat(jdbc.queryForMap(columns, damaged)).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("주민번호를 해독할 수 없으면 자격 조회에 넘길 번호를 주지 않고 멈춘다")
+    void unreadableRrnStopsLookup() {
+        // given
+        Long patientNo = patientService.registerPatient(request(22, "N", null)).getPatientNoValue();
+        jdbc.update("UPDATE patient SET patient_rrn = ? WHERE patient_no = ?", "손상된-번호", patientNo);
+
+        // when
+        Throwable thrown = catchThrowable(() -> patientService.findPatientRrnByPatientNo(patientNo));
+
+        // then
+        assertThat(thrown).isInstanceOf(com.sleekydz86.core.common.exception.custom.BusinessException.class)
+                .hasMessageContaining("해독할 수 없어").hasMessageNotContaining("손상된");
     }
 }

@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.payment.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.finance.payment.dto.DailyPaymentStatistics;
 import com.sleekydz86.finance.payment.dto.OpenPaymentCounts;
@@ -15,7 +16,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +31,7 @@ public class PaymentStatisticsService {
 
     public DailyPaymentStatistics getDailyStatistics(LocalDate date) {
         LocalDateTime start = date.atStartOfDay();
-        LocalDateTime end = date.atTime(LocalTime.MAX);
+        LocalDateTime end = DayEnd.of(date);
 
         List<PaymentEntity> payments =
                 paymentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());
@@ -71,7 +71,7 @@ public class PaymentStatisticsService {
 
     public PeriodPaymentStatistics getPeriodStatistics(LocalDate startDate, LocalDate endDate) {
         LocalDateTime start = startDate.atStartOfDay();
-        LocalDateTime end = endDate.atTime(LocalTime.MAX);
+        LocalDateTime end = DayEnd.of(endDate);
 
         List<PaymentEntity> payments =
                 paymentRepository.findByPeriodAndInttCd(start, end, TenantContext.requireTenantId());

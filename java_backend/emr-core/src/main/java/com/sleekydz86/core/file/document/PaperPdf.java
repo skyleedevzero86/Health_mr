@@ -29,12 +29,15 @@ public final class PaperPdf {
     private static final float TITLE = 22;
     private static final float ROW = 20;
     private static final float GAP = 6;
+    private static final float RECEIPT_ROW = 16;
+    private static final float SPACE = 6;
+    private static final float RECEIPT_SPACE = 4;
     private static final float BESIDE = 0.145f;
     private static final float SIGNATURE_WIDTH = 40 * PdfPen.MILLIMETER;
     private static final float SIGNATURE_HEIGHT = 34;
     private static final float SCREEN_DPI = 110;
 
-    private record Look(Color line, Color label, Color head, boolean sides) {
+    private record Look(Color line, Color label, Color head, boolean sides, float row, float space) {
     }
 
     private record Placed(Cell cell, int row, int column, List<String> lines) {
@@ -60,9 +63,10 @@ public final class PaperPdf {
                 ? new PDRectangle(PDRectangle.A4.getHeight(), PDRectangle.A4.getWidth()) : PDRectangle.A4;
         this.full = size.getWidth() - SIDE * 2;
         this.look = switch (style) {
-            case PRESCRIPTION -> new Look(new Color(74, 121, 186), Color.WHITE, new Color(190, 215, 243), true);
-            case STATEMENT -> new Look(new Color(110, 110, 110), new Color(240, 240, 240), new Color(226, 226, 226), true);
-            case OPINION -> new Look(new Color(200, 198, 170), new Color(245, 245, 236), new Color(224, 222, 200), false);
+            case PRESCRIPTION -> new Look(new Color(74, 121, 186), Color.WHITE, new Color(190, 215, 243), true, ROW, SPACE);
+            case STATEMENT -> new Look(new Color(110, 110, 110), new Color(240, 240, 240), new Color(226, 226, 226), true, ROW, SPACE);
+            case OPINION -> new Look(new Color(200, 198, 170), new Color(245, 245, 236), new Color(224, 222, 200), false, ROW, SPACE);
+            case RECEIPT -> new Look(new Color(110, 110, 110), new Color(240, 240, 240), new Color(226, 226, 226), true, RECEIPT_ROW, RECEIPT_SPACE);
         };
         newPage();
     }
@@ -132,7 +136,7 @@ public final class PaperPdf {
         List<Placed> cells = new ArrayList<>();
         float[] heights = new float[rows];
         for (int row = 0; row < rows; row++) {
-            heights[row] = ROW;
+            heights[row] = look.row();
             int column = 0;
             for (Cell cell : grid.rows().get(row)) {
                 while (taken[row][column]) {
@@ -150,7 +154,7 @@ public final class PaperPdf {
         }
         for (Placed placed : cells) {
             int last = placed.row() + placed.cell().rows() - 1;
-            float wanted = placed.lines().size() * LINE + 6;
+            float wanted = placed.lines().size() * LINE + look.space();
             if (placed.cell().kind() == Kind.SIGNATURE) {
                 wanted = Math.max(wanted, SIGNATURE_HEIGHT + 4);
             }

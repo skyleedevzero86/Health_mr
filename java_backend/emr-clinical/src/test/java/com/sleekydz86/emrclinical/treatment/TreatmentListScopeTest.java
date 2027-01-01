@@ -51,6 +51,11 @@ class TreatmentListScopeTest {
     @Test
     @DisplayName("유형별 상태별 전체 목록은 현재 기관 조건을 쓴다")
     void listByTypeStatusAndAllUseCurrentInstitutionCondition() {
+        // given
+        when(treatmentRepository.findByTreatmentTypeAndInttCd(any(), any(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+        when(treatmentRepository.findByTreatmentStatusAndInttCd(any(), any(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+        when(treatmentRepository.findByInttCd(any(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+
         // when
         treatmentService.getTreatmentsByType(TreatmentType.OUTPATIENT, PageRequest.of(0, 10));
         treatmentService.getTreatmentsByStatus(TreatmentStatus.PENDING, PageRequest.of(0, 10));

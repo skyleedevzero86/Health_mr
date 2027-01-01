@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.diagnosis.service;
 
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.domain.common.tenant.CancelReason;
 import com.sleekydz86.domain.common.tenant.MedicalActGuard;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
@@ -119,11 +120,11 @@ public class DiagnosisCertificateService {
     }
 
     public Page<DiagnosisCertificateEntity> findByPatient(Long patientId, Pageable pageable) {
-        return certificateRepository.findByPatient_IdAndInttCd(patientId, TenantContext.requireTenantId(), pageable);
+        return certificateRepository.findByPatient_IdAndInttCd(patientId, TenantContext.requireTenantId(), StablePage.of(pageable, DiagnosisCertificateEntity.class, "certificateId"));
     }
 
     public Page<DiagnosisCertificateEntity> findByDoctor(Long doctorId, Pageable pageable) {
-        return certificateRepository.findByDoctor_IdAndInttCd(doctorId, TenantContext.requireTenantId(), pageable);
+        return certificateRepository.findByDoctor_IdAndInttCd(doctorId, TenantContext.requireTenantId(), StablePage.of(pageable, DiagnosisCertificateEntity.class, "certificateId"));
     }
 
     @Transactional

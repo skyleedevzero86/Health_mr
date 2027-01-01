@@ -6,12 +6,16 @@ import com.sleekydz86.core.security.keycheck.KeyIntegrityState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 class PassportEncryptedConverterTest {
 
     private PassportEncryptedConverter converter;
@@ -61,19 +65,38 @@ class PassportEncryptedConverterTest {
     }
 
     @Test
-    @DisplayName("복호화에 실패하면 DB 값을 돌려주지 않고 예외를 낸다")
-    void failsInsteadOfReturningRawValue() {
+    @DisplayName("손상된 여권번호는 저장된 값을 돌려주거나 로그에 남기지 않고 해독 불가로만 읽으며 그 표시는 저장하지 못한다")
+    void marksDamagedValueWithoutExposingIt(CapturedOutput output) {
         // given
         String plainLookingValue = "M12345678";
-        String damaged = converter.convertToDatabaseColumn("M12345678").substring(0, 20);
+        String damaged = converter.convertToDatabaseColumn(plainLookingValue).substring(0, 20);
 
         // when
-        Throwable plain = catchThrowable(() -> converter.convertToEntityAttribute(plainLookingValue));
-        Throwable truncated = catchThrowable(() -> converter.convertToEntityAttribute(damaged));
+        String plain = converter.convertToEntityAttribute(plainLookingValue);
+        String truncated = converter.convertToEntityAttribute(damaged);
+        String notBase64 = converter.convertToEntityAttribute("손상된-암호문");
+        Throwable saved = catchThrowable(() -> converter.convertToDatabaseColumn(plain));
 
         // then
-        assertThat(plain).isInstanceOf(RuntimeException.class);
-        assertThat(truncated).isInstanceOf(RuntimeException.class);
+        assertThat(java.util.List.of(plain, truncated, notBase64)).allMatch(UnreadableValue::is);
+        assertThat(saved).isInstanceOf(IllegalStateException.class);
+        assertThat(output.getAll()).contains("해독 불가로 표시").doesNotContain(plainLookingValue, damaged, "손상된-암호문");
+    }
+
+    @Test
+    @DisplayName("암호화 키가 없거나 길이가 틀리면 한 칸의 손상으로 보지 않고 실패한다")
+    void missingKeyIsSystemFailure() {
+        // given
+        String stored = converter.convertToDatabaseColumn("M12345678");
+
+        for (String key : new String[]{"", "c2hvcnQ="}) {
+            // when
+            ReflectionTestUtils.setField(encryption, "secretKeyString", key);
+            Throwable thrown = catchThrowable(() -> converter.convertToEntityAttribute(stored));
+
+            // then
+            assertThat(thrown).isInstanceOf(IllegalStateException.class);
+        }
     }
 
     @Test

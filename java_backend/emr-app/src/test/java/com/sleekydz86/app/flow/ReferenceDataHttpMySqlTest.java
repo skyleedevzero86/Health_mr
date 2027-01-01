@@ -55,7 +55,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(classes = {EmrApplication.class, ReferenceDataHttpMySqlTest.RedisWiring.class},
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"management.server.port=0", "management.server.address=127.0.0.1", "app.scheduling.enabled=false",
-                "spring.mail.host=127.0.0.1", "spring.mail.port=1", "qualification.mock-api-url=http://127.0.0.1:1"})
+                "spring.mail.host=127.0.0.1", "spring.mail.port=1", "qualification.mock-api-url=http://127.0.0.1:1",
+                "rate-limit.per-user=1000000", "rate-limit.per-institution=1000000"})
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledOnMySqlTarget
@@ -541,6 +542,34 @@ class ReferenceDataHttpMySqlTest {
     }
 
     @Test
+    @DisplayName("여권이 손상된 환자가 섞여도 목록과 검색과 상세가 모두 열리고 여권 칸만 해독 불가이며 다른 병원은 그 환자를 볼 수 없다")
+    void damagedPassportDoesNotBreakLists() throws Exception {
+        // given
+        String passport = "M7755" + (3000 + sequence);
+        long healthy = patient(null, passport);
+        long damaged = patient(null, "M7766" + (3000 + sequence));
+        String broken = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9w";
+        jdbc.update("UPDATE patient SET patient_passport = ? WHERE patient_no = ?", broken, damaged);
+
+        for (String role : ROLES) {
+            // when
+            String detail = body(role, HOME, "GET", "/api/patient/" + damaged, 200, null);
+            String search = body(role, HOME, "POST", "/api/patient/search?patientName=" + encoded("남도현"), 200, null);
+            String list = body(role, HOME, "GET", "/api/patient?page=0&size=1000", 200, null);
+
+            // then
+            assertThat(json.readTree(detail).path("patientPassport").asText()).as(role).startsWith("해독 불가");
+            assertThat(search).as(role).contains("\"patientNo\":" + healthy).contains("\"patientNo\":" + damaged);
+            assertThat(list).as(role).contains("\"patientNo\":" + healthy).contains("\"patientNo\":" + damaged);
+            assertThat(detail + search + list).as(role).doesNotContain(broken);
+        }
+        assertThat(json.readTree(body("STAFF", HOME, "GET", "/api/patient/" + healthy, 200, null)).path("patientPassport").asText()).isEqualTo(passport);
+        assertThat(status("STAFF", OTHER, "GET", "/api/patient/" + damaged, null)).isEqualTo(404);
+        assertThat(body("STAFF", OTHER, "POST", "/api/patient/search?patientName=" + encoded("남도현"), 200, null)).doesNotContain("\"patientNo\":" + damaged);
+        assertThat(jdbc.queryForObject("SELECT patient_passport FROM patient WHERE patient_no = ?", String.class, damaged)).isEqualTo(broken);
+    }
+
+    @Test
     @DisplayName("행위코드 통계는 맞는 파일만 들어가고 빈 파일과 제목만 있는 파일과 숫자가 아닌 값은 거절되며 앞 자료가 남는다")
     void wrongProcedureFileKeepsRows() throws Exception {
         // given
@@ -691,6 +720,36 @@ class ReferenceDataHttpMySqlTest {
         assertThat(imported).containsOnly(200);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM treatment_department_statistics WHERE statistics_year = '2014'", Integer.class)).isEqualTo(765);
         assertThat(found.findValue("comparison").path("visitDaysDifferenceCount").asLong()).isEqualTo(-130L);
+    }
+
+    @Test
+    @DisplayName("같은 입원일수 파일을 여섯 번 한꺼번에 올려도 모두 성공하고 같은 줄이 겹쳐 쌓이지 않는다")
+    void parallelInpatientImportsDoNotDuplicate() throws Exception {
+        // given
+        List<List<String>> lines = new java.util.ArrayList<>();
+        lines.add(List.of("연도", "종별", "지역코드", "지역", "입내원일수", "급여일수", "진료비", "급여비"));
+        for (int row = 0; row < 40; row++) {
+            lines.add(List.of("2011", "종별" + row, "11", "서울", "10", "9", "3000", "2000"));
+        }
+        byte[] file = book(lines);
+        List<Integer> codes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        var ready = new java.util.concurrent.CyclicBarrier(6);
+
+        // when
+        for (int round = 0; round < 2; round++) {
+            try (var pool = java.util.concurrent.Executors.newFixedThreadPool(6)) {
+                for (int i = 0; i < 6; i++) {
+                    pool.submit(() -> {
+                        ready.await();
+                        return codes.add(upload("ADMIN", "/api/treatment/inpatient-statistics/import", file));
+                    });
+                }
+            }
+        }
+
+        // then
+        assertThat(codes).hasSize(12).containsOnly(200);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inpatient_statistics WHERE statistics_year = '2011'", Integer.class)).isEqualTo(40);
     }
 
     static class InsideProject implements org.junit.jupiter.api.io.TempDirFactory {
@@ -1441,6 +1500,30 @@ class ReferenceDataHttpMySqlTest {
                 "contractTelephone", "02-6200-1111", "contractDiscount", discount, "contractManager", "남도현"));
     }
 
+    @Test
+    @DisplayName("계약처 목록 문서에는 내 병원 계약처만 들어가고 받은 사람이 기록된다")
+    void contractDocumentHoldsOwnInstitutionOnly() throws Exception {
+        // given
+        contract(8071, "마루상사", 10);
+        call("ADMIN", OTHER, "POST", "/api/contract/create", 201, Map.of("contractCode", 8072, "contractName", "바름상사", "contractRelationship", "기업",
+                "contractTelephone", "02-6200-1111", "contractDiscount", 10, "contractManager", "남도현"));
+        String recorded = "SELECT COUNT(*) FROM audit_log WHERE entity_type = 'Contract' AND entity_id = 'export:pdf:all'";
+        int before = jdbc.queryForObject(recorded, Integer.class);
+
+        // when
+        byte[] home = client.send(request("STAFF", HOME, "/api/contract/document?format=pdf").GET().build(), HttpResponse.BodyHandlers.ofByteArray()).body();
+        byte[] other = client.send(request("STAFF", OTHER, "/api/contract/document?format=pdf").GET().build(), HttpResponse.BodyHandlers.ofByteArray()).body();
+
+        // then
+        try (org.apache.pdfbox.pdmodel.PDDocument mine = org.apache.pdfbox.Loader.loadPDF(home);
+             org.apache.pdfbox.pdmodel.PDDocument theirs = org.apache.pdfbox.Loader.loadPDF(other)) {
+            org.apache.pdfbox.text.PDFTextStripper reader = new org.apache.pdfbox.text.PDFTextStripper();
+            assertThat(reader.getText(mine)).contains("마루상사").doesNotContain("바름상사");
+            assertThat(reader.getText(theirs)).contains("바름상사").doesNotContain("마루상사");
+        }
+        assertThat(jdbc.queryForObject(recorded, Integer.class)).isEqualTo(before + 2);
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource({"ADMIN", "STAFF", "DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS"})
     @DisplayName("직원 상세는 관리자만 원문을 보고 다른 병원에는 없으며 자료를 준 조회만 개인정보 없이 기록된다")
@@ -1488,18 +1571,24 @@ class ReferenceDataHttpMySqlTest {
                         "LIST" + row, "협진과" + row));
                 doctors.add(added("INSERT INTO `user` (login_id, name, password, role, account_status, intt_cd, department_id) "
                         + "VALUES (?, ?, 'unusable', 'DOCTOR', 'ACTIVE', ?, ?)", "list-doctor-" + row, "윤서" + row, HOME, departments.get(row)));
+                jdbc.update("INSERT INTO user_institution (user_id, institution_id, is_primary) "
+                        + "SELECT ?, institution_id, TRUE FROM institution WHERE institution_code = ?", doctors.get(row), HOME);
                 patients.add(patient(null));
                 jdbc.update("UPDATE patient SET patient_name = ? WHERE patient_no = ?", "한결" + row, patients.get(row));
             }
-            for (int row = 0; row < rows * 2; row++) {
-                long patient = patients.get(row < rows ? 0 : row - rows);
-                int doctor = row < rows ? row : 0;
+            for (int row = 0; row < rows * 3; row++) {
+                long patient = patients.get(row < rows ? 0 : row % rows);
+                int doctor = row >= rows && row < rows * 2 ? 0 : row % rows;
                 String when = day + String.format("%02d", row);
                 jdbc.update("INSERT INTO treatments (patient_no, treatment_doc, department_id, treatment_type, treatment_status, treatment_date, intt_cd) "
                         + "VALUES (?, ?, ?, 'OUTPATIENT', 'COMPLETED', ?, ?)", patient, doctors.get(doctor), departments.get(doctor), when, HOME);
                 jdbc.update("INSERT INTO reservation (patient_no, user_id, reservation_datetime, reservation_status, intt_cd) "
                         + "VALUES (?, ?, ?, 'CONFIRMED', ?)", patient, doctors.get(doctor), when, HOME);
             }
+            jdbc.update("INSERT INTO treatments (treatment_doc, treatment_type, treatment_status, treatment_date, intt_cd) "
+                    + "VALUES (?, 'OUTPATIENT', 'COMPLETED', '2099-01-01 00:00:34.5', ?)", doctors.get(0), HOME);
+            jdbc.update("INSERT INTO reservation (patient_no, reservation_datetime, reservation_status, intt_cd) "
+                    + "VALUES (?, '2099-01-01 00:00:34.5', 'CONFIRMED', ?)", patients.get(0), HOME);
             boolean visits = path.endsWith("treatment");
             String filter = condition.replaceAll("patientNo=$", "patientNo=" + patients.get(0)).replaceAll("doctorId=$", "doctorId=" + doctors.get(0));
             String list = path + "?page=0&sort=" + (visits ? "treatmentDate" : "reservationDate") + ",desc" + filter + "&size=";
@@ -1527,12 +1616,18 @@ class ReferenceDataHttpMySqlTest {
             assertThat(page.path("totalElements").asLong()).isEqualTo(jdbc.queryForObject("SELECT COUNT(*) FROM " + table
                     + " r WHERE r.intt_cd = ?" + where, Long.class, HOME));
             List<String> shown = new java.util.ArrayList<>();
-            page.path("content").forEach(item -> shown.add(item.path(visits ? "treatmentId" : "reservationId").asLong() + "|"
-                    + item.path("patientNo").asLong() + "|" + item.path("patientName").asText() + "|" + item.path(visits ? "doctorId" : "userId").asLong()
-                    + "|" + item.path(visits ? "doctorName" : "userName").asText() + "|" + item.path("departmentName").asText("")));
+            for (JsonNode item : page.path("content")) {
+                shown.add(java.util.stream.Stream.of(visits ? "treatmentId" : "reservationId", "patientNo", "patientName", visits ? "doctorId" : "userId",
+                                visits ? "doctorName" : "userName", "departmentName")
+                        .map(name -> item.path(name).isNull() || item.path(name).isMissingNode() ? "-" : item.path(name).asText())
+                        .collect(java.util.stream.Collectors.joining("|")));
+            }
+            assertThat(shown).as("이어진 정보가 비어 있는 줄도 빠지지 않는다").filteredOn(line -> line.contains("|-|-")).hasSizeGreaterThanOrEqualTo(
+                    visits && condition.startsWith("&patientNo") ? 0 : 1);
             assertThat(shown).isEqualTo(jdbc.queryForList("SELECT CONCAT_WS('|', r." + (visits ? "treatment_id" : "reservation_id")
-                    + ", p.patient_no, p.patient_name, u.id, u.name, " + (visits ? "d.department_name" : "''") + ") FROM " + table + " r "
-                    + "JOIN patient p ON p.patient_no = r.patient_no JOIN `user` u ON u.id = r." + doctorColumn
+                    + ", COALESCE(p.patient_no, '-'), COALESCE(p.patient_name, '-'), COALESCE(u.id, '-'), COALESCE(u.name, '-'), "
+                    + (visits ? "COALESCE(d.department_name, '-')" : "'-'") + ") FROM " + table + " r "
+                    + "LEFT JOIN patient p ON p.patient_no = r.patient_no LEFT JOIN `user` u ON u.id = r." + doctorColumn
                     + (visits ? " LEFT JOIN department d ON d.id = r.department_id" : "")
                     + " WHERE r.intt_cd = ?" + where + " ORDER BY r." + dateColumn + " DESC LIMIT " + rows, String.class, HOME));
             assertThat(foreign.toString()).doesNotContain("한결").doesNotContain("윤서");
@@ -1541,16 +1636,368 @@ class ReferenceDataHttpMySqlTest {
             statistics.setStatisticsEnabled(before);
             jdbc.update("DELETE FROM treatments WHERE treatment_date >= '2099-01-01'");
             jdbc.update("DELETE FROM reservation WHERE reservation_datetime >= '2099-01-01'");
+            patients.forEach(patient -> jdbc.update("DELETE FROM patient WHERE patient_no = ?", patient));
+            jdbc.update("DELETE FROM user_institution WHERE user_id IN (SELECT id FROM `user` WHERE login_id LIKE 'list-doctor-%')");
             jdbc.update("DELETE FROM `user` WHERE login_id LIKE 'list-doctor-%'");
             jdbc.update("DELETE FROM department WHERE department_code LIKE 'LIST%'");
         }
     }
 
+    private record Visits(List<Long> patients, List<Long> doctors) {
+    }
+
+    private Visits visitPeople() throws Exception {
+        List<Long> patients = new java.util.ArrayList<>();
+        List<Long> doctors = new java.util.ArrayList<>();
+        for (int row = 0; row < 12; row++) {
+            long department = added("INSERT INTO department (department_code, department_name, department_type) VALUES (?, ?, 'CLINICAL')",
+                    "LIST" + row, "협진과" + row);
+            doctors.add(added("INSERT INTO `user` (login_id, name, password, role, account_status, intt_cd, department_id) "
+                    + "VALUES (?, ?, 'unusable', 'DOCTOR', 'ACTIVE', ?, ?)", "list-doctor-" + row, "윤서" + row, HOME, department));
+            patients.add(patient(null));
+            jdbc.update("UPDATE patient SET patient_name = ? WHERE patient_no = ?", "한결" + row, patients.get(row));
+        }
+        return new Visits(patients, doctors);
+    }
+
+    private void visits(Visits people, String institution, String at, int rows) {
+        List<Object[]> people12 = new java.util.ArrayList<>();
+        for (int row = 0; row < rows; row++) {
+            people12.add(new Object[] {people.patients().get(row % 12), people.doctors().get((row + 5) % 12), at, institution});
+        }
+        jdbc.batchUpdate("INSERT INTO check_in (patient_no, user_id, check_in_date, check_in_status, intt_cd) VALUES (?, ?, ?, 'COMPLETED', ?)", people12);
+        jdbc.batchUpdate("INSERT INTO reservation (patient_no, user_id, reservation_datetime, reservation_status, intt_cd) "
+                + "VALUES (?, ?, ?, 'CONFIRMED', ?)", people12);
+        jdbc.update("INSERT INTO treatments (check_in_id, patient_no, treatment_doc, department_id, treatment_type, treatment_status, treatment_date, intt_cd) "
+                + "SELECT c.check_in_id, c.patient_no, c.user_id, u.department_id, 'OUTPATIENT', 'COMPLETED', c.check_in_date, c.intt_cd FROM check_in c "
+                + "JOIN `user` u ON u.id = c.user_id WHERE c.check_in_date = ? AND c.intt_cd = ? ORDER BY c.check_in_id", at, institution);
+        jdbc.update("INSERT INTO prescription (treatment_id, patient_no, prescription_doc, prescription_date, prescription_status, prescription_type, prescription_memo, intt_cd) "
+                + "SELECT treatment_id, patient_no, treatment_doc, treatment_date, 'PENDING', 'OUTPATIENT', IF(treatment_id % 2 = 0, '식후', NULL), intt_cd FROM treatments "
+                + "WHERE treatment_date = ? AND intt_cd = ? ORDER BY treatment_id", at, institution);
+        for (String drug : List.of("나약", "가약")) {
+            jdbc.update("INSERT INTO prescription_item (intt_cd, days, dosage, dose, drug_code, drug_name, frequency, total_quantity, unit, prescription_id) "
+                    + "SELECT intt_cd, 3, '식후 30분', '1', '640000100', CONCAT(?, prescription_id), 1, 3, '정', prescription_id FROM prescription "
+                    + "WHERE prescription_date = ? AND intt_cd = ? AND prescription_id % 5 <> 0 ORDER BY prescription_id", drug, at, institution);
+        }
+        jdbc.update("INSERT INTO payment (treatment_id, patient_no, payment_status, payment_total_amount, payment_self_pay, payment_insurance_money, "
+                + "payment_current_money, payment_remain_money, payment_method, payment_date, intt_cd) "
+                + "SELECT treatment_id, patient_no, IF(treatment_id % 3 = 0, 'UNPAID', 'PAID'), 50000, IF(treatment_id % 3 = 0, NULL, 15000), IF(treatment_id % 3 = 0, NULL, 35000), "
+                + "IF(treatment_id % 3 = 0, NULL, 15000), IF(treatment_id % 3 = 0, NULL, 0), IF(treatment_id % 3 = 0, NULL, 'CARD'), treatment_date, intt_cd "
+                + "FROM treatments WHERE treatment_date = ? AND intt_cd = ? ORDER BY treatment_id", at, institution);
+    }
+
+    private void removeVisits() {
+        jdbc.update("DELETE FROM payment WHERE payment_date >= '2099-01-01'");
+        jdbc.update("DELETE FROM prescription_item WHERE prescription_id IN (SELECT prescription_id FROM prescription WHERE prescription_date >= '2099-01-01')");
+        jdbc.update("DELETE FROM prescription WHERE prescription_date >= '2099-01-01'");
+        jdbc.update("DELETE FROM treatments WHERE treatment_date >= '2099-01-01'");
+        jdbc.update("DELETE FROM check_in WHERE check_in_date >= '2099-01-01'");
+        jdbc.update("DELETE FROM reservation WHERE reservation_datetime >= '2099-01-01'");
+        jdbc.update("DELETE FROM patient WHERE patient_name LIKE '한결%'");
+        jdbc.update("DELETE FROM `user` WHERE login_id LIKE 'list-doctor-%'");
+        jdbc.update("DELETE FROM department WHERE department_code LIKE 'LIST%'");
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({"DOCTOR,/api/treatment/date-range", "DOCTOR,/api/reservation/date-range", "DOCTOR,/api/prescription/date-range", "STAFF,/api/payment/date-range",
+            "DOCTOR,/api/prescription", "DOCTOR,/api/prescription/status/PENDING", "DOCTOR,/api/prescription/type/OUTPATIENT",
+            "STAFF,/api/payment", "STAFF,/api/payment/status/PAID"})
+    @DisplayName("기간별 목록과 처방과 수납 목록은 줄이 늘어도 조회문 수가 늘지 않고 사람과 약품이 줄마다 맞게 붙는다")
+    void relatedRowsAreReadAtOnce(String role, String path) throws Exception {
+        // given
+        org.hibernate.stat.Statistics statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean before = statistics.isStatisticsEnabled();
+        try {
+            Visits people = visitPeople();
+            visits(people, HOME, "2099-01-01 09:00:00", 3);
+            visits(people, HOME, "2099-02-01 09:00:00", 36);
+            boolean period = path.endsWith("date-range");
+            String dateName = path.contains("treatment") ? "treatmentDate" : path.contains("reservation") ? "reservationDate"
+                    : path.contains("prescription") ? "prescriptionDate" : "paymentDate";
+            String few = path + (period ? "?start=2099-01-01&end=2099-01-01" : "?size=3&sort=" + dateName + ",desc");
+            String many = path + (period ? "?start=2099-02-01&end=2099-02-01" : "?size=24&sort=" + dateName + ",desc");
+            statistics.setStatisticsEnabled(true);
+            body(role, HOME, "GET", few, 200, null);
+
+            // when
+            long fewStatements = statementsFor(statistics, role, few);
+            long manyStatements = statementsFor(statistics, role, many);
+            JsonNode shown = call(role, HOME, "GET", many, 200, null);
+            String list = period ? path.contains("payment") ? "/data" : "" : "/content";
+            JsonNode rows = shown.at(list);
+            JsonNode foreign = call(role, OTHER, "GET", many, 200, null);
+
+            // then
+            assertThat(manyStatements).as("3줄과 " + rows.size() + "줄의 조회문 수").isEqualTo(fewStatements);
+            assertThat(rows.size()).isEqualTo(period ? 36 : 24);
+            assertThat(foreign.at(list).isArray()).isTrue();
+            assertThat(foreign.at(list)).isEmpty();
+            for (JsonNode row : rows) {
+                assertThat(people.patients()).contains(row.path("patientNo").asLong());
+                if (!path.contains("payment")) {
+                    assertThat(row.path("patientName").asText()).isEqualTo("한결" + people.patients().indexOf(row.path("patientNo").asLong()));
+                }
+                if (path.contains("prescription")) {
+                    long id = row.path("prescriptionId").asLong();
+                    List<String> drugs = new java.util.ArrayList<>();
+                    row.path("prescriptionItems").forEach(item -> drugs.add(item.path("drugName").asText()));
+                    assertThat(drugs).isEqualTo(id % 5 == 0 ? List.of() : List.of("나약" + id, "가약" + id));
+                    assertThat(row.path("prescriptionDocName").asText()).isEqualTo("윤서" + people.doctors().indexOf(row.path("prescriptionDocId").asLong()));
+                }
+            }
+        } finally {
+            statistics.setStatisticsEnabled(before);
+            removeVisits();
+        }
+    }
+
+    @ParameterizedTest(name = "{0} {1} {2} 기본 정렬={3}")
+    @CsvSource({"DOCTOR,/api/treatment,treatmentId,treatmentDate", "DOCTOR,/api/reservation,reservationId,reservationDate",
+            "DOCTOR,/api/prescription,prescriptionId,prescriptionDate", "STAFF,/api/payment,paymentId,paymentDate", "STAFF,/api/patient,patientNo,patientGender"})
+    @DisplayName("정렬 값이 모두 같아도 쪽을 넘기면 번호순으로 이어져 겹치거나 빠지는 줄이 없고 없는 항목으로 정렬하면 400 이다")
+    void pagesNeitherRepeatNorSkip(String role, String path, String id, String sort) throws Exception {
+        // given
+        try {
+            visits(visitPeople(), HOME, "2099-01-01 09:00:00", 60);
+
+            for (String direction : List.of("asc", "desc")) {
+                // when
+                List<Long> read = new java.util.ArrayList<>();
+                JsonNode page;
+                int number = 0;
+                do {
+                    page = call(role, HOME, "GET", path + "?size=7&page=" + number++ + "&sort=" + sort + "," + direction, 200, null);
+                    page.path("content").forEach(row -> {
+                        if (!path.endsWith("patient") || row.path("patientName").asText().startsWith("한결")) {
+                            read.add(row.path(id).asLong());
+                        }
+                    });
+                } while (!page.path("content").isEmpty());
+
+                // then
+                assertThat(read).doesNotHaveDuplicates().hasSize(path.endsWith("patient") ? 12 : number(path));
+                List<Long> same = read.stream().filter(value -> path.endsWith("patient") || newest(path).contains(value)).toList();
+                assertThat(same).isSortedAccordingTo(direction.equals("asc") ? java.util.Comparator.naturalOrder() : java.util.Comparator.reverseOrder());
+            }
+            assertThat(status(role, HOME, "GET", path + "?sort=id,desc", null)).isEqualTo(200);
+            assertThat(body(role, HOME, "GET", path + "?sort=nothing", 400, null)).contains("정렬 기준이 올바르지 않습니다.").doesNotContain("nothing");
+        } finally {
+            removeVisits();
+        }
+    }
+
+    private static String tableOf(String path) {
+        return path.endsWith("treatment") ? "treatments" : path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    private static String dateOf(String path) {
+        return path.endsWith("reservation") ? "reservation_datetime" : path.substring(path.lastIndexOf('/') + 1) + "_date";
+    }
+
+    private int number(String path) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + tableOf(path) + " WHERE intt_cd = ?", Integer.class, HOME);
+    }
+
+    private List<Long> newest(String path) {
+        return jdbc.queryForList("SELECT " + path.substring(path.lastIndexOf('/') + 1) + "_id FROM " + tableOf(path)
+                + " WHERE intt_cd = ? AND " + dateOf(path) + " >= '2099-01-01'", Long.class, HOME);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"ADMIN,/api/users", "STAFF,/api/contract/list", "STAFF,/api/contract/relay", "STAFF,/api/medicalfee", "STAFF,/api/medicaltype",
+            "DOCTOR,/api/diagnosis/kcd/search?keyword=A", "DOCTOR,/api/payment/date-range", "STAFF,/api/payment/date-range?start=2026-12-01"})
+    @DisplayName("다른 목록도 없는 항목으로 정렬하거나 필수 값을 빼면 500 이 아니라 400 이다")
+    void badRequestsAreNotServerErrors(String role, String path) throws Exception {
+        // given
+        String bad = path.contains("date-range") ? path : path + (path.contains("?") ? "&" : "?") + "sort=nothing";
+
+        // when
+        int answer = status(role.equals("DOCTOR") && path.contains("payment") ? "ADMIN" : role, HOME, "GET", bad, null);
+        int normal = path.contains("date-range") ? 200 : status(role, HOME, "GET", path, null);
+
+        // then
+        assertThat(List.of(answer, normal)).containsExactly(400, 200);
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({"DOCTOR,/api/treatment", "DOCTOR,/api/reservation", "DOCTOR,/api/prescription", "STAFF,/api/payment"})
+    @DisplayName("엑셀 내보내기는 500줄 묶음을 넘어도 조건에 맞는 줄을 빠짐없이 같은 순서와 같은 표기로 담고 조회문은 묶음 수만큼만 늘며 기록은 한 줄이고 기록하지 못하면 파일을 주지 않는다")
+    void exportsEveryRowInChunks(String role, String path) throws Exception {
+        // given
+        org.hibernate.stat.Statistics statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean before = statistics.isStatisticsEnabled();
+        try {
+            Visits people = visitPeople();
+            visits(people, HOME, "2099-03-01 09:00:00", 20);
+            visits(people, HOME, "2099-02-01 09:00:00.123456", 500);
+            visits(people, HOME, "2099-02-01 09:00:00.123457", 510);
+            visits(people, OTHER, "2099-02-01 09:00:00", 5);
+            String id = path.substring(path.lastIndexOf('/') + 1) + "_id";
+            String select = "SELECT CONCAT_WS('|', " + switch (path) {
+                case "/api/treatment" -> "r.treatment_id, r.patient_no, p.patient_name, u.name, DATE_FORMAT(r.treatment_date, IF(MICROSECOND(r.treatment_date) = 0, '%Y-%m-%dT%H:%i', '%Y-%m-%dT%H:%i:%s.%f')), r.treatment_status, "
+                        + "r.treatment_type, d.department_name) FROM treatments r JOIN `user` u ON u.id = r.treatment_doc JOIN department d ON d.id = r.department_id";
+                case "/api/reservation" -> "r.reservation_id, CONCAT('N', LPAD(r.patient_no, 7, '0')), p.patient_name, DATE_FORMAT(r.reservation_datetime, IF(MICROSECOND(r.reservation_datetime) = 0, '%Y-%m-%dT%H:%i', '%Y-%m-%dT%H:%i:%s.%f')), "
+                        + "r.reservation_status, u.name) FROM reservation r JOIN `user` u ON u.id = r.user_id";
+                case "/api/prescription" -> "r.prescription_id, r.patient_no, p.patient_name, u.name, DATE_FORMAT(r.prescription_date, IF(MICROSECOND(r.prescription_date) = 0, '%Y-%m-%dT%H:%i', '%Y-%m-%dT%H:%i:%s.%f')), r.prescription_status, "
+                        + "r.prescription_type, COALESCE(r.prescription_memo, '')) FROM prescription r JOIN `user` u ON u.id = r.prescription_doc";
+                default -> "r.payment_id, CONCAT('N', LPAD(r.patient_no, 7, '0')), p.patient_name, r.treatment_id, r.payment_status, '50,000원', IF(r.payment_self_pay IS NULL, '', '15,000원'), "
+                        + "IF(r.payment_insurance_money IS NULL, '', '35,000원'), IF(r.payment_current_money IS NULL, '0', '15,000원'), IF(r.payment_remain_money IS NULL, '', '0원'), "
+                        + "COALESCE(r.payment_method, ''), DATE_FORMAT(r.payment_date, IF(MICROSECOND(r.payment_date) = 0, '%Y-%m-%dT%H:%i', '%Y-%m-%dT%H:%i:%s.%f'))) FROM payment r";
+            } + " JOIN patient p ON p.patient_no = r.patient_no WHERE r.intt_cd = 'T001' AND p.patient_name LIKE '한결%'";
+            String all = " AND r." + dateOf(path) + " >= '2099-01-01' ORDER BY r." + id;
+            String byDate = path.endsWith("treatment") ? "r." + id : "r." + dateOf(path) + ", r." + id;
+            Map<String, String> cases = new java.util.LinkedHashMap<>();
+            cases.put("?startDate=2099-02-01&endDate=2099-03-01", " AND r." + dateOf(path) + " >= '2099-01-01' ORDER BY " + byDate);
+            cases.put("?startDate=2099-03-02&endDate=2099-03-03", " AND 1 = 0");
+            if (path.endsWith("payment")) {
+                cases.put("?status=PAID", " AND r.payment_status = 'PAID'" + all);
+                cases.put("?startDate=2099-02-01&endDate=2099-02-01&status=UNPAID", " AND r.payment_status = 'UNPAID' AND r.payment_date < '2099-02-02'" + all);
+            } else {
+                cases.put("?patientNo=" + people.patients().get(4), " AND r.patient_no = " + people.patients().get(4) + all);
+            }
+            if (path.endsWith("treatment") || path.endsWith("prescription")) {
+                cases.put("?doctorId=" + people.doctors().get(3), " AND u.id = " + people.doctors().get(3) + all);
+            }
+            jdbc.update("INSERT INTO user_institution (user_id, institution_id, is_primary) SELECT ?, institution_id, TRUE FROM institution WHERE institution_code = ?",
+                    people.doctors().get(3), HOME);
+            statistics.setStatisticsEnabled(true);
+
+            for (Map.Entry<String, String> one : cases.entrySet()) {
+                long audits = jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Long.class);
+                statistics.clear();
+
+                // when
+                List<String> written = exported(role, path + "/export" + one.getKey());
+
+                // then
+                assertThat(written).as(one.getKey()).isEqualTo(jdbc.queryForList(select + one.getValue(), String.class));
+                assertThat(statistics.getPrepareStatementCount()).as("조회문 수 " + one.getKey()).isLessThanOrEqualTo(15);
+                assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log", Long.class)).isEqualTo(audits + 1);
+            }
+            if (!path.endsWith("payment")) {
+                assertThat(status(role, OTHER, "GET", path + "/export?patientNo=" + people.patients().get(4), null)).as("다른 병원 환자").isEqualTo(404);
+            }
+            List<String> everything = exported(role, path + "/export");
+            assertThat(everything).hasSize(number(path)).containsAll(jdbc.queryForList(select + all, String.class));
+            jdbc.execute("RENAME TABLE audit_log TO audit_log_away");
+            try {
+                HttpResponse<String> refused = exchange(role, HOME, "GET", path + "/export", null);
+                assertThat(refused.statusCode()).as("기록하지 못한 내보내기").isEqualTo(500);
+                assertThat(refused.headers().firstValue("Content-Disposition")).isEmpty();
+                assertThat(json.readTree(refused.body()).path("errorCode").asText()).isEqualTo("INTERNAL_SERVER_ERROR");
+            } finally {
+                jdbc.execute("RENAME TABLE audit_log_away TO audit_log");
+            }
+        } finally {
+            statistics.setStatisticsEnabled(before);
+            jdbc.update("DELETE FROM user_institution WHERE user_id IN (SELECT id FROM `user` WHERE login_id LIKE 'list-doctor-%')");
+            removeVisits();
+        }
+    }
+
+    @Test
+    @DisplayName("영수증 PDF 는 받은 금액이 확정된 수납만 한 쪽으로 주고 앞으로 올 가장 가까운 예약을 적으며 권한 없는 역할과 다른 병원은 막고 준 것만 기록한다")
+    void receiptIsGivenAsPdf() throws Exception {
+        // given
+        try {
+            Visits people = visitPeople();
+            visits(people, HOME, "2099-02-01 09:00:00", 8);
+            List<Long> paid = jdbc.queryForList("SELECT payment_id FROM payment WHERE intt_cd = 'T001' AND payment_status = 'PAID' "
+                    + "AND payment_date >= '2099-01-01' ORDER BY payment_id", Long.class);
+            long payment = paid.get(0);
+            long unpaid = jdbc.queryForObject("SELECT MIN(payment_id) FROM payment WHERE intt_cd = 'T001' AND payment_status = 'UNPAID' "
+                    + "AND payment_date >= '2099-01-01'", Long.class);
+            long patient = jdbc.queryForObject("SELECT patient_no FROM payment WHERE payment_id = ?", Long.class, payment);
+            jdbc.update("UPDATE reservation SET reservation_status = 'CANCELLED' WHERE patient_no = ?", patient);
+            jdbc.update("UPDATE reservation SET reservation_status = 'CONFIRMED', reservation_datetime = '2099-01-05 14:30:00' "
+                    + "WHERE patient_no = ? AND intt_cd = 'T001' ORDER BY reservation_id LIMIT 1", patient);
+            for (String[] other : new String[][] {{"2099-01-04 09:00:00", "COMPLETED", HOME}, {"2099-01-03 09:00:00", "CONFIRMED", OTHER},
+                    {"2020-01-02 09:00:00", "CONFIRMED", HOME}, {"2099-01-06 09:00:00", "PENDING", HOME}}) {
+                jdbc.update("INSERT INTO reservation (patient_no, user_id, reservation_datetime, reservation_status, intt_cd) VALUES (?, ?, ?, ?, ?)",
+                        patient, people.doctors().get(0), other[0], other[1], other[2]);
+            }
+            String path = "/api/payment/" + payment + "/receipt";
+            String printed = "SELECT COUNT(*) FROM audit_log WHERE action_type = 'DOCUMENT_PRINT' AND entity_type = 'Payment' AND entity_id = '" + payment + "'";
+
+            // when
+            HttpResponse<byte[]> given = client.send(request("STAFF", HOME, path).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+
+            // then
+            assertThat(given.statusCode()).isEqualTo(200);
+            assertThat(given.headers().firstValue("Content-Type").orElse("")).startsWith("application/pdf");
+            assertThat(given.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+            try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(given.body())) {
+                assertThat(pdf.getNumberOfPages()).isEqualTo(1);
+                assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(pdf)).contains("한빛병원T001", "한결", "50,000", "2099-01-05 14:30");
+            }
+            assertThat(jdbc.queryForObject(printed, Integer.class)).isEqualTo(1);
+            assertThat(status("ADMIN", HOME, "GET", path, null)).isEqualTo(200);
+            for (String role : List.of("DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS")) {
+                assertThat(status(role, HOME, "GET", path, null)).as(role).isEqualTo(403);
+            }
+            assertThat(status("STAFF", OTHER, "GET", path, null)).isEqualTo(404);
+            assertThat(status("STAFF", HOME, "GET", "/api/payment/" + unpaid + "/receipt", null)).isEqualTo(400);
+            assertThat(jdbc.queryForObject(printed, Integer.class)).isEqualTo(2);
+            jdbc.update("UPDATE reservation SET reservation_datetime = '2099-01-02 08:10:00' WHERE patient_no = ? AND reservation_status = 'PENDING'", patient);
+            byte[] later = client.send(request("STAFF", HOME, path).GET().build(), HttpResponse.BodyHandlers.ofByteArray()).body();
+            try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(later)) {
+                assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(pdf)).contains("2099-01-02 08:10");
+            }
+            jdbc.update("UPDATE treatments SET treatment_status = 'CANCELLED' WHERE treatment_id = (SELECT treatment_id FROM payment WHERE payment_id = ?)", payment);
+            long received = jdbc.queryForObject("SELECT payment_current_money FROM payment WHERE payment_id = ?", Long.class, payment);
+            String printedAs = "SELECT after_data FROM audit_log WHERE action_type = 'DOCUMENT_PRINT' AND entity_id = '" + payment + "' ORDER BY id DESC LIMIT 1";
+            for (long refund : new long[] {1_000L, received}) {
+                jdbc.update("UPDATE payment SET payment_status = 'REFUNDED', refund_amount = ?, payment_current_money = ?, refund_date = '2099-01-07 10:00:00' "
+                        + "WHERE payment_id = ?", refund, received - refund, payment);
+                HttpResponse<byte[]> refunded = client.send(request("STAFF", HOME, path).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+                boolean all = refund == received;
+                assertThat(refunded.statusCode()).isEqualTo(200);
+                assertThat(java.net.URLDecoder.decode(refunded.headers().firstValue("Content-Disposition").orElse(""), java.nio.charset.StandardCharsets.UTF_8))
+                        .contains((all ? "진료비환불내역_" : "진료비영수증_") + payment);
+                try (org.apache.pdfbox.pdmodel.PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(refunded.body())) {
+                    String written = new org.apache.pdfbox.text.PDFTextStripper().getText(pdf);
+                    assertThat(pdf.getNumberOfPages()).isEqualTo(1);
+                    assertThat(written).contains("취소된 진료", "최초 수납액 " + String.format("%,d", received), "환불액 " + String.format("%,d", refund),
+                            "최종 수납액 " + String.format("%,d", received - refund), "2099-01-07");
+                    assertThat(written.contains("영수증이 아닙니다")).isEqualTo(all);
+                }
+                assertThat(jdbc.queryForObject(printedAs, String.class)).contains(all ? "refund statement" : "receipt");
+            }
+        } finally {
+            jdbc.update("DELETE FROM reservation WHERE reservation_datetime = '2020-01-02 09:00:00'");
+            removeVisits();
+        }
+    }
+
+    private List<String> exported(String role, String path) throws Exception {
+        HttpResponse<byte[]> response = client.send(request(role, HOME, path).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(response.statusCode()).as(path).isEqualTo(200);
+        List<String> lines = new java.util.ArrayList<>();
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(response.body()))) {
+            var sheet = workbook.getSheetAt(0);
+            int columns = sheet.getRow(0).getLastCellNum();
+            for (int line = 1; line <= sheet.getLastRowNum(); line++) {
+                List<String> cells = new java.util.ArrayList<>();
+                for (int column = 0; column < columns; column++) {
+                    var cell = sheet.getRow(line).getCell(column);
+                    cells.add(cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC
+                            ? String.valueOf((long) cell.getNumericCellValue()) : cell.getStringCellValue());
+                }
+                lines.add(String.join("|", cells));
+            }
+        }
+        return lines;
+    }
+
     private long statementsFor(org.hibernate.stat.Statistics statistics, String path) throws Exception {
+        return statementsFor(statistics, "DOCTOR", path);
+    }
+
+    private long statementsFor(org.hibernate.stat.Statistics statistics, String role, String path) throws Exception {
         long least = Long.MAX_VALUE;
         for (int attempt = 0; attempt < 3; attempt++) {
             statistics.clear();
-            body("DOCTOR", HOME, "GET", path, 200, null);
+            body(role, HOME, "GET", path, 200, null);
             least = Math.min(least, statistics.getPrepareStatementCount());
         }
         return least;

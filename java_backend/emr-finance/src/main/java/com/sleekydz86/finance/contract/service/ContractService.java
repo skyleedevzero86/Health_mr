@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.contract.service;
 
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.annotation.AuditLog;
@@ -54,12 +55,12 @@ public class ContractService implements BaseService<ContractEntity, Long> {
     }
 
     public Page<ContractResponse> getAllContracts(Pageable pageable) {
-        Page<ContractEntity> contracts = contractRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
+        Page<ContractEntity> contracts = contractRepository.findByInttCd(TenantContext.requireTenantId(), StablePage.of(pageable, ContractEntity.class, "contractCode"));
         return contracts.map(ContractResponse::from);
     }
 
     public Page<ContractResponse> getContractsByStatus(ContractStatus status, Pageable pageable) {
-        Page<ContractEntity> contracts = contractRepository.findByContractStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
+        Page<ContractEntity> contracts = contractRepository.findByContractStatusAndInttCd(status, TenantContext.requireTenantId(), StablePage.of(pageable, ContractEntity.class, "contractCode"));
         return contracts.map(ContractResponse::from);
     }
 

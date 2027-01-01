@@ -1,6 +1,8 @@
 package com.sleekydz86.finance.medicalfee.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.finance.payment.service.PaymentService;
 import com.sleekydz86.finance.payment.service.PaymentChangeListener;
 import com.sleekydz86.core.audit.service.AuditService;
@@ -159,7 +161,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
         String target;
         if (startDate != null && endDate != null) {
             java.time.LocalDateTime start = startDate.atStartOfDay();
-            java.time.LocalDateTime end = endDate.atTime(java.time.LocalTime.MAX);
+            java.time.LocalDateTime end = DayEnd.of(endDate);
             medicalFees = medicalFeeRepository.findByTreatmentEntity_InttCd(institution).stream()
                     .filter(mf -> mf.getCreatedDate() != null &&
                             mf.getCreatedDate().isAfter(start) &&
@@ -297,7 +299,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
 
     public Page<MedicalFeeResponse> getAllMedicalFees(Pageable pageable) {
         Page<MedicalFeeEntity> medicalFees = medicalFeeRepository.findByTreatmentEntity_InttCd(
-                TenantContext.requireTenantId(), pageable);
+                TenantContext.requireTenantId(), StablePage.of(pageable, MedicalFeeEntity.class, "medicalFeeId"));
         return medicalFees.map(MedicalFeeResponse::from);
     }
 

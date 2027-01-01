@@ -294,6 +294,17 @@ public class PaymentEntity extends BaseEntity {
                 && selfPay < total && current.longValue() == total.longValue();
     }
 
+    public boolean isRefundCheckRequired() {
+        Long total = getPaymentTotalAmountValue();
+        Long selfPay = getPaymentSelfPayValue();
+        Long current = getPaymentCurrentMoneyValue();
+        Long refunded = getRefundAmountValue();
+        return !this.receivedChecked
+                && this.paymentStatus == PaymentStatus.REFUNDED
+                && total != null && selfPay != null && current != null && refunded != null
+                && selfPay < total && current + refunded == total;
+    }
+
     public long getRefundDueAmount() {
         Long selfPay = getPaymentSelfPayValue();
         Long current = getPaymentCurrentMoneyValue();

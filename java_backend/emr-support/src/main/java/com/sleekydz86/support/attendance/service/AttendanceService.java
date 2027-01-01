@@ -1,5 +1,6 @@
 package com.sleekydz86.support.attendance.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.support.attendance.type.LeaveAction;
 import com.sleekydz86.support.attendance.repository.LeaveHistoryRepository;
 import com.sleekydz86.support.attendance.entity.LeaveHistoryEntity;
@@ -155,7 +156,7 @@ public class AttendanceService implements BaseService<AttendanceEntity, Long> {
 
     public List<AttendanceResponse> getAttendancesByDate(Long userId, LocalDate date) {
         LocalDateTime start = date.atStartOfDay();
-        LocalDateTime end = date.atTime(23, 59, 59);
+        LocalDateTime end = DayEnd.of(date);
 
         if (!TenantContext.isAdmin()) {
             List<AttendanceEntity> attendances = attendanceRepository

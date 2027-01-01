@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.payment.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -10,6 +11,8 @@ import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.lock.annotation.DistributedLock;
+import com.sleekydz86.domain.common.page.RowChunks;
+import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.domain.common.service.BaseService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -35,6 +38,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -47,6 +51,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 @Service
@@ -187,8 +192,8 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     @Transactional
     public Page<PaymentResponse> readOpenPayments(Long userId, PaymentStatus status, boolean amountUndecided, Pageable pageable, String reason) {
         List<PaymentStatus> statuses = status != null ? List.of(status) : List.of(PaymentStatus.UNPAID, PaymentStatus.PARTIAL);
-        Page<PaymentResponse> payments = paymentRepository
-                .findOpenByAmountUndecided(statuses, TenantContext.requireTenantId(), amountUndecided, pageable)
+        Page<PaymentResponse> payments = withPatients(paymentRepository
+                .findOpenByAmountUndecided(statuses, TenantContext.requireTenantId(), amountUndecided, stable(pageable)))
                 .map(PaymentResponse::from);
         auditService.logRead(userId, "Payment", "status:" + statuses + " amount-undecided:" + amountUndecided, reason);
         return payments;
@@ -230,27 +235,36 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     }
 
     @Transactional
-    public List<PaymentEntity> readPaymentsForExport(Long userId, LocalDate startDate, LocalDate endDate,
-                                                     PaymentStatus status, String reason) {
-        List<PaymentEntity> payments;
+    public void exportPayments(Long userId, LocalDate startDate, LocalDate endDate, PaymentStatus status, String reason,
+                               Consumer<PaymentExportRow> sink) {
+        String institution = TenantContext.requireTenantId();
         String target;
         if (startDate != null && endDate != null) {
-            payments = paymentRepository.findByPeriodAndInttCd(startDate.atStartOfDay(), endDate.atTime(java.time.LocalTime.MAX), TenantContext.requireTenantId());
-            if (status != null) {
-                payments = payments.stream()
-                        .filter(payment -> payment.getPaymentStatus() == status)
-                        .toList();
-            }
+            LocalDateTime end = DayEnd.of(endDate);
+            RowChunks.forEach(last -> paymentRepository.findExportRowsByPeriod(institution, status,
+                    last == null ? startDate.atStartOfDay() : last.paymentDate(), end,
+                    last == null ? 0L : last.paymentId(), Limit.of(RowChunks.SIZE)), sink);
             target = "export:date-range:" + startDate + "~" + endDate + (status != null ? ":status:" + status : "");
-        } else if (status != null) {
-            payments = paymentRepository.findByStatusAndInttCd(status, TenantContext.requireTenantId());
-            target = "export:status:" + status;
         } else {
-            payments = paymentRepository.findAllByInttCd(TenantContext.requireTenantId());
-            target = "export:all";
+            RowChunks.forEach(last -> paymentRepository.findExportRows(institution, status,
+                    last == null ? 0L : last.paymentId(), Limit.of(RowChunks.SIZE)), sink);
+            target = status != null ? "export:status:" + status : "export:all";
         }
         auditService.logRead(userId, "Payment", target, reason);
+    }
+
+    private Page<PaymentEntity> withPatients(Page<PaymentEntity> page) {
+        withPatients(page.getContent());
+        return page;
+    }
+
+    private List<PaymentEntity> withPatients(List<PaymentEntity> payments) {
+        RowChunks.split(payments.stream().map(PaymentEntity::getPaymentId).toList(), paymentRepository::loadPatients);
         return payments;
+    }
+
+    private static Pageable stable(Pageable pageable) {
+        return StablePage.of(pageable, PaymentEntity.class, "paymentId");
     }
 
     public PaymentDetailResponse getPaymentDetailById(Long paymentId) {
@@ -275,24 +289,24 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
 
     public Page<PaymentResponse> getPaymentsByPatientNo(Long patientNo, Pageable pageable) {
         patientService.getPatientInInstitution(patientNo);
-        return paymentRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), pageable)
+        return withPatients(paymentRepository.findByPatientNoAndInttCd(patientNo, TenantContext.requireTenantId(), stable(pageable)))
                 .map(PaymentResponse::from);
     }
 
     public Page<PaymentResponse> getPaymentsByStatus(PaymentStatus status, Pageable pageable) {
-        Page<PaymentEntity> payments = paymentRepository.findByStatusAndInttCd(status, TenantContext.requireTenantId(), pageable);
+        Page<PaymentEntity> payments = withPatients(paymentRepository.findByStatusAndInttCd(status, TenantContext.requireTenantId(), stable(pageable)));
         return payments.map(PaymentResponse::from);
     }
 
     public List<PaymentResponse> getPaymentsByDateRange(LocalDate start, LocalDate end) {
         LocalDateTime startDateTime = start.atStartOfDay();
-        LocalDateTime endDateTime = end.atTime(23, 59, 59);
-        List<PaymentEntity> payments = paymentRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId());
+        LocalDateTime endDateTime = DayEnd.of(end);
+        List<PaymentEntity> payments = withPatients(paymentRepository.findByPeriodAndInttCd(startDateTime, endDateTime, TenantContext.requireTenantId()));
         return payments.stream().map(PaymentResponse::from).collect(Collectors.toList());
     }
 
     public List<PaymentResponse> getTodayPayments() {
-        List<PaymentEntity> payments = paymentRepository.findByPeriodAndInttCd(LocalDate.now().atStartOfDay(), LocalDate.now().atTime(23, 59, 59), TenantContext.requireTenantId());
+        List<PaymentEntity> payments = withPatients(paymentRepository.findByPeriodAndInttCd(LocalDate.now().atStartOfDay(), DayEnd.of(LocalDate.now()), TenantContext.requireTenantId()));
         return payments.stream().map(PaymentResponse::from).collect(Collectors.toList());
     }
 
@@ -578,7 +592,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     }
 
     public Page<PaymentResponse> getAllPayments(Pageable pageable) {
-        Page<PaymentEntity> payments = paymentRepository.findByInttCd(TenantContext.requireTenantId(), pageable);
+        Page<PaymentEntity> payments = withPatients(paymentRepository.findByInttCd(TenantContext.requireTenantId(), stable(pageable)));
         return payments.map(PaymentResponse::from);
     }
 

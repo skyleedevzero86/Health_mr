@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.prescription.notification;
 
+import com.sleekydz86.core.security.encryption.UnreadableValue;
 import com.sleekydz86.core.notification.service.NotificationService;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +27,7 @@ public class PrescriptionNotificationService {
         }
 
         try {
-            String patientEmail = prescription.getPatientEntity().getPatientEmailValue();
+            String patientEmail = UnreadableValue.orNull(prescription.getPatientEntity().getPatientEmailValue());
             if (patientEmail == null || patientEmail.isBlank()) {
                 log.warn("환자 이메일이 없어 알림을 발송할 수 없습니다. PrescriptionId: {}", prescription.getPrescriptionId());
                 return;

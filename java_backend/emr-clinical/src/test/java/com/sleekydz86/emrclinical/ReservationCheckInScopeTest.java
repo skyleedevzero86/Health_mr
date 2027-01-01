@@ -56,6 +56,9 @@ class ReservationCheckInScopeTest {
     @DisplayName("예약 목록은 모두 현재 기관 조건을 쓴다")
     void reservationListsUseCurrentInstitutionScope() {
         // given
+        when(reservationRepository.findByStatusAndInttCd(any(), any(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+        when(reservationRepository.findAllByInttCd(any(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+
         // when
         reservationService.getReservationsByStatus(ReservationStatus.PENDING, PageRequest.of(0, 10));
         reservationService.getAllReservations(PageRequest.of(0, 10));
@@ -74,6 +77,8 @@ class ReservationCheckInScopeTest {
     @DisplayName("환자별 예약은 환자의 기관을 먼저 확인하고 기관 조건으로 조회한다")
     void reservationsByPatientVerifyPatientInstitutionThenQueryWithInstitutionScope() {
         // given
+        when(reservationRepository.findByPatientNoAndInttCd(any(), any(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+
         // when
         reservationService.getReservationsByPatientNo(100L, PageRequest.of(0, 10));
 

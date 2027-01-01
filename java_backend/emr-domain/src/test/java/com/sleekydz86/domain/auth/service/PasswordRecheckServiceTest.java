@@ -71,6 +71,18 @@ class PasswordRecheckServiceTest {
     }
 
     @Test
+    @DisplayName("한꺼번에 온 확인이 허용 횟수를 넘으면 비밀번호를 대조하지 않고 거절한다")
+    void tooManyParallelChecksAreRefused() {
+        // given
+        when(accountLockService.tooManyAttempts("doctor2")).thenReturn(true);
+
+        // when then
+        assertThatThrownBy(() -> service.require(2L, "Right!234")).isInstanceOf(BusinessException.class)
+                .hasMessageContaining("잠겼습니다");
+        verify(user, never()).verifyPassword(any(), any());
+    }
+
+    @Test
     @DisplayName("퇴직하거나 정지된 계정은 거절한다")
     void inactiveAccountIsRefused() {
         // given

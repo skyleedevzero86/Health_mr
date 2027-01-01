@@ -6,6 +6,7 @@ import com.sleekydz86.finance.type.PaymentMethod;
 import com.sleekydz86.finance.type.PaymentStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -97,6 +98,21 @@ class PaymentEntityStatusGuardTest {
         assertThatThrownBy(() -> suspect.refund(Money.of(1000L), PaymentMethod.CASH))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(suspect.getPaymentCurrentMoneyValue()).isEqualTo(10000L);
+    }
+
+    @ParameterizedTest(name = "총액 {0} 본인부담 {1} 남은 금액 {2} 환불 {3}")
+    @CsvSource({"10000,3000,7000,3000,true", "10000,3000,0,3000,false", "10000,3000,2000,1000,false", "10000,10000,4000,6000,false"})
+    @DisplayName("받은 금액이 총금액으로 남았던 옛 수납을 환불한 것만 환불 확인 대상이다")
+    void findsUncheckedRefund(long total, long selfPay, long current, long refunded, boolean expected) {
+        // given
+        PaymentEntity old = PaymentEntity.builder().paymentTotalAmount(Money.of(total)).paymentSelfPay(Money.of(selfPay))
+                .paymentCurrentMoney(Money.of(current)).refundAmount(Money.of(refunded)).paymentStatus(PaymentStatus.REFUNDED).build();
+
+        // when
+        boolean found = old.isRefundCheckRequired();
+
+        // then
+        assertThat(found).isEqualTo(expected);
     }
 
     @Test

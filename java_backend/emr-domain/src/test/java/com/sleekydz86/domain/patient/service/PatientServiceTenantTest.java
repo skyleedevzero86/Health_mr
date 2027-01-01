@@ -26,6 +26,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -148,7 +149,7 @@ class PatientServiceTenantTest {
         TenantContext.setTenantId(HOME);
         Pageable page = PageRequest.of(0, 10);
         Page<PatientEntity> empty = new PageImpl<>(List.of());
-        when(patientRepository.findByInttCd(HOME, page)).thenReturn(empty);
+        when(patientRepository.findByInttCd(HOME, PageRequest.of(0, 10, Sort.by("patientNo.value")))).thenReturn(empty);
         when(patientRepository.findByPatientNameAndInttCd("합성", HOME)).thenReturn(List.of());
         when(patientRepository.searchPatientsInInstitution(any(), any(), any(), eq(HOME))).thenReturn(List.of());
         when(patientRepository.findRecentPatientsByInttCd(any(), eq(HOME))).thenReturn(List.of());

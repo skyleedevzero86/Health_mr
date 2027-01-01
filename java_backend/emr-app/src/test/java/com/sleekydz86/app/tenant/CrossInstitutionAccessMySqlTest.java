@@ -4153,7 +4153,12 @@ class CrossInstitutionAccessMySqlTest {
         allowed.put("/api/treatment/document?" + range, List.of("DOCTOR", "ADMIN", "NURSE"));
         allowed.put("/api/prescription/document?" + range, List.of("DOCTOR", "ADMIN", "NURSE", "PHARMACIST"));
         allowed.put("/api/payment/document?" + range, List.of("STAFF", "ADMIN"));
+        allowed.put("/api/contract/document?format=pdf", List.of("STAFF", "ADMIN"));
         List<String> wrong = List.of(
+                "/api/contract/document",
+                "/api/contract/document?format=xls",
+                "/api/treatment/analytics/daily/document?startDate=" + today + "&endDate=" + today,
+                "/api/treatment/analytics/departments/document?format=xls",
                 "/api/check-in/document?startDate=" + today + "&endDate=" + today,
                 "/api/check-in/document?format=xls&startDate=" + today + "&endDate=" + today,
                 "/api/check-in/document?" + range + "&reason=" + encode("가".repeat(201)),
@@ -4224,7 +4229,7 @@ class CrossInstitutionAccessMySqlTest {
         allowed.put("/api/statistics/business-report/document?unit=DAILY&" + range, statistics);
         allowed.put("/api/statistics/business-report/doctors?unit=DAILY&" + range, doctors);
         allowed.put("/api/statistics/business-report/doctors/document?unit=DAILY&" + range, doctors);
-        for (String path : List.of("summary", "daily", "departments", "export/daily", "export/departments")) {
+        for (String path : List.of("summary", "daily", "departments", "export/daily", "export/departments", "daily/document", "departments/document")) {
             allowed.put("/api/treatment/analytics/" + path + "?" + range, statistics);
         }
         for (String path : List.of("summary", "daily", "status", "receipts", "document", "export/daily", "export/status", "export/receipts")) {

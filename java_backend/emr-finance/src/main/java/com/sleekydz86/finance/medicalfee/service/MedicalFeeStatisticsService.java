@@ -1,5 +1,6 @@
 package com.sleekydz86.finance.medicalfee.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.finance.medicalfee.dto.DailyMedicalFeeStatistics;
 import com.sleekydz86.finance.medicalfee.dto.PeriodMedicalFeeStatistics;
@@ -12,7 +13,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +29,7 @@ public class MedicalFeeStatisticsService {
 
         public DailyMedicalFeeStatistics getDailyStatistics(LocalDate date) {
                 LocalDateTime start = date.atStartOfDay();
-                LocalDateTime end = date.atTime(LocalTime.MAX);
+                LocalDateTime end = DayEnd.of(date);
 
                 List<MedicalFeeEntity> medicalFees = medicalFeeRepository
                                 .findByTreatmentEntity_InttCd(TenantContext.requireTenantId()).stream()
@@ -72,7 +72,7 @@ public class MedicalFeeStatisticsService {
 
         public PeriodMedicalFeeStatistics getPeriodStatistics(LocalDate startDate, LocalDate endDate) {
                 LocalDateTime start = startDate.atStartOfDay();
-                LocalDateTime end = endDate.atTime(LocalTime.MAX);
+                LocalDateTime end = DayEnd.of(endDate);
 
                 List<MedicalFeeEntity> medicalFees = medicalFeeRepository
                                 .findByTreatmentEntity_InttCd(TenantContext.requireTenantId()).stream()

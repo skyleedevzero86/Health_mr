@@ -71,6 +71,9 @@ class PrescriptionListScopeTest {
     @DisplayName("상태별과 전체 목록은 현재 기관 조건을 쓴다")
     void listByStatusAndAllUsesCurrentInstitutionScope() {
         // given
+        when(prescriptionRepository.findByPrescriptionStatusAndInttCd(any(), any(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+        when(prescriptionRepository.findByInttCd(any(), any())).thenReturn(org.springframework.data.domain.Page.empty());
+
         // when
         prescriptionService.getPrescriptionsByStatus(PrescriptionStatus.PRESCRIBED, PageRequest.of(0, 10));
         prescriptionService.getAllPrescriptions(PageRequest.of(0, 10));

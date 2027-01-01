@@ -53,7 +53,7 @@ public class SignedDocumentController {
 
     @Operation(summary = "서명하고 정식 발급",
             description = "담당 의사 본인의 등록한 서명과 면허번호가 있어야 한다. 진료비 세부산정내역서는 서명 없이 원무와 관리자가 발급한다. 미리보기 뒤에 내용이나 서명이 바뀌었거나 같은 내용으로 이미 발급했으면 409 를 준다. "
-                    + "PDF 가 발급 원본이고 워드와 한글은 서명이 없는 편집용 사본이다. 그림 서명이며 인증서 전자서명이 아니다")
+                    + "PDF 가 발급 원본이며 받을 때도 PDF 만 준다. 내용이 바뀌면 새로 발급해 판으로 잇는다. 그림 서명이며 인증서 전자서명이 아니다")
     @ApiResponse(responseCode = "201", description = "발급됨", useReturnTypeSchema = true)
     @PostMapping
     @AuthRole({"DOCTOR", "STAFF"})
@@ -78,7 +78,7 @@ public class SignedDocumentController {
     }
 
     @Operation(summary = "발급한 문서 받기",
-            description = "처음 발급할 때 보관한 파일을 그대로 준다. format 은 pdf 나 docx 나 hwp 이다. "
+            description = "처음 발급할 때 보관한 PDF 를 그대로 준다. 환자에게 드리는 문서라서 pdf 만 주고 다른 format 은 400 으로 거절한다. "
                     + "취소했거나 변경 전 문서이거나 파일이 발급한 것과 다르면 주지 않는다. 출력 기록을 남긴다")
     @GetMapping("/{signedId}/file")
     @AuthRole({"DOCTOR", "NURSE", "PHARMACIST", "MEDICAL_RECORDS", "STAFF", "ADMIN"})

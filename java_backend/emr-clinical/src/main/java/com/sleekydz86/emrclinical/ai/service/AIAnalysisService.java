@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.ai.service;
 
+import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
@@ -40,7 +41,7 @@ public class AIAnalysisService {
 
     public TreatmentPatternAnalysisResponse analyzeTreatmentPatterns(Long userId, TreatmentPatternAnalysisRequest request) {
         LocalDateTime startDateTime = request.getStartDate().atStartOfDay();
-        LocalDateTime endDateTime = request.getEndDate().atTime(23, 59, 59);
+        LocalDateTime endDateTime = DayEnd.of(request.getEndDate());
 
         List<TreatmentEntity> treatments = treatmentRepository.findByConditions(
                 TenantContext.requireTenantId(),
@@ -129,7 +130,7 @@ public class AIAnalysisService {
         LocalDate startDate = endDate.minusDays(7);
 
         LocalDateTime startDateTime = startDate.atStartOfDay();
-        LocalDateTime endDateTime = endDate.atTime(23, 59, 59);
+        LocalDateTime endDateTime = DayEnd.of(endDate);
         List<TreatmentEntity> treatments = treatmentRepository.findByConditions(
                 TenantContext.requireTenantId(),
                 null,

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
 import com.sleekydz86.finance.type.PaymentMethod;
 import com.sleekydz86.finance.type.PaymentStatus;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -39,6 +40,9 @@ public class PaymentResponse {
     private String cardCompany;
     private boolean alreadyProcessed;
     private boolean amountCheckRequired;
+
+    @Schema(description = "받은 금액이 확인되지 않은 채 환불되어 영수증이나 환불 내역서를 줄 수 없는 수납인지")
+    private boolean refundCheckRequired;
     private long refundDueAmount;
     private long refundableAmount;
 
@@ -67,6 +71,7 @@ public class PaymentResponse {
         response.setCardCompany(entity.getCardCompany());
         response.setAlreadyProcessed(alreadyProcessed);
         response.setAmountCheckRequired(entity.isAmountCheckRequired());
+        response.setRefundCheckRequired(entity.isRefundCheckRequired());
         response.setRefundDueAmount(entity.getRefundDueAmount());
         response.setRefundableAmount(entity.getRefundableAmount());
         return response;

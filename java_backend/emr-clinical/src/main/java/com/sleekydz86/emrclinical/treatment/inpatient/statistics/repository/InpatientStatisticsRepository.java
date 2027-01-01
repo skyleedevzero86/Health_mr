@@ -2,6 +2,8 @@ package com.sleekydz86.emrclinical.treatment.inpatient.statistics.repository;
 
 import com.sleekydz86.domain.common.repository.BaseRepository;
 import com.sleekydz86.emrclinical.treatment.inpatient.statistics.entity.InpatientStatisticsEntity;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -14,7 +16,9 @@ public interface InpatientStatisticsRepository extends BaseRepository<InpatientS
 
     List<InpatientStatisticsEntity> findByStatisticsYear(String year);
 
-    List<InpatientStatisticsEntity> findByStatisticsYearIn(Collection<String> years);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM InpatientStatistics s WHERE s.statisticsYear IN :years ORDER BY s.statisticsId")
+    List<InpatientStatisticsEntity> lockByStatisticsYearIn(@Param("years") Collection<String> years);
 
     List<InpatientStatisticsEntity> findByStatisticsYearAndInstitutionType(String year, String institutionType);
 

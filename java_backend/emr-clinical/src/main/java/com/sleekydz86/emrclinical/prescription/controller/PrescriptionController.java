@@ -293,24 +293,20 @@ public class PrescriptionController {
             @RequestParam(required = false) LocalDate endDate,
             HttpServletResponse response) throws IOException {
 
-        List<PrescriptionEntity> prescriptions = prescriptionService.readPrescriptionsForExport(
-                userId, patientNo, doctorId, startDate, endDate, reason);
-
         List<String> headers = List.of("처방 ID", "환자 번호", "환자 이름", "처방 의사", "처방 일시", "처방 상태", "처방 유형", "메모");
-        List<Map<String, Object>> data = prescriptions.stream().map(p -> {
-            Map<String, Object> map = new HashMap<>();
-            map.put("처방 ID", p.getPrescriptionId());
-            map.put("환자 번호", p.getPatientEntity().getPatientNoValue());
-            map.put("환자 이름", p.getPatientEntity().getPatientName());
-            map.put("처방 의사", p.getPrescriptionDoc().getName());
-            map.put("처방 일시", p.getPrescriptionDate());
-            map.put("처방 상태", p.getPrescriptionStatus().name());
-            map.put("처방 유형", p.getPrescriptionType().name());
-            map.put("메모", p.getPrescriptionMemo() != null ? p.getPrescriptionMemo() : "");
-            return map;
-        }).collect(Collectors.toList());
-
-        excelExportService.exportToExcel(headers, data, "prescriptions.xlsx", response);
+        excelExportService.exportRows(headers, sink -> prescriptionService.exportPrescriptions(
+                userId, patientNo, doctorId, startDate, endDate, reason, p -> {
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("처방 ID", p.prescriptionId());
+                    row.put("환자 번호", p.patientNo());
+                    row.put("환자 이름", p.patientName());
+                    row.put("처방 의사", p.doctorName());
+                    row.put("처방 일시", p.prescriptionDate());
+                    row.put("처방 상태", p.status().name());
+                    row.put("처방 유형", p.type().name());
+                    row.put("메모", p.memo());
+                    sink.accept(row);
+                }), "prescriptions.xlsx", response);
     }
 }
 
