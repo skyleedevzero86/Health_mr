@@ -50,6 +50,15 @@ subprojects {
         }
         if (project.name == "emr-app" && name == "test") {
             setForkEvery(1)
+            val part = providers.gradleProperty("appTestPart").orNull?.toInt()
+            if (part != null) {
+                require(part in 1..4) { "appTestPart 는 1부터 4까지입니다." }
+                inputs.property("appTestPart", part)
+                include(Spec<FileTreeElement> { element ->
+                    element.isDirectory || Math.floorMod(element.name.substringBefore('.').substringBefore('$').hashCode(), 4) == part - 1
+                })
+                reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/test-$part"))
+            }
         }
         listOf("DUR_REAL_DIR", "COMPAT_GENERATE", "SQLTUNE_ANOMALY").forEach { name ->
             inputs.property("env.$name", providers.environmentVariable(name).orElse(""))

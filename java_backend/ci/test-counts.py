@@ -4,7 +4,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-TASKS = ("test", "performanceTest")
+TASKS = ("test", "test-1", "test-2", "test-3", "test-4", "performanceTest")
 COUNTS = ("tests", "passed", "failed", "skipped")
 REQUIRED_MYSQL = (
     "MySqlConcurrencyIntegrationTest",
@@ -137,6 +137,12 @@ def main():
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
             out.write(text + "\n")
+    classes = ["| 앱 시험 | 상태 | 전체 | 통과 | 건너뜀 |"] + ["| %s | %s | %d | %d | %d |" % (
+        name, state_of(row), row["tests"], row["passed"], row["skipped"])
+        for (module, name), row in sorted(rows.items()) if module == "emr-app"]
+    skips = ["건너뛴 시험"] + ["- %s %s" % (name, case) for (_, name), row in sorted(rows.items()) for case in row["skips"]]
+    for block in (lines, classes, skips):
+        print("::notice::" + "\n".join(block).replace("%", "%25").replace("\n", "%0A"))
     if problems:
         print("::error::" + "\n".join(problems).replace("%", "%25").replace("\n", "%0A"))
     return 1 if problems else 0
