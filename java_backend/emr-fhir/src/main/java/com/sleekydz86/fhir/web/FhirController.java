@@ -8,16 +8,14 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.hl7.fhir.instance.model.api.IBaseResource;
-import org.hl7.fhir.r4.model.Bundle;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 @Tag(name = "FHIR R4 조회")
 @RestController
 @RequestMapping("/fhir")
-public class FhirController {
-    public static final String FHIR_JSON = "application/fhir+json";
+public class FhirController implements FhirEndpoint {
+    public static final String FHIR_JSON = FhirResponses.FHIR_JSON;
     private static final String READ_RULE = "지금 병원의 자료만 준다. 일반 화면과 같은 권한으로 조회하고 연락처와 주소는 같은 규칙으로 가린다. 누가 봤는지 조회 기록을 남기며 기록을 남기지 못하면 자료를 주지 않는다.";
     private static final String REASON = "조회 사유. 적지 않아도 되며 200자까지 적는다";
 
@@ -126,11 +124,6 @@ public class FhirController {
     }
 
     private ResponseEntity<String> response(IBaseResource resource) {
-        if (resource instanceof Bundle bundle) {
-            String base = ServletUriComponentsBuilder.fromCurrentContextPath().path("/fhir/").toUriString();
-            bundle.getEntry().forEach(entry -> entry.setFullUrl(base + entry.getFullUrl()));
-        }
-        return ResponseEntity.ok().contentType(org.springframework.http.MediaType.parseMediaType(FHIR_JSON))
-                .body(context.newJsonParser().encodeResourceToString(resource));
+        return FhirResponses.of(context, resource);
     }
 }

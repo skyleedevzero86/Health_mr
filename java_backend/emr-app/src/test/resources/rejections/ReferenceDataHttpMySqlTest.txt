@@ -1,0 +1,267 @@
+[badRequestsAreNotServerErrors] 다른 목록도 없는 항목으로 정렬하거나 필수 값을 빼면 500 이 아니라 400 이다
+GET /api/contract/list	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+GET /api/contract/relay	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+GET /api/diagnosis/kcd/search	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+GET /api/medicalfee	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+GET /api/medicaltype	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+GET /api/payment/date-range	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [end]
+GET /api/payment/date-range	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [start]
+GET /api/users	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+
+[benefitDaysLeaveOutCancelledPrescriptions] 급여일수는 내원일과 투약일을 합쳐 겹친 날을 하루로 세고 취소한 처방은 빼며 조제한 처방은 취소되지 않아 그대로 남는다
+POST /api/prescription/{prescriptionId}/cancel	400	BUSINESS_ERROR	이미 조제된 처방은 취소할 수 없습니다.
+
+[careInstitutionsAreImportedAndRecommended] 주치의 의료기관 공공 자료를 넣으면 건수가 맞고 같은 시와 구의 기관이 먼저 추천된다
+POST /api/disability/care-institution/import	403	본문 없음	권한이 없습니다.
+
+[checkupInstitutionsAcceptPublicFiles] 공공데이터포털에서 받은 형식 그대로 올려도 검진기관이 지역별로 들어가고 제목이 다른 파일은 거절되어 앞 자료가 남는다
+POST /api/health-checkup/institutions/import	400	코드 없음	CSV 파일 임포트 실패: 제목 줄에서 기관명과 종별과 주소 또는 시도 칸을 찾지 못해 기존 자료를 그대로 둡니다.
+
+[checkupInstitutionsFollowRegion] 검진기관은 지역별로 나뉘고 같은 시와 군이 먼저 추천되며 빈 파일을 올려도 지워지지 않는다
+POST /api/health-checkup/institutions/import	400	코드 없음	CSV 파일 임포트 실패: 파일에 넣을 검진기관이 없어 기존 자료를 그대로 둡니다.
+POST /api/health-checkup/institutions/import	403	본문 없음	권한이 없습니다.
+
+[closureWithoutHospitalIsHandledByAdmin] 병원을 알 수 없는 옛 휴진은 관리자에게만 미지정으로 보이고 관리자만 지울 수 있다
+DELETE /api/holiday/{id}	404	NOT_FOUND	휴일 정보를 찾을 수 없습니다.
+
+[contractCodeChangeIsRefused] 계약처 코드를 바꾸려 하거나 이미 있는 코드를 보내면 서버 오류가 아니라 안내로 답하고 계약처가 그대로다
+PUT /api/contract/{contractCode}	400	BUSINESS_ERROR	계약처 코드는 바꿀 수 없습니다. 새 코드로 다시 등록해 주세요.
+
+[contractDeletionKeepsRow] 환자가 쓰는 계약처는 지워지지 않고 쓰지 않는 계약처는 행을 남긴 채 사용 중지로 바뀌며 다시 켤 수 있다
+POST /api/contract/delete	400	BUSINESS_ERROR	사용 중인 계약처는 삭제할 수 없습니다.
+POST /api/contract/delete	403	본문 없음	권한이 없습니다.
+POST /api/contract/delete	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 8022
+
+[contractEmailUpgradeKeepsValues] 옛 길이의 이메일 칸에 업그레이드를 두 번 실행해도 저장된 암호문이 그대로이고 그 뒤에는 100자까지 저장되고 101자는 거절된다
+POST /api/contract/create	400	BUSINESS_ERROR	담당자 이메일을 확인해 주세요. 이메일은 100자를 초과할 수 없습니다.
+
+[contractUpdateIsStored] 계약처를 고치면 보낸 칸만 바뀌어 저장되고 관리자가 아니거나 다른 병원이거나 틀린 값이면 바뀌지 않는다
+PUT /api/contract/{contractCode}	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [contractDiscount]
+PUT /api/contract/{contractCode}	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [contractName]
+PUT /api/contract/{contractCode}	403	본문 없음	권한이 없습니다.
+PUT /api/contract/{contractCode}	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 8001
+PUT /api/contract/{contractCode}	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 8999
+
+[contraindicationsCanBeSearched] 병용금기는 자료가 없으면 확인할 수 없다고 답하고 있으면 짝의 앞뒤 어느 쪽 이름으로도 찾으며 의사와 간호사와 약사만 본다
+GET /api/prescription/dur/contraindications	400	VALIDATION_ERROR	약 이름이나 제품 코드는 2자에서 100자까지 적어 주세요.
+GET /api/prescription/dur/contraindications	400	VALIDATION_ERROR	쪽 번호는 0부터이고 한 쪽은 1건에서 100건까지입니다.
+GET /api/prescription/dur/contraindications	403	본문 없음	권한이 없습니다.
+GET /api/prescription/dur/contraindications/check	400	VALIDATION_ERROR	서로 다른 품목기준코드를 2개에서 20개까지 골라 주세요.
+GET /api/prescription/dur/contraindications/check	403	본문 없음	권한이 없습니다.
+
+[damagedPassportDoesNotBreakLists] 여권이 손상된 환자가 섞여도 목록과 검색과 상세가 모두 열리고 여권 칸만 해독 불가이며 다른 병원은 그 환자를 볼 수 없다
+GET /api/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[departmentsAreManagedByAdmin] 진료과는 관리자만 등록하고 고치며 같은 코드와 같은 이름은 거절되고 진료과가 늘지 않는다
+POST /api/departments	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [name]
+POST /api/departments	403	본문 없음	권한이 없습니다.
+POST /api/departments	409	DUPLICATE_ERROR	이미 사용 중인 부서 코드입니다.
+POST /api/departments	409	DUPLICATE_ERROR	중복된 데이터입니다.
+PUT /api/departments/{departmentId}	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [name]
+PUT /api/departments/{departmentId}	403	본문 없음	권한이 없습니다.
+PUT /api/departments/{departmentId}	404	NOT_FOUND	부서를 찾을 수 없습니다. ID: {번호}
+PUT /api/departments/{departmentId}	409	DUPLICATE_ERROR	중복된 데이터입니다.
+
+[disabilityLifecycle] 장애 정보는 등록하고 고치고 지울 수 있고 다른 병원은 볼 수 없으며 본 사람과 환자 번호가 조회 기록에 남는다
+GET /api/disability/read/{patientNo}	403	본문 없음	권한이 없습니다.
+GET /api/disability/read/{patientNo}	404	NOT_FOUND	장애인 정보를 찾을 수 없습니다.
+GET /api/disability/read/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+POST /api/disability/delete/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+POST /api/disability/update/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[doctorContactIsMaskedInClinicalDetails] 진료와 예약과 처방 상세의 의사 연락처는 관리자만 원문이고 볼 수 있는 역할과 병원은 그대로다
+GET /api/prescription/{prescriptionId}	403	본문 없음	권한이 없습니다.
+GET /api/prescription/{prescriptionId}	404	NOT_FOUND	처방을 찾을 수 없습니다. ID: {번호}
+GET /api/reservation/{reservationId}	403	본문 없음	권한이 없습니다.
+GET /api/reservation/{reservationId}	404	NOT_FOUND	예약을 찾을 수 없습니다. ID: {번호}
+GET /api/treatment/{treatmentId}	403	본문 없음	권한이 없습니다.
+GET /api/treatment/{treatmentId}	404	NOT_FOUND	진료를 찾을 수 없습니다. ID: {번호}
+
+[doctorScheduleCanBeChangedAndRemoved] 의사 일정은 시각이 거꾸로이거나 빠지면 400 이고 고친 값과 지운 결과가 DB 에 남으며 다른 병원은 손대지 못한다
+DELETE /api/schedule/{doctorTreatmentId}	404	NOT_FOUND	의사 진료 정보를 찾을 수 없습니다.
+POST /api/schedule/register	400	BUSINESS_ERROR	종료 시간은 시작 시간 이후여야 합니다.
+POST /api/schedule/register	400	BUSINESS_ERROR	진료 시작 시간과 종료 시간은 필수입니다.
+PUT /api/schedule/{doctorTreatmentId}	400	BUSINESS_ERROR	종료 시간은 시작 시간 이후여야 합니다.
+PUT /api/schedule/{doctorTreatmentId}	404	NOT_FOUND	의사 진료 정보를 찾을 수 없습니다.
+
+[drugServiceOutageIsNotAnEmptyResult] 의약품 정보 서비스에 연결하지 못하면 결과가 없다고 하지 않고 503 으로 알리며 행정처분은 약사도 보고 간호사는 못 본다
+GET /api/prescription/drug-admin-action/item/{itemSeq}	403	본문 없음	권한이 없습니다.
+GET /api/prescription/drug-admin-action/item/{itemSeq}	503	DRUG_API_UNAVAILABLE	의약품 정보 서비스에 연결하지 못했습니다. 결과가 없다는 뜻이 아닙니다. 잠시 뒤 다시 조회해 주세요.
+GET /api/prescription/drug-info/search	503	DRUG_API_UNAVAILABLE	의약품 정보 서비스에 연결하지 못했습니다. 결과가 없다는 뜻이 아닙니다. 잠시 뒤 다시 조회해 주세요.
+
+[emptyCareFileKeepsRows] 빈 파일이나 제목만 있는 파일을 올리면 거절하고 넣어 둔 의료기관이 지워지지 않는다
+POST /api/disability/care-institution/import	400	코드 없음	CSV 파일 임포트 실패: 파일에 넣을 의료기관이 없어 기존 자료를 그대로 둡니다.
+
+[equipmentBelongsToHospital] 장비를 등록하고 고치면 병원과 등록한 시각은 그대로고 다른 병원은 보거나 고치거나 지우지 못한다
+GET /api/equipment/read/{equipmentId}	404	NOT_FOUND	해당 장비 정보가 없습니다.
+POST /api/equipment/delete/{equipmentId}	403	본문 없음	권한이 없습니다.
+POST /api/equipment/delete/{equipmentId}	404	NOT_FOUND	해당 장비 정보가 없습니다.
+POST /api/equipment/update/{equipmentId}	403	본문 없음	권한이 없습니다.
+POST /api/equipment/update/{equipmentId}	404	NOT_FOUND	기존 해당 장비 정보가 없습니다.
+
+[exportsEveryRowInChunks] 엑셀 내보내기는 500줄 묶음을 넘어도 조건에 맞는 줄을 빠짐없이 같은 순서와 같은 표기로 담고 조회문은 묶음 수만큼만 늘며 기록은 한 줄이고 기록하지 못하면 파일을 주지 않는다
+GET /api/payment/export	500	INTERNAL_SERVER_ERROR	서버 내부 오류가 발생했습니다.
+GET /api/prescription/export	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/prescription/export	500	INTERNAL_SERVER_ERROR	서버 내부 오류가 발생했습니다.
+GET /api/reservation/export	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/reservation/export	500	INTERNAL_SERVER_ERROR	서버 내부 오류가 발생했습니다.
+GET /api/treatment/export	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/treatment/export	500	INTERNAL_SERVER_ERROR	서버 내부 오류가 발생했습니다.
+
+[fhirFollowsRoleAndLeavesRecord] FHIR 조회는 일반 화면과 같은 역할만 되고 자료를 준 조회만 기록이 남는다
+GET /fhir/Condition	403	본문 없음	권한이 없습니다.
+GET /fhir/Condition/{id}	403	본문 없음	권한이 없습니다.
+GET /fhir/Condition/{id}	404	FHIR	not-found
+GET /fhir/Encounter	403	본문 없음	권한이 없습니다.
+GET /fhir/Encounter/{id}	403	본문 없음	권한이 없습니다.
+GET /fhir/Encounter/{id}	404	FHIR	not-found
+GET /fhir/MedicationRequest	403	본문 없음	권한이 없습니다.
+GET /fhir/MedicationRequest/{id}	403	본문 없음	권한이 없습니다.
+GET /fhir/MedicationRequest/{id}	404	FHIR	not-found
+GET /fhir/Observation	403	본문 없음	권한이 없습니다.
+GET /fhir/Observation/{id}	403	본문 없음	권한이 없습니다.
+GET /fhir/Observation/{id}	404	FHIR	not-found
+GET /fhir/Practitioner	403	본문 없음	권한이 없습니다.
+GET /fhir/Practitioner/{id}	404	FHIR	not-found
+
+[fhirMasksContacts] FHIR 환자 단건은 일반 상세 화면과 같은 규칙으로 목록은 관리자가 아니면 모두 가리고 다른 병원에는 없는 것으로 보인다
+GET /fhir/Patient/{id}	404	FHIR	not-found
+
+[fhirReadsSavedRecords] 진료와 검사와 진단과 처방이 있는 환자를 FHIR 로 하나씩 읽으면 같은 환자를 가리키고 읽은 만큼 기록이 남으며 다른 병원에는 없다
+GET /fhir/Condition/{id}	404	FHIR	not-found
+GET /fhir/Encounter/{id}	404	FHIR	not-found
+GET /fhir/MedicationRequest/{id}	404	FHIR	not-found
+GET /fhir/Observation/{id}	404	FHIR	not-found
+
+[fhirRecordHasNoPersonalData] FHIR 조회 기록과 로그에 환자 이름과 연락처와 주소가 남지 않고 긴 사유와 잘못된 대상은 400 이며 자료를 주지 않는다
+GET /fhir/Encounter	400	FHIR	invalid
+GET /fhir/Patient/{id}	400	FHIR	invalid
+
+[forbiddenAndHiddenAndPublicStay] 로그인한 직원의 권한 부족은 403 이고 다른 병원 자료는 있는지 알리지 않는 404 이며 공개 주소는 그대로 열려 있다
+GET /api/departments/all	400	BAD_REQUEST	지원하지 않는 HTTP 메서드입니다: GET
+GET /api/disability/read/{patientNo}	403	본문 없음	권한이 없습니다.
+GET /api/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/patient;page=1	400	본문 없음	사유 없음
+GET /api/qualification/patient/{patientNo}	403	본문 없음	권한이 없습니다.
+POST /api/auth/invite/check	400	BUSINESS_ERROR	초대코드가 맞지 않거나 시간이 지났거나 이미 쓰였습니다. 병원 관리자에게 새 코드를 요청해 주세요.
+POST /api/auth/login	401	UNAUTHORIZED	비밀번호가 일치하지 않습니다.
+POST /api/auth/refresh	400	BAD_REQUEST	잘못된 요청입니다.
+
+[hospitalClosureStaysInItsHospital] 같은 날 두 병원이 휴진을 등록해도 서로 보이지 않고 DB 에는 병원 코드가 응답에는 병원 이름이 들어간다
+POST /api/holiday	409	DUPLICATE_ERROR	이미 등록된 병원 휴진일입니다.
+
+[integrationSecretsAreEncrypted] 장비 연동 키와 비밀값은 DB 에 암호로 남고 응답에 없으며 다른 병원은 볼 수 없고 너무 길면 거절된다
+GET /api/equipment/integration/{integrationId}	404	NOT_FOUND	연동 정보를 찾을 수 없습니다.
+POST /api/equipment/integration/register	400	BUSINESS_ERROR	연동 키와 비밀값은 영문과 숫자로 341자까지 넣을 수 있습니다.
+POST /api/equipment/integration/register	403	본문 없음	권한이 없습니다.
+
+[integrationStaysInItsHospital] 장비 연동은 그 병원만 보고 바꾸며 다른 병원 관리자는 번호를 알아도 조회와 등록과 상태 변경을 못 하고 잘못 적은 등록은 저장되지 않는다
+GET /api/equipment/integration/equipment/{equipmentId}	404	NOT_FOUND	해당 장비의 연동 정보를 찾을 수 없습니다.
+GET /api/equipment/integration/{integrationId}	404	NOT_FOUND	연동 정보를 찾을 수 없습니다.
+POST /api/equipment/integration/register	400	코드 없음	이미 연동 정보가 등록되어 있습니다.
+POST /api/equipment/integration/register	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [hisEndpointUrl]
+POST /api/equipment/integration/register	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [integrationProtocol, integrationType]
+POST /api/equipment/integration/register	404	NOT_FOUND	장비 정보를 찾을 수 없습니다.
+POST /api/equipment/integration/{integrationId}/status	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [status]
+POST /api/equipment/integration/{integrationId}/status	403	본문 없음	권한이 없습니다.
+POST /api/equipment/integration/{integrationId}/status	404	NOT_FOUND	연동 정보를 찾을 수 없습니다.
+
+[journalsFollowEquipment] 점검 일지는 장비와 날짜와 기간으로 찾고 고쳐도 등록 정보가 남으며 다른 병원에는 없고 일지가 있는 장비는 지워지지 않는다
+DELETE /api/equipment/journal/{journalId}	403	본문 없음	권한이 없습니다.
+DELETE /api/equipment/journal/{journalId}	404	NOT_FOUND	점검 일지를 찾을 수 없습니다.
+GET /api/equipment/journal/{journalId}	404	NOT_FOUND	점검 일지를 찾을 수 없습니다.
+POST /api/equipment/delete/{equipmentId}	409	DUPLICATE_ERROR	중복된 데이터입니다.
+POST /api/equipment/journal/register	404	NOT_FOUND	장비 정보를 찾을 수 없습니다.
+PUT /api/equipment/journal/{journalId}	404	NOT_FOUND	점검 일지를 찾을 수 없습니다.
+
+[logsHaveNoPersonalData] 환자를 등록하고 조회하고 잘못된 값을 보내는 동안 실제로 출력된 로그에 번호와 연락처와 이메일과 SQL 이 없다
+POST /api/patient/register	409	DUPLICATE_ERROR	이미 등록된 주민등록번호입니다.
+GET /api/patient/{patientNo}	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [patientNo]
+POST /api/patient/register	400	BAD_REQUEST	잘못된 요청입니다.
+
+[missingOrWrongTokenIsUnauthorized] 로그인하지 않았거나 토큰이 맞지 않으면 모두 401 이고 어떤 토큰이 잘못됐는지에 맞는 안내 머리글을 붙인다
+GET /api/patient/{번호}	401	TOKEN_INVALID	유효하지 않은 토큰입니다.
+GET /api/patient/{번호}	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+GET /api/patient/{번호}	401	UNAUTHORIZED	인증이 필요합니다.
+GET /fhir/Patient/{번호}	401	UNAUTHORIZED	인증이 필요합니다.
+POST /api/auth/logout	401	UNAUTHORIZED	인증이 필요합니다.
+POST /api/patient/register	401	UNAUTHORIZED	인증이 필요합니다.
+
+[nationalHolidayIsShared] 공휴일은 관리자만 바꾸고 병원 코드 없이 저장되어 모든 병원에 공통으로 보인다
+DELETE /api/holiday/{id}	403	ACCESS_FORBIDDEN	공휴일은 모든 병원이 함께 쓰므로 관리자만 바꿀 수 있습니다.
+POST /api/holiday	403	ACCESS_FORBIDDEN	공휴일은 모든 병원이 함께 쓰므로 관리자만 바꿀 수 있습니다.
+POST /api/holiday	409	DUPLICATE_ERROR	이미 등록된 공휴일입니다.
+PUT /api/holiday/{id}	400	BUSINESS_ERROR	공휴일과 병원 휴진은 서로 바꿀 수 없습니다. 지우고 다시 등록해 주세요.
+PUT /api/holiday/{id}	403	ACCESS_FORBIDDEN	공휴일은 모든 병원이 함께 쓰므로 관리자만 바꿀 수 있습니다.
+
+[otherHospitalClosureCannotBeChanged] 다른 병원의 휴진은 원무도 관리자도 고치거나 지울 수 없고 값이 그대로 남는다
+DELETE /api/holiday/{id}	404	NOT_FOUND	휴일 정보를 찾을 수 없습니다.
+PUT /api/holiday/{id}	404	NOT_FOUND	휴일 정보를 찾을 수 없습니다.
+
+[ownProfileStaysReadableAndEditable] 본인은 내 정보에서 원문을 보고 고칠 수 있으며 다른 직원의 정보는 고치지 못한다
+PUT /api/users/{userId}	403	ACCESS_FORBIDDEN	본인 정보만 수정할 수 있습니다.
+
+[pagesNeitherRepeatNorSkip] 정렬 값이 모두 같아도 쪽을 넘기면 번호순으로 이어져 겹치거나 빠지는 줄이 없고 없는 항목으로 정렬하면 400 이다
+GET /api/patient	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+GET /api/payment	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+GET /api/prescription	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+GET /api/reservation	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+GET /api/treatment	400	VALIDATION_ERROR	정렬 기준이 올바르지 않습니다.
+
+[publicDepartmentFileUsesRightColumns] 진료과목별 공공 파일은 입내원일수가 아니라 요양급여비용총액을 진료비로 넣고 다른 연도 파일이 앞 연도를 지우지 않으며 나뉘어 있는 같은 줄은 더한다
+POST /api/treatment/department-statistics/import	400	코드 없음	CSV 파일 임포트 실패: 제목 줄에서 연도와 시도와 진료과목과 환자수와 건수와 진료비 칸을 찾지 못해 기존 자료를 그대로 둡니다.
+
+[receiptIsGivenAsPdf] 영수증 PDF 는 받은 금액이 확정된 수납만 한 쪽으로 주고 앞으로 올 가장 가까운 예약을 적으며 권한 없는 역할과 다른 병원은 막고 준 것만 기록한다
+GET /api/payment/{paymentId}/receipt	400	BUSINESS_ERROR	받은 금액이 확정된 수납만 영수증을 뽑을 수 있습니다.
+GET /api/payment/{paymentId}/receipt	403	본문 없음	권한이 없습니다.
+GET /api/payment/{paymentId}/receipt	404	NOT_FOUND	수납을 찾을 수 없습니다.
+
+[staffDetailFollowsRole] 직원 상세는 관리자만 원문을 보고 다른 병원에는 없으며 자료를 준 조회만 개인정보 없이 기록된다
+GET /api/users/{userId}	404	NOT_FOUND	사용자를 찾을 수 없습니다. ID: {번호}
+
+[titleOnlyStatisticsFilesKeepRows] 진료과목별 통계와 입원일수 통계도 제목만 있는 파일을 올리면 거절하고 앞 자료를 지우지 않는다
+POST /api/treatment/department-statistics/import	400	코드 없음	CSV 파일 임포트 실패: 파일에 넣을 통계가 없어 기존 자료를 그대로 둡니다.
+POST /api/treatment/inpatient-statistics/import	400	코드 없음	XLS 파일 임포트 실패: 파일에 넣을 통계가 없어 기존 자료를 그대로 둡니다.
+
+[treatmentWithSeveralPrescriptions] 한 진료에 처방이 세 건이면 진료 조회는 취소하지 않은 최근 처방을 주고 목록은 모두 주며 다른 병원에는 없다
+GET /api/prescription/treatment/{treatmentId}	404	NOT_FOUND	해당 진료에 대한 처방을 찾을 수 없습니다. TreatmentId: {번호}
+GET /api/prescription/treatment/{treatmentId}/list	403	본문 없음	권한이 없습니다.
+GET /api/prescription/treatment/{treatmentId}/list	404	NOT_FOUND	해당 진료에 대한 처방을 찾을 수 없습니다. TreatmentId: {번호}
+
+[unknownAddressIsNotServerError] 없는 주소는 404 로 답하고 로그인과 권한 거절과 서버 내부 오류의 응답은 그대로다
+GET /api/holiday/{period}/{number}	500	INTERNAL_SERVER_ERROR	서버 내부 오류가 발생했습니다.
+GET /api/no-such-address	401	UNAUTHORIZED	인증이 필요합니다.
+GET /api/no-such-address	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+GET /api/qualification/patient/{patientNo}	403	본문 없음	권한이 없습니다.
+POST /api/no-such-address	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+
+[uploadLimitFollowsDocumentPolicy] 1MB 가 넘는 자료도 20MB 까지는 올라가고 더 크면 서버 오류가 아니라 413 과 안내로 거절한다
+POST /api/health-checkup/institutions/import	413	UPLOAD_TOO_LARGE	올릴 수 있는 파일 크기를 넘었습니다. 20MB 이하의 파일을 올려 주세요.
+
+[waitlistFollowsRole] 가입 승인 대기 목록은 권한이 있는 원무에게 연락처를 가려 주고 다른 역할과 다른 병원에는 주지 않는다
+GET /api/users/approved/waitlist	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/users/approved/waitlist	403	본문 없음	권한이 없습니다.
+
+[wrongDisabilityInputIsRefused] 이미 등록한 환자와 틀린 장애 등급은 서버 오류가 아니라 입력 오류로 알리고 한 건만 남는다
+POST /api/disability/register	400	BUSINESS_ERROR	유효하지 않은 장애 등급입니다: 심함
+POST /api/disability/register	409	DUPLICATE_ERROR	이미 해당 환자에 대한 장애인 정보가 등록되어 있습니다.
+
+[wrongEquipmentInputIsRefused] 장비 상태가 틀리거나 필수 칸이 비었거나 이름만 바꾸면 서버 오류가 아니라 입력 오류로 알리고 저장하지 않는다
+POST /api/equipment/register	400	BUSINESS_ERROR	제품 번호는 필수입니다.
+POST /api/equipment/update/{equipmentId}	400	BUSINESS_ERROR	유효하지 않은 장비 상태입니다: 모름
+POST /api/equipment/update/{equipmentId}	400	BUSINESS_ERROR	장비의 이름, 제품번호, 제조사를 모두 채우거나 모두 비워야 합니다.
+
+[wrongHolidayInputIsRejected] 휴일의 빠진 값과 지난 날짜와 없는 날짜와 없는 번호는 서버 오류가 아니라 이유가 있는 응답이다
+DELETE /api/holiday/{id}	404	NOT_FOUND	휴일 정보를 찾을 수 없습니다.
+GET /api/holiday/{period}/{number}	400	BUSINESS_ERROR	날짜 형식이 올바르지 않습니다.
+POST /api/holiday	400	BUSINESS_ERROR	과거 날짜는 휴일로 등록할 수 없습니다.
+POST /api/holiday	400	BUSINESS_ERROR	국가 공휴일 여부는 필수입니다.
+POST /api/holiday	400	BUSINESS_ERROR	휴일 날짜는 필수입니다.
+POST /api/holiday	403	본문 없음	권한이 없습니다.
+PUT /api/holiday/{id}	404	NOT_FOUND	휴일 정보를 찾을 수 없습니다.
+
+[wrongProcedureFileKeepsRows] 행위코드 통계는 맞는 파일만 들어가고 빈 파일과 제목만 있는 파일과 숫자가 아닌 값은 거절되며 앞 자료가 남는다
+POST /api/medical-fee/procedure-code-statistics/import	400	코드 없음	CSV 파일 임포트 실패: 2번째 줄의 건수가 숫자가 아니라 기존 자료를 그대로 둡니다.
+POST /api/medical-fee/procedure-code-statistics/import	400	코드 없음	CSV 파일 임포트 실패: 2번째 줄의 칸이 모자라 기존 자료를 그대로 둡니다.
+POST /api/medical-fee/procedure-code-statistics/import	400	코드 없음	CSV 파일 임포트 실패: 파일에 넣을 통계가 없어 기존 자료를 그대로 둡니다.
+POST /api/medical-fee/procedure-code-statistics/import	403	본문 없음	권한이 없습니다.

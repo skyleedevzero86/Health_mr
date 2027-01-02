@@ -1,7 +1,7 @@
 package com.sleekydz86.app.flow;
 
-import com.sleekydz86.care.document.storage.DocumentObjectStorage;
-import com.sleekydz86.care.document.storage.MinioDocumentObjectStorage;
+import com.sleekydz86.core.file.storage.DocumentObjectStorage;
+import com.sleekydz86.core.file.storage.MinioDocumentObjectStorage;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import io.minio.BucketExistsArgs;

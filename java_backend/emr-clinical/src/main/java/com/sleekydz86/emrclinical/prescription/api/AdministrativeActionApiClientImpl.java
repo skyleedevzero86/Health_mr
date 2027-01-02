@@ -3,19 +3,16 @@ package com.sleekydz86.emrclinical.prescription.api;
 import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionApiResponse;
 import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionSearchRequest;
 import com.sleekydz86.emrclinical.prescription.api.exception.AdministrativeActionApiException;
+import com.sleekydz86.emrclinical.prescription.api.exception.DrugApiUnavailableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Mono;
-import reactor.util.retry.Retry;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @Slf4j
 @Component
@@ -23,6 +20,7 @@ import java.time.Duration;
 public class AdministrativeActionApiClientImpl implements AdministrativeActionApiClient {
 
     private final WebClient administrativeActionWebClient;
+    private final PublicDrugApi publicApi = new PublicDrugApi("행정처분 정보 서비스");
 
     @Value("${drug-administrative-action.api.service-key}")
     private String serviceKey;
@@ -37,63 +35,23 @@ public class AdministrativeActionApiClientImpl implements AdministrativeActionAp
     public Mono<AdministrativeActionApiResponse> searchAdministrativeActions(
             AdministrativeActionSearchRequest request) {
         try {
-            String encodedServiceKey = URLEncoder.encode(serviceKey, StandardCharsets.UTF_8);
+            Map<String, Object> conditions = new LinkedHashMap<>();
+            conditions.put("type", request.getType() != null ? request.getType() : "json");
+            conditions.put("order", request.getOrder() != null ? request.getOrder() : "Y");
+            conditions.put("entp_name", request.getEntpName());
+            conditions.put("item_name", request.getItemName());
+            conditions.put("item_seq", request.getItemSeq());
+            conditions.put("pageNo", request.getPageNo());
+            conditions.put("numOfRows", request.getNumOfRows());
 
-            return administrativeActionWebClient.get()
-                    .uri(uriBuilder -> {
-                        uriBuilder.path("/getMdcinExaathrList04")
-                                .queryParam("serviceKey", encodedServiceKey)
-                                .queryParam("type", request.getType() != null ? request.getType() : "json")
-                                .queryParam("order", request.getOrder() != null ? request.getOrder() : "Y");
-
-                        if (request.getEntpName() != null && !request.getEntpName().isBlank()) {
-                            uriBuilder.queryParam("entp_name", request.getEntpName());
-                        }
-                        if (request.getItemName() != null && !request.getItemName().isBlank()) {
-                            uriBuilder.queryParam("item_name", request.getItemName());
-                        }
-                        if (request.getItemSeq() != null && !request.getItemSeq().isBlank()) {
-                            uriBuilder.queryParam("item_seq", request.getItemSeq());
-                        }
-                        if (request.getPageNo() != null) {
-                            uriBuilder.queryParam("pageNo", request.getPageNo());
-                        }
-                        if (request.getNumOfRows() != null) {
-                            uriBuilder.queryParam("numOfRows", request.getNumOfRows());
-                        }
-
-                        return uriBuilder.build();
-                    })
+            Mono<AdministrativeActionApiResponse> answer = administrativeActionWebClient.get()
+                    .uri(builder -> PublicDrugApi.address(builder, "/getMdcinExaathrList04", serviceKey, conditions))
                     .retrieve()
-                    .onStatus(status -> status.is4xxClientError(), response -> {
-                        log.error("Administrative Action API 4xx Error: {}", response.statusCode());
-                        return response.bodyToMono(String.class)
-                                .flatMap(body -> Mono.error(new AdministrativeActionApiException(
-                                        "의약품 행정처분 API 요청 실패: " + response.statusCode() + " - " + body)));
-                    })
-                    .onStatus(status -> status.is5xxServerError(), response -> {
-                        log.error("Administrative Action API 5xx Error: {}", response.statusCode());
-                        return response.bodyToMono(String.class)
-                                .flatMap(body -> Mono.error(new AdministrativeActionApiException(
-                                        "의약품 행정처분 API 서버 오류: " + response.statusCode() + " - " + body)));
-                    })
-                    .bodyToMono(AdministrativeActionApiResponse.class)
-                    .timeout(Duration.ofSeconds(10))
-                    .retryWhen(Retry.fixedDelay(maxRetryAttempts, Duration.ofMillis(retryDelay))
-                            .filter(throwable -> throwable instanceof WebClientResponseException
-                                    && ((WebClientResponseException) throwable).getStatusCode().is5xxServerError()))
-                    .doOnError(error -> log.error("Administrative Action API 호출 실패", error))
-                    .doOnSuccess(response -> {
-                        if (response != null && response.getResponse() != null) {
-                            log.debug("Administrative Action API 호출 성공: resultCode={}",
-                                    response.getResponse().getHeader() != null
-                                            ? response.getResponse().getHeader().getResultCode()
-                                            : "N/A");
-                        }
-                    });
-        } catch (Exception e) {
-            log.error("Administrative Action API 요청 생성 실패", e);
-            return Mono.error(new AdministrativeActionApiException("의약품 행정처분 API 요청 생성 실패: " + e.getMessage(), e));
+                    .bodyToMono(AdministrativeActionApiResponse.class);
+            return publicApi.call(answer, maxRetryAttempts, retryDelay);
+        } catch (RuntimeException e) {
+            log.error("행정처분 정보 서비스 요청을 만들지 못했습니다. 까닭={}", e.getClass().getSimpleName());
+            return Mono.error(new DrugApiUnavailableException());
         }
     }
 

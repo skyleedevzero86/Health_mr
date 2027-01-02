@@ -23,9 +23,11 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class DrugInfoApiController {
 
+    private static final String OUTSIDE_RULE = "바깥 의약품 정보 서비스가 답하지 않으면 결과가 없다고 답하지 않고 503 으로 알린다. 찾은 것이 없으면 200 으로 빈 자료를 준다.";
+
     private final DrugInfoService drugInfoService;
 
-    @Operation(summary = "의약품 검색")
+    @Operation(summary = "의약품 검색", description = OUTSIDE_RULE)
     @GetMapping("/search")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
@@ -54,7 +56,7 @@ public class DrugInfoApiController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "품목 기준 코드로 의약품 조회")
+    @Operation(summary = "품목 기준 코드로 의약품 조회", description = OUTSIDE_RULE)
     @GetMapping("/item-seq/{itemSeq}")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
@@ -68,7 +70,7 @@ public class DrugInfoApiController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "제품 이름으로 의약품 검색")
+    @Operation(summary = "제품 이름으로 의약품 검색", description = OUTSIDE_RULE)
     @GetMapping("/item-name/{itemName}")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)
@@ -83,7 +85,7 @@ public class DrugInfoApiController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "약품 코드 확인")
+    @Operation(summary = "약품 코드 확인", description = OUTSIDE_RULE)
     @GetMapping("/validate/{drugCode}")
     @AuthRole({ "DOCTOR", "ADMIN", "STAFF", "NURSE", "PHARMACIST" })
     public ResponseEntity<Map<String, Object>> validateDrugCode(@PathVariable String drugCode) {
@@ -97,7 +99,7 @@ public class DrugInfoApiController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "함께 먹으면 안 되는 약 확인")
+    @Operation(summary = "함께 먹으면 안 되는 약 확인", description = OUTSIDE_RULE)
     @PostMapping("/check-interactions")
     @AuthRole({ "DOCTOR", "ADMIN", "NURSE", "PHARMACIST" })
     @AuditLog(action = AuditLog.ActionType.READ)

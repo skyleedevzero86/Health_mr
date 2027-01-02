@@ -23,6 +23,7 @@ import com.sleekydz86.care.document.service.DocumentContent;
 import com.sleekydz86.care.document.service.DocumentService;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
+import com.sleekydz86.core.common.exception.custom.DuplicateException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -43,6 +44,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
@@ -158,7 +160,9 @@ public class ConsentService {
     @Transactional
     public ConsentResponse sign(Long userId, Long consentId, SignRequest request) {
         MedicalActGuard.requireClinician();
-        ConsentInstanceEntity consent = find(consentId);
+        String institution = TenantContext.requireTenantId();
+        ConsentInstanceEntity consent = requireInstitution(instanceRepository.findByIdForUpdate(consentId)
+                .orElseThrow(() -> new NotFoundException(CONSENT_NOT_FOUND)), institution);
         if (request == null) {
             throw new ValidationException("서명 내용이 비어 있습니다.");
         }
@@ -188,6 +192,15 @@ public class ConsentService {
             stored.put(check.key(), answered);
         }
         byte[] png = decodeSignature(request.signaturePngBase64());
+        String content = contentSha256(consent);
+        if (consent.getStatus() == ConsentStatus.ISSUED && content != null) {
+            if (request.contentSha256() == null || request.contentSha256().isBlank()) {
+                throw new ValidationException("환자가 확인한 설명 내용을 알 수 없습니다. 동의서를 다시 열어 확인한 뒤 서명해 주세요.");
+            }
+            if (!content.equals(request.contentSha256())) {
+                throw new DuplicateException("환자가 확인한 뒤 설명 내용이 바뀌었습니다. 바뀐 설명을 다시 확인한 뒤 서명해 주세요.");
+            }
+        }
         int updated = instanceRepository.markSigned(consentId, ConsentJson.write(stored), signerType,
                 request.signerName().strip(), relation, userId, LocalDateTime.now());
         if (updated == 0) {
@@ -198,7 +211,7 @@ public class ConsentService {
         } catch (DataIntegrityViolationException e) {
             throw new BusinessException("이미 서명이 저장된 동의서입니다.");
         }
-        audit(userId, "CONSENT_SIGN", consentId, "signerType=" + signerType);
+        audit(userId, "CONSENT_SIGN", consentId, "signerType=" + signerType + " content=" + content);
         return toResponse(find(consentId));
     }
 
@@ -231,7 +244,7 @@ public class ConsentService {
                 if (original.getDocumentId() == null) {
                     throw new BusinessException("정정 대상 동의서의 확정 문서가 없습니다.");
                 }
-                version = documentService.uploadNewVersion(original.getDocumentId(), "application/pdf", pdf, userId);
+                version = documentService.addCorrectedConsent(original.getDocumentId(), pdf, userId);
             }
         } catch (RuntimeException e) {
             transactionTemplate.executeWithoutResult(status -> instanceRepository.revertConfirm(consentId));
@@ -243,7 +256,7 @@ public class ConsentService {
                     throw new BusinessException("정정 대상 동의서가 확정 상태가 아닙니다.");
                 }
                 Long documentId = version.getDocument().getDocumentId();
-                documentService.lockActive(documentId);
+                documentService.lockVersion(documentId, version.getVersionNo());
                 if (instanceRepository.attachDocument(consentId, documentId, version.getVersionNo(),
                         version.getSha256()) == 0) {
                     throw new BusinessException("확정 문서를 동의서에 연결하지 못했습니다.");
@@ -418,7 +431,12 @@ public class ConsentService {
         Map<String, Boolean> checks = consent.getChecksJson() == null ? null
                 : ConsentJson.read(consent.getChecksJson(), CHECK_MAP);
         return ConsentResponse.of(consent, explanation == null ? null : explanation.fields(),
-                explanation == null ? null : explanation.staff(), checks);
+                explanation == null ? null : explanation.staff(), checks, contentSha256(consent));
+    }
+
+    private static String contentSha256(ConsentInstanceEntity consent) {
+        return consent.getExplanationJson() == null ? null : sha256(ConsentJson.write(List.of(consent.getConsentId(),
+                consent.getTemplateId(), consent.getTemplateVersion(), consent.getExplanationJson())).getBytes(StandardCharsets.UTF_8));
     }
 
     private ConsentInstanceEntity find(Long consentId) {

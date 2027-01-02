@@ -49,6 +49,8 @@ class PrescriptionSafetyHttpTest {
         PrescriptionEntity prescription = mock(PrescriptionEntity.class, RETURNS_DEEP_STUBS);
         when(prescription.getPrescriptionItems()).thenReturn(List.of());
         when(prescriptionService.registerPrescription(any())).thenReturn(prescription);
+        when(prescriptionService.registerWithChecks(any())).thenReturn(new PrescriptionService.Registered(prescription,
+                com.sleekydz86.emrclinical.prescription.dto.AdministrativeActionCheckResult.skipped()));
         when(prescriptionService.updatePrescription(anyLong(), any())).thenReturn(prescription);
 
         mockMvc = MockMvcBuilders.standaloneSetup(

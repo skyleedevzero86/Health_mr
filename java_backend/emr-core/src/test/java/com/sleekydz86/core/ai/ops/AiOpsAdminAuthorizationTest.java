@@ -1,5 +1,6 @@
 package com.sleekydz86.core.ai.ops;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.interceptor.AuthInterceptor;
 import org.junit.jupiter.api.AfterEach;
@@ -66,12 +67,16 @@ class AiOpsAdminAuthorizationTest {
             // then
             assertThat(anonymousPassed).isFalse();
             assertThat(anonymous.getStatus()).isEqualTo(401);
+            assertThat(RejectionReason.of(anonymous.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), anonymous.getErrorMessage()))
+                    .isEqualTo("본문 없음 로그인이 필요합니다.");
             for (String role : List.of("DOCTOR", "NURSE", "STAFF", "PHARMACIST", "MEDICAL_RECORDS", "WAIT")) {
                 authenticate(role);
                 MockHttpServletResponse response = new MockHttpServletResponse();
                 assertThat(interceptor.preHandle(request(), response, handler)).as(method.getName() + " " + role)
                         .isFalse();
                 assertThat(response.getStatus()).isEqualTo(403);
+                assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                        .isEqualTo("본문 없음 권한이 없습니다.");
             }
             authenticate("ADMIN");
             assertThat(interceptor.preHandle(request(), new MockHttpServletResponse(), handler)).isTrue();

@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -74,10 +75,15 @@ public final class MigrationSql {
 
     private static List<Path> files(Path directory) {
         try (Stream<Path> paths = Files.list(directory)) {
-            return paths.filter(path -> path.toString().endsWith(".sql")).sorted().toList();
+            return paths.filter(path -> path.toString().endsWith(".sql")).sorted(Comparator.comparingInt(MigrationSql::number)).toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static int number(Path file) {
+        String name = file.getFileName().toString();
+        return Integer.parseInt(name.substring(0, name.indexOf("__")).replaceAll("\\D", ""));
     }
 
     private static String read(Path file) {

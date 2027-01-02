@@ -108,6 +108,16 @@ public class MedicalFeeEntity extends BaseEntity {
         return medicalFeeAmount != null ? medicalFeeAmount.getValue() : null;
     }
 
+    public void confirmCoverage(CoverageKind confirmed) {
+        if (confirmed == null) {
+            throw new IllegalArgumentException("급여 구분은 필수입니다.");
+        }
+        if (coverageKind != null) {
+            throw new IllegalStateException("급여 구분이 이미 정해진 진료비입니다.");
+        }
+        this.coverageKind = confirmed;
+    }
+
     public void updateMedicalTypeEntity(MedicalTypeEntity newMedicalTypeEntity) {
         if (newMedicalTypeEntity == null) {
             throw new IllegalArgumentException("진료 유형은 필수입니다.");

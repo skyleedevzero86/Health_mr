@@ -450,8 +450,10 @@ class ReservationInstitutionMySqlTest {
     }
 
     private void completeTreatment(Long treatmentId) {
-        treatmentService.completeTreatment(treatmentId,
-                new com.sleekydz86.emrclinical.treatment.dto.TreatmentCompleteRequest());
+        var request = new com.sleekydz86.emrclinical.treatment.dto.TreatmentCompleteRequest();
+        request.setRevisionNo(0);
+        treatmentService.completeTreatment(jdbc().queryForObject("SELECT treatment_doc FROM treatments WHERE treatment_id = ?",
+                Long.class, treatmentId), treatmentId, request);
     }
 
     private String treatmentStatus(Long treatmentId) {

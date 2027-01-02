@@ -259,18 +259,27 @@ class ApiDocumentHttpTest {
         HttpClient client = HttpClient.newHttpClient();
         List<String> different = new ArrayList<>();
         List<String> open = new ArrayList<>();
+        List<String> otherwise = new ArrayList<>();
+        List<String> broken = new ArrayList<>();
 
         // when
         for (var path : document.path("paths").properties()) {
             for (var operation : path.getValue().properties()) {
                 String name = operation.getKey() + " " + path.getKey();
                 boolean documentedOpen = operation.getValue().path("description").asText().contains("로그인하지 않아도 쓸 수 있음");
-                int status = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path.getKey().replaceAll("\\{[^}]+}", "1")))
+                HttpResponse<String> answer = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path.getKey().replaceAll("\\{[^}]+}", "1")))
                         .method(operation.getKey().toUpperCase(), HttpRequest.BodyPublishers.noBody()).build(),
-                        HttpResponse.BodyHandlers.discarding()).statusCode();
+                        HttpResponse.BodyHandlers.ofString());
+                int status = answer.statusCode();
                 boolean serverOpen = status != 401 && status != 403;
+                if (!serverOpen && !(status == 401 && answer.body().contains("\"UNAUTHORIZED\""))) {
+                    otherwise.add(name + " " + status);
+                }
                 if (serverOpen) {
                     open.add(name);
+                }
+                if (status >= 500) {
+                    broken.add(name);
                 }
                 if (documentedOpen != serverOpen) {
                     different.add(name + " " + status);
@@ -281,6 +290,8 @@ class ApiDocumentHttpTest {
         // then
         assertThat(different).as("문서와 서버의 로그인 필요 여부가 다른 곳").isEmpty();
         assertThat(open).contains("post /api/auth/login");
+        assertThat(otherwise).as("로그인하지 않아서가 아닌 다른 까닭으로 막힌 곳").isEmpty();
+        assertThat(broken).as("본문 없는 요청이 서버 오류가 되는 곳").isEmpty();
     }
 
     @Test

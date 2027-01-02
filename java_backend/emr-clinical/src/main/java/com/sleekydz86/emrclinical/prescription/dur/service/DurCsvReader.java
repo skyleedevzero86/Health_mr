@@ -20,6 +20,7 @@ public class DurCsvReader implements Closeable {
 
     private final BufferedReader reader;
     private final List<String> header;
+    private int damagedRows;
 
     private DurCsvReader(BufferedReader reader, List<String> header) {
         this.reader = reader;
@@ -48,6 +49,10 @@ public class DurCsvReader implements Closeable {
         return header;
     }
 
+    public int damagedRows() {
+        return damagedRows;
+    }
+
     public Map<String, String> next() throws IOException {
         String line = reader.readLine();
         while (line != null && line.isEmpty()) {
@@ -64,6 +69,9 @@ public class DurCsvReader implements Closeable {
             line = line + "\n" + more;
         }
         List<String> fields = splitRecord(line);
+        if (fields.size() != header.size() || line.indexOf('\uFFFD') >= 0 || !hasBalancedQuotes(line)) {
+            damagedRows++;
+        }
         Map<String, String> record = new HashMap<>();
         for (int i = 0; i < header.size(); i++) {
             record.put(header.get(i), i < fields.size() ? fields.get(i) : "");

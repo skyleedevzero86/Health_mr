@@ -1,0 +1,11 @@
+[lookupOutageBlocksPaymentUntilItReturns] 자격 조회가 끊긴 동안에는 조회와 수납이 실패로 답하고 다시 이으면 확인한 금액을 한 번만 받는다
+GET /api/qualification/patient/{patientNo}	400	코드 없음	자격 정보 조회 실패
+POST /api/payment/{paymentId}/complete	400	BUSINESS_ERROR	자격 정보를 확인하지 못해 아직 수납할 수 없습니다. 잠시 뒤 다시 시도해 주세요.
+POST /api/payment/{paymentId}/complete	409	PAYMENT_AMOUNT_CHECK_REQUIRED	자격을 확인해 금액을 다시 계산했습니다. 본인부담은 10,000원이고 받을 금액은 10,000원입니다. 금액을 확인한 뒤 다시 수납해 주세요. [paymentCurrentMoney, paymentRemainMoney, paymentSelfPay, paymentStatus, paymentTotalAmount]
+
+[visitWithoutCoverageKindIsConfirmedThenCollected] 급여 구분을 적지 않은 수가로 진료한 수납은 그대로 받지 않고 권한을 받은 원무가 구분을 확인한 뒤에 받는다
+POST /api/payment/{paymentId}/complete	400	BUSINESS_ERROR	급여 구분이 정해지지 않은 진료비가 있어 본인부담금을 정하지 못했습니다. 수납 정책 관리 권한이 있는 담당자가 진료비 창에서 급여 구분을 확인하면 금액이 정해집니다.
+PUT /api/medicalfee/{medicalFeeId}	403	ACCESS_FORBIDDEN	급여 구분이 달라지는 항목으로 바꿀 권한이 없습니다. 시스템 관리자에게 수납 정책 관리 권한을 요청해 주세요.
+PUT /api/payment/coverage/{treatmentId}	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [reason]
+PUT /api/payment/coverage/{treatmentId}	403	ACCESS_FORBIDDEN	급여 구분을 확인할 권한이 없습니다. 시스템 관리자에게 수납 정책 관리 권한을 요청해 주세요.
+PUT /api/payment/coverage/{treatmentId}	403	본문 없음	권한이 없습니다.

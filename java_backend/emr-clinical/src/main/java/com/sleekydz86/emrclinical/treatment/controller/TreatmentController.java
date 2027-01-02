@@ -28,6 +28,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -65,7 +67,7 @@ public class TreatmentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(TreatmentResponse.from(treatment));
     }
 
-    @Operation(summary = "진료 상세 조회", description = "의사 연락처와 이메일은 시스템 관리자가 아니면 일부를 가린다")
+    @Operation(summary = "진료 상세 조회", description = "의사 연락처와 이메일은 시스템 관리자가 아니면 일부를 가린다. 동시 수정을 막는 수정 번호 revisionNo 는 의사에게만 준다")
     @GetMapping("/{treatmentId}")
     @AuthRole({ "STAFF", "DOCTOR", "ADMIN", "NURSE" })
     public ResponseEntity<TreatmentDetailResponse> getTreatmentDetail(
@@ -73,7 +75,9 @@ public class TreatmentController {
             @PathVariable Long treatmentId,
             @RequestParam(value = "reason", required = false) String reason) {
         TreatmentEntity treatment = treatmentService.readTreatmentById(userId, treatmentId, reason);
-        return ResponseEntity.ok(TreatmentDetailResponse.from(treatment));
+        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+        boolean doctor = caller != null && caller.getAuthorities().stream().anyMatch(role -> "ROLE_DOCTOR".equals(role.getAuthority()));
+        return ResponseEntity.ok(TreatmentDetailResponse.from(treatment, doctor));
     }
 
     @Operation(summary = "진료 목록 조회")
@@ -211,14 +215,17 @@ public class TreatmentController {
         return ResponseEntity.ok(TreatmentResponse.from(treatment));
     }
 
-    @Operation(summary = "진료 수정")
+    @Operation(summary = "진료 소견과 담당의 수정",
+            description = "소견과 진료과는 담당의만 고친다. 화면에서 받은 수정 번호 revisionNo 를 함께 보내야 하고 그사이 바뀌었으면 409 로 거절한다. "
+                    + "담당의를 바꾸려면 handoverReason 에 인계 사유를 적는다. 담당의가 정지되거나 휴진이면 같은 병원 의사가 본인에게만 인계받을 수 있다")
     @PutMapping("/{treatmentId}")
     @AuthRole({ "DOCTOR", "ADMIN" })
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public ResponseEntity<TreatmentResponse> updateTreatment(
             @PathVariable Long treatmentId,
+            @AuthUser Long userId,
             @Valid @RequestBody TreatmentUpdateRequest request) {
-        TreatmentEntity treatment = treatmentService.updateTreatment(treatmentId, request);
+        TreatmentEntity treatment = treatmentService.updateTreatment(userId, treatmentId, request);
         return ResponseEntity.ok(TreatmentResponse.from(treatment));
     }
 
@@ -231,24 +238,25 @@ public class TreatmentController {
     }
 
     @Operation(summary = "진료 완료",
-            description = "시작한 진료만 완료할 수 있다. 완료하면 수납이 만들어진다")
+            description = "담당의만 시작한 진료를 완료할 수 있다. 화면에서 받은 수정 번호 revisionNo 를 함께 보내야 하고 그사이 바뀌었으면 409 로 거절한다. 완료하면 수납이 만들어진다")
     @PostMapping("/{treatmentId}/complete")
-    @AuthRole({ "STAFF", "DOCTOR", "ADMIN" })
+    @AuthRole({ "DOCTOR", "ADMIN" })
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public ResponseEntity<Void> completeTreatment(
             @PathVariable Long treatmentId,
+            @AuthUser Long userId,
             @Valid @RequestBody TreatmentCompleteRequest request) {
-        treatmentService.completeTreatment(treatmentId, request);
+        treatmentService.completeTreatment(userId, treatmentId, request);
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "진료 취소")
+    @Operation(summary = "진료 취소", description = "취소 사유는 cancelReason 에 따로 남고 적어 둔 소견은 그대로 둔다")
     @PostMapping("/{treatmentId}/cancel")
     @AuthRole({ "DOCTOR", "ADMIN" })
     @AuditLog(action = AuditLog.ActionType.DELETE)
     public ResponseEntity<Void> cancelTreatment(
-            @AuthUser Long actorId,
             @PathVariable Long treatmentId,
+            @AuthUser Long actorId,
             @RequestParam(required = false) String cancelReason) {
         treatmentService.cancelTreatment(actorId, treatmentId, cancelReason);
         return ResponseEntity.ok().build();

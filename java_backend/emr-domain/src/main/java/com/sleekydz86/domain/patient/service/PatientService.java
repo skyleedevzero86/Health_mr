@@ -278,6 +278,20 @@ public class PatientService implements BaseService<PatientEntity, Long> {
     }
 
     @Transactional
+    public void changeName(Long actorId, Long patientNo, String confirmedName, String newName) {
+        PatientEntity patient = patientRepository.findForDeletion(patientNo, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("환자를 찾을 수 없습니다. PatientNo: " + patientNo));
+        if (!patient.getPatientName().equals(confirmedName)) {
+            throw new DuplicateException("그사이 환자 이름이 바뀌었습니다. 바뀐 이름을 확인한 뒤 다시 반영해 주세요.");
+        }
+        Map<String, Object> before = fields(patient);
+        patient.updateInfo(newName, null, null, null);
+        patientRepository.saveAndFlush(patient);
+        recordChange(actorId, "UPDATE", patientNo, ChangedFields.between(before, fields(patient)));
+        eventPublisher.publish(new com.sleekydz86.core.event.domain.PatientUpdatedEvent(patient.getPatientNoValue(), patient.getPatientName()));
+    }
+
+    @Transactional
     public void deletePatient(Long actorId, Long patientNo) {
         deletePatient(patientNo);
         recordChange(actorId, "DELETE", patientNo, null);

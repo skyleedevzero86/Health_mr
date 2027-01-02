@@ -17,6 +17,7 @@ import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionItemResponse;
 import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionResponse;
 import com.sleekydz86.emrclinical.prescription.api.dto.DrugInfoItemResponse;
+import com.sleekydz86.emrclinical.prescription.dto.AdministrativeActionCheckResult;
 import com.sleekydz86.emrclinical.prescription.dto.PrescriptionCreateRequest;
 import com.sleekydz86.emrclinical.prescription.dto.PrescriptionExportRow;
 import com.sleekydz86.emrclinical.prescription.dto.PrescriptionItemCreateRequest;
@@ -244,11 +245,34 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
 
     @Transactional(propagation = Propagation.SUPPORTS)
     public PrescriptionEntity registerPrescription(PrescriptionCreateRequest request) {
+        return registerWithChecks(request).prescription();
+    }
+
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public Registered registerWithChecks(PrescriptionCreateRequest request) {
         MedicalActGuard.requireClinician();
         validateTreatmentAndPatient(request);
         List<ItemLookup> lookups = lookUpItems(request);
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-        return transaction.execute(status -> savePrescription(request, lookups));
+        return new Registered(transaction.execute(status -> savePrescription(request, lookups)), administrativeActions(request, lookups));
+    }
+
+    public record Registered(PrescriptionEntity prescription, AdministrativeActionCheckResult administrativeAction) {
+    }
+
+    private AdministrativeActionCheckResult administrativeActions(PrescriptionCreateRequest request, List<ItemLookup> lookups) {
+        if (!checkAdministrativeActionOnPrescription || lookups.isEmpty()) {
+            return AdministrativeActionCheckResult.skipped();
+        }
+        List<String> unverified = new ArrayList<>();
+        for (int i = 0; i < lookups.size(); i++) {
+            String code = request.getPrescriptionItems().get(i).getDrugCode();
+            if (lookups.get(i).actionUnknown() && !unverified.contains(code)) {
+                unverified.add(code);
+            }
+        }
+        return AdministrativeActionCheckResult.of(
+                lookups.stream().map(ItemLookup::warning).filter(Objects::nonNull).distinct().toList(), unverified);
     }
 
     private void validateTreatmentAndPatient(PrescriptionCreateRequest request) {
@@ -270,33 +294,28 @@ public class PrescriptionService implements BaseService<PrescriptionEntity, Long
         }
         for (PrescriptionItemCreateRequest itemRequest : request.getPrescriptionItems()) {
             String specialNote = lookUpDrugNote(itemRequest);
-            lookups.add(new ItemLookup(specialNote, lookUpAdministrativeWarning(itemRequest.getDrugCode())));
+            lookups.add(lookUpAdministrativeWarning(itemRequest.getDrugCode(), specialNote));
         }
         return lookups;
     }
 
-    private String lookUpAdministrativeWarning(String drugCode) {
+    private ItemLookup lookUpAdministrativeWarning(String drugCode, String specialNote) {
         if (!checkAdministrativeActionOnPrescription || drugCode == null) {
-            return null;
+            return new ItemLookup(specialNote, null, false);
         }
         try {
-            AdministrativeActionResponse actions = adminActionService.checkAdministrativeAction(drugCode);
-            if (actions == null || actions.getItems() == null || actions.getItems().isEmpty()) {
-                return null;
-            }
-            if (!adminActionService.hasActiveAction(actions)) {
-                return null;
-            }
-            AdministrativeActionItemResponse latestAction = actions.getItems().get(0);
-            return adminActionService.buildWarningMessage(latestAction);
+            AdministrativeActionResponse actions = adminActionService.findAdministrativeAction(drugCode);
+            List<AdministrativeActionItemResponse> active = adminActionService.activeActions(actions);
+            String warning = active.isEmpty() ? null : adminActionService.buildWarningMessage(active.get(0));
+            return new ItemLookup(specialNote, warning, adminActionService.hasUnreadAction(actions));
         } catch (RuntimeException e) {
-            log.warn("행정처분 확인을 하지 못해 경고 없이 처방을 등록합니다. drugCode={} reason={}",
+            log.warn("행정처분을 확인하지 못했습니다. 처방은 등록하고 확인하지 못한 약으로 알립니다. drugCode={} reason={}",
                     drugCode, e.getClass().getSimpleName());
-            return null;
+            return new ItemLookup(specialNote, null, true);
         }
     }
 
-    private record ItemLookup(String specialNote, String warning) {
+    private record ItemLookup(String specialNote, String warning, boolean actionUnknown) {
     }
 
     private PrescriptionEntity savePrescription(PrescriptionCreateRequest request, List<ItemLookup> lookups) {

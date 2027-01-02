@@ -1,5 +1,6 @@
 package com.sleekydz86.support.security;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler;
@@ -140,6 +141,8 @@ class RolePermissionTableTest {
         assertThat(passed).isEqualTo(allowed);
         if (!allowed) {
             assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                    .isEqualTo("본문 없음 권한이 없습니다.");
         }
     }
 
@@ -202,6 +205,8 @@ class RolePermissionTableTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(403);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("ACCESS_FORBIDDEN 본인 정보만 수정할 수 있습니다.");
         verify(userService, never()).updateUser(anyLong(), anyLong(), any());
     }
 
@@ -250,6 +255,8 @@ class RolePermissionTableTest {
 
         // then
         assertThat(other.getResponse().getStatus()).isEqualTo(403);
+        assertThat(RejectionReason.of(other.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), other.getResponse().getErrorMessage()))
+                .isEqualTo("ACCESS_FORBIDDEN 본인 비밀번호만 바꿀 수 있습니다.");
         assertThat(self.getResponse().getStatus()).isEqualTo(200);
         verify(userService).changePassword(9L, "old-pass1", "new-pass12");
     }

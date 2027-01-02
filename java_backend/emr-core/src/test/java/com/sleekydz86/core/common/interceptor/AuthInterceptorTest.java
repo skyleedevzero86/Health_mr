@@ -1,5 +1,6 @@
 package com.sleekydz86.core.common.interceptor;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.common.annotation.AuthRole;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -43,6 +44,8 @@ class AuthInterceptorTest {
         boolean allowed = interceptor.preHandle(new MockHttpServletRequest("POST", "/x"), response, handler);
         if (!allowed) {
             assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                    .isEqualTo("본문 없음 권한이 없습니다.");
         }
         return allowed;
     }

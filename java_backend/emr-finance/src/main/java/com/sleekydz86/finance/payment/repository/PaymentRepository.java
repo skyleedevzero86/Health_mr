@@ -100,6 +100,21 @@ public interface PaymentRepository extends BaseRepository<PaymentEntity, Long> {
     List<PaymentExportRow> findExportRowsByPeriod(@Param("inttCd") String inttCd, @Param("status") PaymentStatus status,
             @Param("from") LocalDateTime from, @Param("end") LocalDateTime end, @Param("after") Long after, Limit limit);
 
+    @Query(value = "SELECT treatment_id FROM treatments WHERE treatment_id = :treatmentId FOR UPDATE", nativeQuery = true)
+    Optional<Long> lockTreatment(@Param("treatmentId") Long treatmentId);
+
+    @Query("SELECT p.paymentId AS paymentId, p.inttCd AS institutionCode FROM Payment p WHERE p.treatmentEntity.treatmentId = :treatmentId "
+            + "AND p.paymentStatus IN (com.sleekydz86.finance.type.PaymentStatus.UNPAID, com.sleekydz86.finance.type.PaymentStatus.PARTIAL, "
+            + "com.sleekydz86.finance.type.PaymentStatus.PAID)")
+    Optional<PaymentKey> findOpenPaymentKey(@Param("treatmentId") Long treatmentId);
+
+    interface PaymentKey {
+
+        Long getPaymentId();
+
+        String getInstitutionCode();
+    }
+
     @Query("SELECT p FROM Payment p WHERE p.paymentId = :paymentId AND p.inttCd = :inttCd")
     @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<PaymentEntity> findByIdAndInttCdForUpdate(@Param("paymentId") Long paymentId, @Param("inttCd") String inttCd);

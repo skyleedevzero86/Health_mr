@@ -1,0 +1,703 @@
+[adminCannotPerformMedicalActs] 병원을 고른 관리자도 처방과 진료 시작과 동의서와 검사 결과 등록은 할 수 없고 의사는 진료를 시작할 수 있다
+POST /api/consents	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/consents/{consentId}/confirm	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/consents/{consentId}/signature	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/examination/blood-bank/register	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/examination/journal/register	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/examination/result/register	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/prescription/register	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/prescription/{prescriptionId}/cancel	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/prescription/{prescriptionId}/dispense	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/prescription/{prescriptionId}/prescribe	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/treatment/{treatmentId}/complete	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+POST /api/treatment/{treatmentId}/start	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+PUT /api/consents/{consentId}/explanation	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+PUT /api/examination/blood-bank/{bloodBankId}	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+PUT /api/examination/journal/{journalId}	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+PUT /api/examination/result/{resultId}	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+PUT /api/treatment/{treatmentId}	403	ACCESS_FORBIDDEN	의료행위는 의료진만 할 수 있습니다. 시스템 관리자는 조회와 관리 업무만 할 수 있습니다.
+
+[adminManagesSharedMemberOnlyWhereTheyBelong] 관리자는 고른 병원에 소속된 겸직 직원을 관리하고 소속이 없는 병원에서는 찾지 못한다
+POST /api/users/{userId}/deactivate	404	NOT_FOUND	사용자를 찾을 수 없습니다. ID: {번호}
+
+[adminSwitchesInstitution] 관리자가 병원을 전환하면 새 토큰으로 그 병원 환자만 보이고 전환이 감사 기록에 남으며 이전 토큰은 못 쓴다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+GET /api/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+POST /api/institution-selection	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+POST /api/institution-selection	404	NOT_FOUND	존재하지 않거나 비활성화된 기관입니다.
+
+[adminWithoutInstitutionCannotReadPatients] C2 기관 없는 ADMIN 은 역할만으로 환자 상세와 목록을 받지 못한다
+GET /api/patient	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/patient/{patientNo}	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[adminWritesOnlyInSelectedInstitution] 병원을 고른 관리자는 그 병원 환자를 등록하고 수정하며 다른 병원 환자는 바꾸거나 지울 수 없다
+PUT /api/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[affectedMenusFollowRoleAndAccount] 영향받는 메뉴는 직군과 계정 상태를 따른다 원무는 조회 권한이 없어도 두 메뉴이고 정지된 직원과 메뉴가 닫힌 직원은 빈 목록이다
+POST /api/finance-permissions/{grantId}/revoke	400	BUSINESS_ERROR	여러 메뉴가 함께 쓰는 권한은 영향받는 메뉴를 확인해야 회수할 수 있습니다. 화면을 새로 고친 뒤 다시 확인해 주세요.
+POST /api/finance-permissions/{grantId}/revoke	409	DUPLICATE_ERROR	영향받는 메뉴가 확인한 내용과 다릅니다. 최신 내용을 확인한 뒤 다시 회수해 주세요.
+
+[aiAnalysisFollowsSelectedInstitution] AI 분석과 보고서는 고른 병원의 진료만 쓰고 다른 병원 환자 이력은 404 이다
+GET /api/ai/analysis/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+POST /api/ai/analysis/pattern	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+POST /api/ai/report/generate	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+POST /api/ai/schedule/optimize	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[allQualificationsForOtherInstitutionNeverLeavesServer] R4 다른 기관 환자의 전체 자격 조회도 외부 서버를 부르지 않는다
+GET /api/qualification/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[attendanceRecordsFollowPermissionAndInstitution] 근태이력은 본인 것만 보이고 직원 관리 권한을 받은 원무는 자기 병원만 보며 관리자는 병원을 골라야 개별 기록을 본다
+GET /api/attendance/institutions/today	403	본문 없음	권한이 없습니다.
+GET /api/attendance/records	400	BUSINESS_ERROR	조회 기간은 시작일부터 1년 안이어야 합니다.
+GET /api/attendance/records	403	ACCESS_FORBIDDEN	본인의 근태 기록만 조회할 수 있습니다.
+GET /api/attendance/records	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+POST /api/attendance	403	ACCESS_FORBIDDEN	진료 근태는 의사와 간호사만 등록할 수 있습니다.
+
+[attendanceTransitionsAreEnforcedAndPreserved] 출근한 뒤에만 다른 근태를 등록하고 교육과 출장과 식사와 자리 비움에서도 퇴근하면 이전 상태가 끝난 시각과 함께 남는다
+POST /api/attendance	400	BUSINESS_ERROR	다른 병원의 근무가 끝나지 않았습니다. 그 병원에서 퇴근을 등록한 뒤 출근해 주세요.
+POST /api/attendance	400	BUSINESS_ERROR	앞으로의 시각으로는 근태를 등록할 수 없습니다.
+POST /api/attendance	400	BUSINESS_ERROR	출근은 지금 시각으로만 등록할 수 있습니다.
+POST /api/attendance	400	BUSINESS_ERROR	출근한 뒤에 등록할 수 있습니다.
+PUT /api/attendance/{attendanceId}	400	BUSINESS_ERROR	이미 끝난 근태의 종료 시각은 바꿀 수 없습니다.
+
+[changedReservationIsNotRepeated] 그 뒤에 취소하거나 시각을 옮긴 예약은 같은 요청 키로 다시 보내도 성공으로 답하지 않고 새 예약도 만들지 않는다
+POST /api/reservation/register	409	DUPLICATE_ERROR	이 요청으로 등록한 예약이 그 뒤에 취소되거나 변경됐습니다. 예약 목록을 확인해 주세요.
+
+[checkInWaitsWithoutDoctor] 배정할 의사가 없으면 접수한 사람을 담당자로 두지 않고 대기로 남기며 진료과 간호사에게 알린다
+POST /api/check-in/register	400	BUSINESS_ERROR	담당의는 의사만 지정할 수 있습니다.
+POST /api/check-in/{checkInId}/complete	400	BUSINESS_ERROR	담당 의사가 배정되지 않은 접수는 완료할 수 없습니다.
+POST /api/check-in/{checkInId}/reassign	400	BUSINESS_ERROR	업무 대기 중이고 이 환자를 거절하지 않은 같은 진료과 의사만 배정할 수 있습니다.
+
+[clinicalExcelHoldsOwnInstitutionOnly] 허용된 직원이 받은 진료와 처방 엑셀에는 자기 병원 환자만 있고 다른 병원의 환자나 의사를 고르면 404 이며 받은 것만 조회 기록이 남는다
+GET /api/prescription/export	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/prescription/export	403	본문 없음	권한이 없습니다.
+GET /api/prescription/export	404	NOT_FOUND	사용자를 찾을 수 없습니다. ID: {번호}
+GET /api/prescription/export	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/treatment/export	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/treatment/export	403	본문 없음	권한이 없습니다.
+GET /api/treatment/export	404	NOT_FOUND	사용자를 찾을 수 없습니다. ID: {번호}
+GET /api/treatment/export	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[clinicalExcelIsClosedToReception] 진료와 처방 엑셀은 원무 직원이 어떤 조건으로 직접 요청해도 403 이고 정한 역할만 받으며 막힌 요청은 조회 기록을 남기지 않는다
+GET /api/prescription/export	403	본문 없음	권한이 없습니다.
+GET /api/treatment/export	403	본문 없음	권한이 없습니다.
+
+[concurrentAssignmentRequestsLeaveOneNotice] 배정 요청을 동시에 보내도 한 건만 남고 간호사에게 전달되면 미처리에서 빠진다
+POST /api/check-in/{checkInId}/assignment-request	400	BUSINESS_ERROR	진료과가 없는 접수는 배정을 요청할 수 없습니다.
+
+[concurrentCheckInIsRegisteredOnce] 같은 직원의 출근 요청이 동시에 여덟 번 와도 한 번만 등록된다
+POST /api/attendance	400	BUSINESS_ERROR	이미 출근한 상태입니다.
+
+[concurrentLeaveDecisionKeepsFirstResult] 같은 휴가를 두 담당자가 동시에 승인하고 반려하는 일을 열 번 반복해도 매번 하나만 처리된다
+? PUT /api/attendance/leave/{leaveId}/approve	400	BUSINESS_ERROR	이미 처리한 휴가 신청입니다.
+? PUT /api/attendance/leave/{leaveId}/reject	400	BUSINESS_ERROR	이미 처리한 휴가 신청입니다.
+
+[concurrentMenuChangesNeitherDuplicateNorDeadlock] 같은 메뉴를 동시에 추가하고 회수해도 한 건만 반영되고 여러 직원을 동시에 바꿔도 교착이 없다
+? POST /api/finance-permissions	400	BUSINESS_ERROR	이미 부여된 권한입니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	409	DUPLICATE_ERROR	다른 사람이 먼저 권한을 바꿨습니다. 새로 고친 뒤 다시 확인해 주세요.
+
+[concurrentSwitchSucceedsOnce] 같은 갱신 토큰으로 동시에 여덟 번 전환하면 한 번만 성공하고 감사 기록도 한 줄이다
+POST /api/institution-selection	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[contractCountsFollowSelectedInstitution] 계약처 환자 연결 건수는 고른 병원의 환자만 센다
+GET /api/contract/relay/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[contractsAreScopedByInstitution] 계약처는 고른 병원 것만 보이고 바뀌며 소속이 없는 계약처는 어느 병원에도 나오지 않는다
+GET /api/contract/{contractCode}	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 7002
+GET /api/contract/{contractCode}	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 7003
+POST /api/contract/create	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+POST /api/contract/relay	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 7002
+POST /api/contract/relay	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 7003
+POST /api/contract/{contractCode}/activate	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 7003
+POST /api/contract/{contractCode}/deactivate	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 7002
+
+[deactivatedInstitutionClosesSelection] 고른 병원이 사용 중지되면 관리자의 기존 토큰은 그 병원 자료를 받지 못한다
+GET /api/patient/{patientNo}	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[delegationNeverEscalates] 권한 관리자는 자기가 가진 권한만 줄 수 있고 권한 관리자는 시스템 관리자만 지정한다
+POST /api/finance-permissions	403	ACCESS_FORBIDDEN	권한 관리와 직원 관리 권한은 시스템 관리자만 줄 수 있습니다.
+POST /api/finance-permissions	403	ACCESS_FORBIDDEN	자기 자신에게는 권한을 줄 수 없습니다.
+POST /api/finance-permissions	404	NOT_FOUND	현재 기관 소속 사용자가 아닙니다.
+
+[doctorBoardShowsStateAndWaitingPatients] 전광판은 자기 병원 의사의 상태와 가린 환자 이름만 보이고 검사 결과가 나온 환자는 결과 대기로 옮기며 결과를 취소하면 되돌린다
+GET /api/doctor-board	403	본문 없음	권한이 없습니다.
+
+[doctorWorksInOneInstitutionAtATime] 한 병원의 근무를 끝내야 다른 병원에 출근할 수 있고 두 병원에서 함께 배정되지 않는다
+POST /api/attendance	400	BUSINESS_ERROR	다른 병원의 근무가 끝나지 않았습니다. 그 병원에서 퇴근을 등록한 뒤 출근해 주세요.
+PUT /api/attendance/{attendanceId}	400	BUSINESS_ERROR	다른 병원에서 근무 중이라 이 병원의 근무 종료 예정 시각을 바꿀 수 없습니다.
+
+[documentsFollowRolesAndRefuseWrongRequests] 문서와 통계는 정한 역할에게만 주고 형식이나 종류나 기간이나 단위나 사유가 틀리면 400 이며 그때는 조회 기록을 남기지 않는다
+GET /api/check-in/document	400	VALIDATION_ERROR	문서 형식은 xlsx, pdf, hwp, docx 가운데 하나로 골라 주세요.
+GET /api/check-in/document	400	VALIDATION_ERROR	조회 사유는 200자 이하여야 합니다.
+GET /api/check-in/document	403	본문 없음	권한이 없습니다.
+GET /api/contract/document	400	VALIDATION_ERROR	문서 형식은 xlsx, pdf, hwp, docx 가운데 하나로 골라 주세요.
+GET /api/contract/document	403	본문 없음	권한이 없습니다.
+GET /api/payment/analytics/daily	400	BAD_REQUEST	조회 기간은 최대 366일까지 가능합니다.
+GET /api/payment/document	400	VALIDATION_ERROR	하루나 최대 7일이나 한 달 전체로만 문서를 만들 수 있습니다.
+GET /api/payment/document	403	본문 없음	권한이 없습니다.
+GET /api/prescription/document	400	VALIDATION_ERROR	시작일과 종료일을 올바르게 입력해 주세요.
+GET /api/prescription/document	403	본문 없음	권한이 없습니다.
+GET /api/reservation/change-statistics	400	VALIDATION_ERROR	시작일과 종료일을 올바르게 입력해 주세요.
+GET /api/reservation/document	400	VALIDATION_ERROR	하루나 최대 7일이나 한 달 전체로만 문서를 만들 수 있습니다.
+GET /api/reservation/document	403	본문 없음	권한이 없습니다.
+GET /api/statistics/business-report	400	VALIDATION_ERROR	기간별은 최대 7일까지 고를 수 있습니다.
+GET /api/statistics/business-report/document	400	VALIDATION_ERROR	문서 형식은 xlsx, pdf, hwp, docx 가운데 하나로 골라 주세요.
+GET /api/statistics/categories	400	VALIDATION_ERROR	통계 종류는 DEPARTMENT, TREATMENT_TYPE, RESERVATION, EXAMINATION, PRESCRIPTION 가운데 하나로 골라 주세요.
+GET /api/statistics/categories/document	400	VALIDATION_ERROR	통계 종류는 DEPARTMENT, TREATMENT_TYPE, RESERVATION, EXAMINATION, PRESCRIPTION 가운데 하나로 골라 주세요.
+GET /api/tasks/statistics	400	VALIDATION_ERROR	조회 기간은 시작일부터 92일 이내로 입력해 주세요.
+GET /api/tasks/statistics/document	400	VALIDATION_ERROR	하루나 최대 7일이나 한 달 전체로만 문서를 만들 수 있습니다.
+GET /api/treatment/analytics/daily/document	400	VALIDATION_ERROR	문서 형식은 xlsx, pdf, hwp, docx 가운데 하나로 골라 주세요.
+GET /api/treatment/analytics/departments/document	400	VALIDATION_ERROR	문서 형식은 xlsx, pdf, hwp, docx 가운데 하나로 골라 주세요.
+GET /api/treatment/analytics/summary	400	BAD_REQUEST	시작일은 종료일보다 늦을 수 없습니다.
+GET /api/treatment/daily-counts	400	VALIDATION_ERROR	날짜를 입력해 주세요.
+GET /api/treatment/document	400	VALIDATION_ERROR	시작일과 종료일을 올바르게 입력해 주세요.
+GET /api/treatment/document	403	본문 없음	권한이 없습니다.
+GET /api/treatment/visit-statistics	400	VALIDATION_ERROR	기간 단위는 DAILY, PERIOD, MONTHLY, YEARLY 가운데 하나로 골라 주세요.
+GET /api/treatment/visit-statistics	400	VALIDATION_ERROR	일별은 하루만 고를 수 있습니다.
+GET /api/treatment/visit-statistics/doctors/document	400	VALIDATION_ERROR	기간별은 최대 7일까지 고를 수 있습니다.
+
+[dormantPermissionCannotBeOpenedByManagerWithoutIt] 쓰지 못하던 환불 권한이 남은 직원에게 그 권한이 없는 관리자가 조회를 더해 환불을 살릴 수 없다
+POST /api/finance-permissions	403	ACCESS_FORBIDDEN	자신이 가진 권한만 다른 직원에게 줄 수 있습니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	자신이 가진 권한만 다른 직원에게 줄 수 있습니다.
+
+[endedAndSignedDocumentsAreGuarded] 원무는 의사가 서명한 문서를 실제 요청으로 취소할 수 없고 변경 전 내역서는 관리자와 원무도 받거나 인쇄할 수 없으며 다른 병원에는 없는 문서로 보인다
+GET /api/signed-documents/{signedId}/file	400	BUSINESS_ERROR	취소했거나 변경 전인 문서는 조회만 할 수 있습니다.
+GET /api/signed-documents/{signedId}/file	404	NOT_FOUND	서명한 문서를 찾을 수 없습니다.
+GET /api/signed-documents/{signedId}/pages	404	NOT_FOUND	서명한 문서를 찾을 수 없습니다.
+POST /api/signed-documents/print	400	BUSINESS_ERROR	취소했거나 변경 전인 문서는 조회만 할 수 있습니다.
+POST /api/signed-documents/{signedId}/cancel	403	ACCESS_FORBIDDEN	발급한 문서는 이 병원에서 근무하는 의사만 취소할 수 있습니다.
+POST /api/signed-documents/{signedId}/cancel	404	NOT_FOUND	서명한 문서를 찾을 수 없습니다.
+
+[everyMenuStillExcludesMedicalWork] 추가할 수 있는 메뉴를 모두 받아도 진료와 처방과 동의서와 직원 관리는 열리지 않고 회수하면 모두 닫힌다
+GET /api/certificate-fees/refund-pending	403	본문 없음	권한이 없습니다.
+GET /api/check-in/assignments	403	본문 없음	권한이 없습니다.
+GET /api/parking-passes	403	본문 없음	권한이 없습니다.
+GET /api/payment	403	본문 없음	권한이 없습니다.
+GET /api/payment/recovery	403	본문 없음	권한이 없습니다.
+GET /api/surveys	403	본문 없음	권한이 없습니다.
+GET /api/users	403	본문 없음	권한이 없습니다.
+POST /api/consents	403	본문 없음	권한이 없습니다.
+POST /api/prescription/register	403	본문 없음	권한이 없습니다.
+POST /api/treatment	403	본문 없음	권한이 없습니다.
+
+[examinationRecordIsCancelledNotDeleted] 검사 결과 삭제는 사유를 받아 취소로 남기고 기록이 있는 검사와 다른 병원 기록은 지울 수 없다
+DELETE /api/examination/result/{resultId}	400	BUSINESS_ERROR	취소 사유를 1자에서 200자로 입력해 주세요.
+DELETE /api/examination/result/{resultId}	404	NOT_FOUND	검사 결과를 찾을 수 없습니다.
+GET /api/examination/result/{resultId}	404	NOT_FOUND	검사 결과를 찾을 수 없습니다.
+POST /api/examination/delete/{examinationId}	400	BUSINESS_ERROR	검사 기록이나 일정이 있는 검사는 삭제할 수 없습니다.
+
+[examinationRegisterNeedsPatientOfTreatment] 예정과 일지와 결과와 혈액은행 등록은 환자가 진료의 환자와 다르면 400 이고 저장하지 않으며 다른 병원 것은 전처럼 404 이고 맞으면 저장한다
+POST /api/examination/blood-bank/register	400	BUSINESS_ERROR	검사 환자는 진료 환자와 같아야 합니다.
+POST /api/examination/blood-bank/register	404	NOT_FOUND	진료 정보를 찾을 수 없습니다.
+POST /api/examination/blood-bank/register	404	NOT_FOUND	환자 정보를 찾을 수 없습니다.
+POST /api/examination/journal/register	400	BUSINESS_ERROR	검사 환자는 진료 환자와 같아야 합니다.
+POST /api/examination/journal/register	404	NOT_FOUND	진료 정보를 찾을 수 없습니다.
+POST /api/examination/journal/register	404	NOT_FOUND	환자 정보를 찾을 수 없습니다.
+POST /api/examination/result/register	400	BUSINESS_ERROR	검사 환자는 진료 환자와 같아야 합니다.
+POST /api/examination/result/register	404	NOT_FOUND	진료 정보를 찾을 수 없습니다.
+POST /api/examination/result/register	404	NOT_FOUND	환자 정보를 찾을 수 없습니다.
+POST /api/examination/schedule/register	400	BUSINESS_ERROR	검사 환자는 진료 환자와 같아야 합니다.
+POST /api/examination/schedule/register	404	NOT_FOUND	진료 정보를 찾을 수 없습니다.
+POST /api/examination/schedule/register	404	NOT_FOUND	환자 정보를 찾을 수 없습니다.
+
+[failedRegistrationReleasesTheKey] 등록에 실패한 요청 키는 내용을 고쳐 다시 쓸 수 있고 형식이 맞지 않는 요청 키는 거절한다
+POST /api/reservation/register	400	BUSINESS_ERROR	담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.
+POST /api/reservation/register	400	VALIDATION_ERROR	X-Idempotency-Key 헤더는 영문 숫자와 . _ : - 로 8자에서 100자여야 합니다.
+
+[feeAndParkingActionsNeedTheirOwnPermission] 수수료와 주차는 조회만 받으면 업무마다 서버가 막는다
+POST /api/certificate-fees	403	본문 없음	권한이 없습니다.
+POST /api/certificate-fees/{feeId}/cancel	403	본문 없음	권한이 없습니다.
+POST /api/certificate-fees/{feeId}/pay	403	본문 없음	권한이 없습니다.
+POST /api/certificate-fees/{feeId}/refund	403	본문 없음	권한이 없습니다.
+POST /api/certificate-fees/{feeId}/waive	403	본문 없음	권한이 없습니다.
+POST /api/parking-passes	403	본문 없음	권한이 없습니다.
+POST /api/parking-passes/{passId}/cancel	403	본문 없음	권한이 없습니다.
+POST /api/parking-passes/{passId}/use	403	본문 없음	권한이 없습니다.
+POST /api/parking-passes/{passId}/vehicle-correction	403	본문 없음	권한이 없습니다.
+POST /api/parking-passes/{passId}/vehicle-view	403	본문 없음	권한이 없습니다.
+POST /api/payment/recovery/{treatmentId}/retry	403	본문 없음	권한이 없습니다.
+
+[fhirReadOfOtherInstitutionIsHidden] R2 다른 기관 환자의 FHIR 환자 자원은 404 이다
+GET /fhir/Patient/{id}	404	FHIR	not-found
+
+[forgedClaimNeverStoresUnderForgedInstitution] 소속에 없는 기관 코드를 넣은 토큰으로 등록해도 그 위조 기관으로는 환자가 저장되지 않는다
+POST /api/patient/register	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[forgedClaimRegistrationIsRejectedWithoutSubstitution] C2 소속에 없는 기관 코드를 넣은 토큰의 등록은 다른 소속 기관으로 대체되지 않고 거부된다
+POST /api/patient/register	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[healthInsuranceForOtherInstitutionNeverLeavesServer] R4 다른 기관 환자의 건강보험 자격 조회는 외부 서버를 부르지 않는다
+GET /api/qualification/patient/{patientNo}/health-insurance	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[institutionStatisticsNeedPermission] 근태와 쪽지의 기관 통계는 통계 조회 권한이 있어야 보이고 그 권한으로 남의 쪽지는 열 수 없다
+GET /api/attendance/statistics/daily	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/attendance/statistics/monthly	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/attendance/statistics/weekly	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/messages/statistics/daily	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/messages/statistics/monthly	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/messages/statistics/weekly	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/messages/{messageId}	404	NOT_FOUND	메시지를 찾을 수 없습니다.
+
+[leaveAndRequestsTogetherNeverFail] 휴진 승인과 예약과 접수가 한꺼번에 들어와도 서버 오류 없이 끝나고 뒤에 온 예약은 거절된다
+? POST /api/check-in/register	400	BUSINESS_ERROR	휴진 중인 의사는 담당의로 고를 수 없습니다. 다른 의사를 고르거나 담당의를 비워 두세요.
+POST /api/reservation/register	400	BUSINESS_ERROR	담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.
+
+[leaveApprovalIsScopedAndSingleUse] 휴가 승인은 권한을 받은 병원의 대기 신청만 되고 자기 신청과 처리된 신청은 거절된다
+PUT /api/attendance/leave/{leaveId}/approve	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+PUT /api/attendance/leave/{leaveId}/approve	403	ACCESS_FORBIDDEN	자기 휴가 신청은 처리할 수 없습니다.
+PUT /api/attendance/leave/{leaveId}/approve	404	NOT_FOUND	휴가 신청을 찾을 수 없습니다.
+PUT /api/attendance/leave/{leaveId}/reject	400	BUSINESS_ERROR	이미 처리한 휴가 신청입니다.
+
+[leaveApprovalMakesTreatmentRequestsWait] 휴진 승인이 진행 중이면 진료 등록과 담당의 변경과 진료 시간 등록은 기다렸다가 거절되고 승인 취소 요청도 차례를 기다린다
+POST /api/schedule/register	400	BUSINESS_ERROR	진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.
+POST /api/treatment	400	BUSINESS_ERROR	진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.
+PUT /api/treatment/{treatmentId}	400	BUSINESS_ERROR	진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.
+
+[leaveBlocksDoctorChoiceButNotCheckIn] 휴진한 의사는 접수에서 고를 수 없고 환자 접수는 다른 의사나 배정 대기로 받으며 예약의 의사는 그대로 둔다
+GET /api/check-in/doctors-on-leave	403	본문 없음	권한이 없습니다.
+POST /api/check-in/register	400	BUSINESS_ERROR	휴진 중인 의사는 담당의로 고를 수 없습니다. 다른 의사를 고르거나 담당의를 비워 두세요.
+POST /api/check-in/{checkInId}/reassign	400	BUSINESS_ERROR	휴진 중인 의사에게는 배정할 수 없습니다. 다른 의사를 골라 주세요.
+
+[leaveBlocksNewTreatmentDoctor] 진료 등록과 담당의 변경은 휴진 중인 의사를 거절하고 다른 병원 휴진과 지나간 휴진 시간은 막지 않는다
+POST /api/treatment	400	BUSINESS_ERROR	진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.
+PUT /api/treatment/{treatmentId}	400	BUSINESS_ERROR	진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.
+
+[leaveBlocksOnlyOverlappingReservations] 휴진과 겹치는 시각의 새 예약과 시각 변경은 거절하고 승인 전 휴진과 다른 병원 휴진과 시간 밖의 예약은 받는다
+POST /api/reservation/register	400	BUSINESS_ERROR	담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.
+PUT /api/reservation/{reservationId}	400	BUSINESS_ERROR	담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.
+
+[leaveCancelKeepsSeparateHoursBlocked] 승인된 휴진을 취소해도 따로 등록한 휴진 시간이 겹치면 그 시간의 예약과 배정은 계속 막고 다른 시간은 풀린다
+POST /api/check-in/register	400	BUSINESS_ERROR	휴진 중인 의사는 담당의로 고를 수 없습니다. 다른 의사를 고르거나 담당의를 비워 두세요.
+POST /api/reservation/register	400	BUSINESS_ERROR	담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.
+
+[leaveCancelNeedsApproverAndKeepsHistory] 휴진 승인 취소는 그 병원의 승인 권한자만 사유를 적어 할 수 있고 승인 기록과 취소 이력이 함께 남는다
+GET /api/attendance/leave/{leaveId}/history	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/attendance/leave/{leaveId}/history	404	NOT_FOUND	휴가 신청을 찾을 수 없습니다.
+POST /api/reservation/register	400	BUSINESS_ERROR	담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.
+PUT /api/attendance/leave/{leaveId}/cancel	400	BUSINESS_ERROR	승인된 휴진만 취소할 수 있습니다.
+PUT /api/attendance/leave/{leaveId}/cancel	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [reason]
+PUT /api/attendance/leave/{leaveId}/cancel	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+PUT /api/attendance/leave/{leaveId}/cancel	403	ACCESS_FORBIDDEN	자기 휴가 신청은 처리할 수 없습니다.
+PUT /api/attendance/leave/{leaveId}/cancel	403	본문 없음	권한이 없습니다.
+PUT /api/attendance/leave/{leaveId}/cancel	404	NOT_FOUND	휴가 신청을 찾을 수 없습니다.
+
+[leaveMarksEarlierAssignmentsAndAllowsReassign] 휴진 승인 전에 배정된 접수는 진료 전이면 표시만 되고 담당 간호사와 관리자만 다른 의사로 바꿀 수 있다
+POST /api/check-in/{checkInId}/reassign	400	BUSINESS_ERROR	이미 진료가 시작되었거나 끝난 접수는 배정을 바꿀 수 없습니다.
+POST /api/check-in/{checkInId}/reassign	400	BUSINESS_ERROR	휴진 중인 의사에게는 배정할 수 없습니다. 다른 의사를 골라 주세요.
+POST /api/check-in/{checkInId}/reassign	403	본문 없음	권한이 없습니다.
+POST /api/check-in/{checkInId}/reassign	409	DUPLICATE_ERROR	이미 담당 의사가 배정된 접수입니다.
+
+[leaveNeverBlocksStartedTreatment] 이미 시작한 진료는 담당의가 휴진이어도 기록 저장과 완료가 되고 휴진 전에 본 의사로 바로잡을 수 있다
+POST /api/treatment/{treatmentId}/complete	403	ACCESS_FORBIDDEN	진료 소견은 이 진료의 담당의만 쓸 수 있습니다. 담당의가 바뀌었다면 먼저 인계를 받아 주세요.
+PUT /api/treatment/{treatmentId}	400	BUSINESS_ERROR	진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.
+
+[leaveReassignAndStartNeverCross] 재배정과 진료 시작이 한꺼번에 들어와도 시작한 진료의 담당의는 바뀌지 않거나 바뀐 뒤에 시작된다
+POST /api/check-in/{checkInId}/reassign	400	BUSINESS_ERROR	이미 진료가 시작되었거나 끝난 접수는 배정을 바꿀 수 없습니다.
+
+[leaveReassignKeepsOldVisitsAndOtherDoctors] 오래된 완료 접수는 담당의가 휴진이어도 재배정할 수 없고 진료 담당의가 다르면 그 진료의 의사는 바꾸지 않는다
+POST /api/check-in/{checkInId}/reassign	400	BUSINESS_ERROR	이미 진료가 시작되었거나 끝난 접수는 배정을 바꿀 수 없습니다.
+
+[leaveReassignWaitsForStartingTreatment] 진료 시작이 저장되는 중이면 재배정은 기다렸다가 거절되고 담당의는 그대로다
+POST /api/check-in/{checkInId}/reassign	400	BUSINESS_ERROR	이미 진료가 시작되었거나 끝난 접수는 배정을 바꿀 수 없습니다.
+
+[leaveTreatmentCreationWaitsForCheckIn] 접수가 바뀌는 중이면 진료 등록은 기다렸다가 바뀐 접수 상태를 보고 거절되거나 만들어진다
+POST /api/treatment	400	BUSINESS_ERROR	완료된 접수만 진료를 생성할 수 있습니다.
+
+[licenseFollowsRole] 면허 승인과 끝내기와 상태 변경은 시스템 관리자만 되고 본인 확인은 의사와 모든 권한을 가진 시스템 관리자 말고는 403 이다
+GET /api/license-links	403	본문 없음	권한이 없습니다.
+GET /api/my-license	403	본문 없음	권한이 없습니다.
+POST /api/license-links/{linkId}/approve	403	본문 없음	권한이 없습니다.
+POST /api/license-links/{linkId}/close	403	본문 없음	권한이 없습니다.
+POST /api/my-license/{linkId}/confirm	403	본문 없음	권한이 없습니다.
+
+[listDocumentStopsOverMaximumRows] 목록 문서는 3,000건까지 만들고 하나라도 넘으면 기간을 줄이라고 400 으로 알리며 그때는 조회 기록을 남기지 않는다
+GET /api/check-in/document	400	VALIDATION_ERROR	한 번에 3,000건까지만 문서로 만들 수 있습니다. 기간을 줄여 주세요.
+
+[listDocumentsHoldOwnInstitutionOnly] 접수와 예약과 진료와 처방과 수납 문서는 자기 병원 것만 담고 받을 때마다 조회 기록을 남긴다
+GET /api/check-in/document	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/check-in/document	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/payment/document	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/payment/document	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/prescription/document	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/prescription/document	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/reservation/document	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/reservation/document	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/treatment/document	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/treatment/document	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[medicalDocumentsFollowRole] 의료 문서 목록과 발급 이력은 문서마다 정한 역할만 실제 요청으로 열 수 있고 소견서 작성은 의사만 되며 문서 취소는 간호사와 약사와 의무기록에게 403 이다
+GET /api/medical-documents	403	ACCESS_FORBIDDEN	이 문서를 볼 수 있는 역할이 아닙니다.
+POST /api/opinions	403	본문 없음	권한이 없습니다.
+POST /api/signed-documents/{signedId}/cancel	403	본문 없음	권한이 없습니다.
+POST /api/signed-documents/{signedId}/cancel	404	NOT_FOUND	서명한 문서를 찾을 수 없습니다.
+
+[memberlessRegistrationCreatesNoRow] N11 소속 없는 사용자의 환자 등록은 403 이고 새 행이 생기지 않는다
+POST /api/patient/register	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[memberlessUserWithClaimIsDenied] R6 소속이 없는 사용자는 토큰에 기관 코드를 넣어도 그 기관 환자를 볼 수 없다
+GET /api/patient/{patientNo}	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[menuFollowsHospitalAndAccountStatus] 한 병원에서 받은 메뉴는 겸직하는 다른 병원에서 열리지 않고 정지하면 막히며 퇴직하면 모두 회수된다
+GET /api/parking-passes	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+GET /api/parking-passes	403	본문 없음	권한이 없습니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	404	NOT_FOUND	현재 기관 소속 사용자가 아닙니다.
+
+[menuGrantOpensOnlyChosenWorkAndRevokeClosesSameLogin] 메뉴를 추가받은 간호사는 받은 업무만 쓸 수 있고 회수하면 같은 로그인으로도 바로 막힌다
+GET /api/certificate-fees/refund-pending	403	본문 없음	권한이 없습니다.
+GET /api/parking-passes	403	본문 없음	권한이 없습니다.
+GET /api/payment	403	본문 없음	권한이 없습니다.
+GET /api/payment/recovery	403	본문 없음	권한이 없습니다.
+GET /api/payment/statistics/unpaid	403	본문 없음	권한이 없습니다.
+GET /api/surveys	403	본문 없음	권한이 없습니다.
+POST /api/payment/register	403	본문 없음	권한이 없습니다.
+POST /api/payment/{paymentId}/cancel	403	본문 없음	권한이 없습니다.
+POST /api/payment/{paymentId}/cancel	404	NOT_FOUND	결제를 찾을 수 없습니다. ID: {번호}
+POST /api/payment/{paymentId}/refund	403	본문 없음	권한이 없습니다.
+
+[menuRacesWithRevokeAndRetirementWithoutDeadlock] 권한 관리자의 메뉴 추가와 개별 회수와 관리 권한 회수와 대상자 퇴직이 겹쳐도 교착이 없고 퇴직자는 막힌다
+GET /api/payment	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+? GET /api/payment	403	본문 없음	권한이 없습니다.
+? POST /api/finance-permissions/{grantId}/revoke	400	BUSINESS_ERROR	이미 회수한 권한입니다.
+? PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	400	BUSINESS_ERROR	사용 중인 직원에게만 권한을 줄 수 있습니다.
+? PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+? PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	409	DUPLICATE_ERROR	다른 사람이 먼저 권한을 바꿨습니다. 새로 고친 뒤 다시 확인해 주세요.
+
+[menuRejectsWrongTargetsAndSelections] 다른 병원 직원과 자기 자신과 원무 직원과 묶음에 없는 권한과 조회 없는 부여는 모두 거절한다
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	400	BUSINESS_ERROR	메뉴의 업무를 주려면 조회 권한이 함께 있어야 합니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	400	BUSINESS_ERROR	선택한 메뉴에 없는 권한입니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	400	BUSINESS_ERROR	원무 직원의 권한은 권한 부여에서 관리합니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	자기 자신의 메뉴는 바꿀 수 없습니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	자신이 가진 권한만 다른 직원에게 줄 수 있습니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	404	NOT_FOUND	추가할 수 있는 메뉴가 아닙니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	404	NOT_FOUND	현재 기관 소속 사용자가 아닙니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	409	DUPLICATE_ERROR	다른 사람이 먼저 권한을 바꿨습니다. 새로 고친 뒤 다시 확인해 주세요.
+
+[menuRevokeStopsWhenSharedPermissionWouldDisappear] 함께 쓰는 수납 입력이 남는다고 본 뒤 다른 메뉴가 닫히면 메뉴 회수를 멈추고 다시 확인한 뒤에만 함께 회수한다
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	409	DUPLICATE_ERROR	다른 사람이 먼저 권한을 바꿨습니다. 새로 고친 뒤 다시 확인해 주세요.
+
+[missingExaminationIsNotFound] 지운 검사와 처음부터 없는 검사와 다른 병원 검사는 똑같이 404 로 답하고 볼 수 없는 직군은 403 이다
+GET /api/examination/read/{examinationId}	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/examination/read/{examinationId}	403	본문 없음	권한이 없습니다.
+GET /api/examination/read/{examinationId}	404	NOT_FOUND	해당 검사 정보가 없습니다.
+
+[myScheduleIsRegisteredChangedAndCancelled] 내 일정은 등록하고 고치고 취소할 수 있으며 근태와 근무 상태는 바뀌지 않고 감사 기록에 제목과 메모가 남지 않는다
+POST /api/my-schedules/{scheduleId}/cancel	400	BUSINESS_ERROR	이미 취소한 일정입니다.
+PUT /api/my-schedules/{scheduleId}	400	BUSINESS_ERROR	이미 취소한 일정입니다.
+
+[myScheduleIsVisibleOnlyToOwnerInTheInstitution] 다른 직원과 관리자와 다른 병원에서는 내 일정을 보거나 고치거나 취소할 수 없고 병원을 바꾸면 그 병원 일정만 나온다
+GET /api/my-schedules	403	본문 없음	권한이 없습니다.
+POST /api/my-schedules/{scheduleId}/cancel	404	NOT_FOUND	일정을 찾을 수 없습니다.
+PUT /api/my-schedules/{scheduleId}	404	NOT_FOUND	일정을 찾을 수 없습니다.
+
+[myScheduleValidatesInput] 일정은 끝이 시작보다 뒤여야 하고 제목과 구분이 있어야 하며 달을 걸친 일정은 양쪽 달에 모두 나온다
+GET /api/my-schedules	400	BUSINESS_ERROR	조회 기간은 62일 안에서 골라 주세요.
+GET /api/my-schedules	400	코드 없음	일정 구분과 날짜를 다시 확인해 주세요.
+POST /api/my-schedules	400	BUSINESS_ERROR	일정 구분을 골라 주세요.
+POST /api/my-schedules	400	BUSINESS_ERROR	제목 글자 수는 100자까지입니다.
+POST /api/my-schedules	400	BUSINESS_ERROR	제목을 입력해 주세요.
+POST /api/my-schedules	400	BUSINESS_ERROR	종료 시각은 시작 시각보다 뒤여야 합니다.
+POST /api/my-schedules	400	코드 없음	일정 구분과 날짜를 다시 확인해 주세요.
+
+[nightShiftDoctorStaysAssignableUntilPlannedEnd] 밤 근무 의사는 자정이 지나도 배정 대상이고 근무 종료를 알 수 없으면 확인 필요로 빠지며 기록은 바뀌지 않는다
+POST /api/attendance	400	BUSINESS_ERROR	근무 중인지 확인할 수 없습니다. 퇴근을 등록하거나 근무 종료 예정 시각을 입력해 주세요.
+POST /api/attendance	400	BUSINESS_ERROR	이미 출근한 상태입니다.
+PUT /api/attendance/{attendanceId}	400	BUSINESS_ERROR	근무 종료 예정 시각은 지금보다 뒤여야 합니다.
+PUT /api/attendance/{attendanceId}	400	BUSINESS_ERROR	근무 종료 예정 시각은 출근 후 24시간을 넘을 수 없습니다.
+
+[oldMenuRevokeCannotDropSharedPermission] 기존 메뉴 회수 요청은 수납 입력이 남을 때만 통과하고 함께 사라질 때는 거절된다
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	400	BUSINESS_ERROR	여러 메뉴가 함께 쓰는 권한은 영향받는 메뉴를 확인해야 회수할 수 있습니다. 화면을 새로 고친 뒤 다시 확인해 주세요.
+
+[onlyTheSameRequestIsRepeated] 다른 직원과 다른 요청 키와 요청 키가 없는 같은 시각 예약은 그대로 409 로 거절한다
+POST /api/reservation/register	409	DUPLICATE_ERROR	이미 예약된 시간입니다.
+
+[operationStatusScope] 운영 현황은 관리자에게 병원별로 모두 보이고 담당자에게는 부여받은 병원만 보인다
+GET /api/admin/ai/review-items	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/operations/status	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+POST /api/admin/ai/review-items/{itemId}/decision	404	NOT_FOUND	점검 결과를 찾을 수 없습니다
+
+[otherInstitutionDetailByPathIsHidden] R3 다른 기관 원무 직원이 환자 번호로 상세를 부르면 404 이고 주민번호가 나가지 않는다
+GET /api/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[otherInstitutionDetailByPostIsHidden] R3 다른 기관 원무 직원이 상세 POST 로 불러도 404 이다
+POST /api/patient/detail	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[otherInstitutionDoctorCannotUpdatePatient] C2 다른 기관 의사가 환자 정보를 수정하면 404 이고 값이 바뀌지 않는다
+PUT /api/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[otherInstitutionNeverReceivesEarlierReservation] 병원을 바꾼 관리자가 같은 요청 키를 보내도 앞 병원의 예약을 받지 않고 그 병원의 새 예약으로 처리한다
+POST /api/reservation/register	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[permissionManagerCannotRemoveManagement] 권한 관리자는 본인과 동료의 업무 권한 관리를 어떤 요청으로도 없앨 수 없고 시스템 관리자는 마지막까지 회수한 뒤 다시 지정할 수 있다
+POST /api/finance-permissions/{grantId}/revoke	403	ACCESS_FORBIDDEN	업무 권한 관리와 직원 관리 권한과 다른 운영 담당자의 권한은 시스템 관리자만 회수할 수 있습니다.
+POST /api/users/{userId}/retire	403	ACCESS_FORBIDDEN	운영 권한을 가진 담당자의 계정은 시스템 관리자만 관리할 수 있습니다.
+POST /api/users/{userId}/retire	403	ACCESS_FORBIDDEN	자기 계정은 직원 관리로 바꿀 수 없습니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	업무 권한 관리 권한은 시스템 관리자만 바꿀 수 있습니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+
+[plannedEndChangeSeesConcurrentCheckOut] 퇴근이 처리되는 동안 들어온 종료 예정 변경은 퇴근을 확인하고 거절된다
+PUT /api/attendance/{attendanceId}	400	BUSINESS_ERROR	이미 끝난 근무의 종료 예정 시각은 바꿀 수 없습니다.
+
+[qualificationCacheIsSeparated] 한 병원에서 저장된 자격 조회 캐시는 다른 병원에 나가지 않는다
+GET /api/qualification/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+
+[redisKeepsNoPatientOriginals] 예약을 등록하고 다시 보내고 취소해도 Redis 의 키 이름과 값 어디에도 환자 이름과 주민번호와 연락처와 이메일 원문이 없다
+POST /api/reservation/register	409	DUPLICATE_ERROR	같은 요청 키로 다른 내용의 예약 등록을 요청했습니다.
+
+[removedLeaveNoLongerBlocks] 휴진 시간을 지우면 다시 예약과 접수와 배정이 되고 거절로 바뀐 휴진은 막지 않는다
+POST /api/check-in/register	400	BUSINESS_ERROR	휴진 중인 의사는 담당의로 고를 수 없습니다. 다른 의사를 고르거나 담당의를 비워 두세요.
+POST /api/reservation/register	400	BUSINESS_ERROR	담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.
+
+[requestsWaitForLeaveApprovalInProgress] 휴진 승인이 끝나기 전에 들어온 예약과 접수와 다시 배정은 기다렸다가 승인된 휴진을 보고 거절된다
+POST /api/check-in/register	400	BUSINESS_ERROR	휴진 중인 의사는 담당의로 고를 수 없습니다. 다른 의사를 고르거나 담당의를 비워 두세요.
+POST /api/check-in/{checkInId}/reassign	400	BUSINESS_ERROR	휴진 중인 의사에게는 배정할 수 없습니다. 다른 의사를 골라 주세요.
+POST /api/reservation/register	400	BUSINESS_ERROR	담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.
+
+[reservationTimeDecidesLinkedCheckIn] 예약 시각이 휴진과 겹치면 아직 휴진 전이라도 그 의사로 접수하거나 다시 배정할 수 없고 다른 환자는 그 의사로 접수한다
+POST /api/check-in/register	400	BUSINESS_ERROR	휴진 중인 의사는 담당의로 고를 수 없습니다. 다른 의사를 고르거나 담당의를 비워 두세요.
+POST /api/check-in/{checkInId}/reassign	400	BUSINESS_ERROR	휴진 중인 의사에게는 배정할 수 없습니다. 다른 의사를 골라 주세요.
+
+[reservationWaitsForLeaveHoursInProgress] 휴진 시간 등록과 삭제가 진행 중이면 예약은 기다렸다가 끝난 결과대로 거절되거나 저장된다
+POST /api/reservation/register	400	BUSINESS_ERROR	담당의가 휴진인 시간입니다. 다른 시간이나 다른 의사를 골라 주세요.
+
+[retryDuringSlowRegistrationAddsNothing] 처음 요청이 오래 걸리는 동안 같은 요청이 다시 와도 예약은 한 건이고 끝난 뒤에는 처음 예약 번호를 돌려준다
+POST /api/reservation/register	409	DUPLICATE_ERROR	같은 예약 요청을 처리하고 있습니다. 잠시 뒤 예약 목록을 확인해 주세요.
+
+[revocationAppliesToIssuedTokens] 업무 권한을 회수하거나 소속을 빼면 이미 받은 토큰으로도 다음 요청부터 막힌다
+GET /api/operations/status	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/patient/{patientNo}	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[revokeWaitsForMenuChangeAndRechecks] 회수하는 사이 끝나지 않은 메뉴 변경이 있으면 기다렸다가 바뀐 메뉴로 다시 계산해 거절한다
+POST /api/certificate-fees/{feeId}/pay	403	본문 없음	권한이 없습니다.
+POST /api/certificate-fees/{feeId}/pay	404	NOT_FOUND	수수료 청구를 찾을 수 없습니다.
+POST /api/finance-permissions/{grantId}/revoke	409	DUPLICATE_ERROR	영향받는 메뉴가 확인한 내용과 다릅니다. 최신 내용을 확인한 뒤 다시 회수해 주세요.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	409	DUPLICATE_ERROR	영향받는 메뉴가 확인한 내용과 다릅니다. 최신 내용을 확인한 뒤 다시 회수해 주세요.
+PUT /api/payment/{paymentId}	404	NOT_FOUND	결제를 찾을 수 없습니다. ID: {번호}
+
+[sameKeyWithOtherContentIsRefused] 같은 요청 키로 시각이나 환자나 담당의를 바꿔 보내면 거절하고 앞의 예약을 돌려주지 않는다
+POST /api/reservation/register	409	DUPLICATE_ERROR	같은 요청 키로 다른 내용의 예약 등록을 요청했습니다.
+
+[sharedPermissionNeedsConfirmedMenus] 함께 쓰는 수납 입력은 영향받는 메뉴를 빠뜨리거나 다르게 보내면 회수되지 않고 정확히 보내면 두 메뉴에서 함께 막힌다
+POST /api/certificate-fees/{feeId}/pay	403	본문 없음	권한이 없습니다.
+POST /api/certificate-fees/{feeId}/pay	404	NOT_FOUND	수수료 청구를 찾을 수 없습니다.
+POST /api/finance-permissions/{grantId}/revoke	400	BUSINESS_ERROR	여러 메뉴가 함께 쓰는 권한은 영향받는 메뉴를 확인해야 회수할 수 있습니다. 화면을 새로 고친 뒤 다시 확인해 주세요.
+POST /api/finance-permissions/{grantId}/revoke	409	DUPLICATE_ERROR	영향받는 메뉴가 확인한 내용과 다릅니다. 최신 내용을 확인한 뒤 다시 회수해 주세요.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	400	BUSINESS_ERROR	여러 메뉴가 함께 쓰는 권한은 영향받는 메뉴를 확인해야 회수할 수 있습니다. 화면을 새로 고친 뒤 다시 확인해 주세요.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	409	DUPLICATE_ERROR	영향받는 메뉴가 확인한 내용과 다릅니다. 최신 내용을 확인한 뒤 다시 회수해 주세요.
+PUT /api/payment/{paymentId}	403	본문 없음	권한이 없습니다.
+PUT /api/payment/{paymentId}	404	NOT_FOUND	결제를 찾을 수 없습니다. ID: {번호}
+
+[sharedPermissionStaysButClosedMenuIsBlocked] 두 메뉴가 함께 쓰는 수납 입력은 한 메뉴를 뺄 때 남지만 뺀 메뉴의 수납은 막힌다
+POST /api/certificate-fees/{feeId}/pay	403	본문 없음	권한이 없습니다.
+
+[sharedRevokeRacesWithMenuChanges] 수납 입력 회수와 제증명 열기와 닫기가 서른 번 겹쳐도 확인한 메뉴와 다른 상태에서는 회수되지 않고 교착이 없다
+? POST /api/finance-permissions/{grantId}/revoke	409	DUPLICATE_ERROR	영향받는 메뉴가 확인한 내용과 다릅니다. 최신 내용을 확인한 뒤 다시 회수해 주세요.
+? PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	409	DUPLICATE_ERROR	다른 사람이 먼저 권한을 바꿨습니다. 새로 고친 뒤 다시 확인해 주세요.
+? PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	409	DUPLICATE_ERROR	영향받는 메뉴가 확인한 내용과 다릅니다. 최신 내용을 확인한 뒤 다시 회수해 주세요.
+
+[staffCannotSwitchInstitution] 일반 직원은 병원을 전환할 수 없다
+POST /api/institution-selection	403	본문 없음	권한이 없습니다.
+
+[staffDirectoryFollowsSelectedInstitution] 직원 목록과 상세는 고른 병원 직원만 나오고 다른 병원 직원은 바꿀 수 없다
+GET /api/users	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/users/{userId}	404	NOT_FOUND	사용자를 찾을 수 없습니다. ID: {번호}
+POST /api/users/{userId}/deactivate	404	NOT_FOUND	사용자를 찾을 수 없습니다. ID: {번호}
+
+[staffKeepsDutiesAndActionAloneIsNotEnough] 원무 직원은 추가 권한 없이도 하던 업무를 그대로 하고 간호사는 수납 세부 권한만으로는 들어가지 못하며 설문 관리만으로는 설문을 본다
+GET /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/payment/{paymentId}/cancel	403	본문 없음	권한이 없습니다.
+
+[staffManagementPermissionIsScoped] 직원 관리 권한은 부여받은 병원에서만 쓰이고 역할 변경과 삭제는 관리자만 한다
+GET /api/users	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+POST /api/users/{userId}/deactivate	404	NOT_FOUND	사용자를 찾을 수 없습니다. ID: {번호}
+POST /api/users/{userId}/reset-password	403	본문 없음	권한이 없습니다.
+
+[staffManagerCannotRemoveManagersAndRetirementRevokesGrants] 직원 관리 담당자는 권한 관리자와 겸직 직원을 정지할 수 없고 퇴직하면 받은 권한이 모두 회수된다
+POST /api/users/{userId}/activate	403	본문 없음	권한이 없습니다.
+POST /api/users/{userId}/deactivate	403	ACCESS_FORBIDDEN	운영 권한을 가진 담당자의 계정은 시스템 관리자만 관리할 수 있습니다.
+POST /api/users/{userId}/retire	403	ACCESS_FORBIDDEN	여러 병원에 소속된 직원은 시스템 관리자만 관리할 수 있습니다.
+
+[staffManagerCannotTouchOtherOperators] 직원 관리 권한은 관리자만 주고 거두며 담당자는 다른 운영 담당자의 권한을 거두거나 계정을 멈출 수 없다
+POST /api/finance-permissions	403	ACCESS_FORBIDDEN	권한 관리와 직원 관리 권한은 시스템 관리자만 줄 수 있습니다.
+POST /api/finance-permissions/{grantId}/revoke	403	ACCESS_FORBIDDEN	업무 권한 관리와 직원 관리 권한과 다른 운영 담당자의 권한은 시스템 관리자만 회수할 수 있습니다.
+POST /api/users/{userId}/deactivate	403	ACCESS_FORBIDDEN	운영 권한을 가진 담당자의 계정은 시스템 관리자만 관리할 수 있습니다.
+POST /api/users/{userId}/retire	403	ACCESS_FORBIDDEN	운영 권한을 가진 담당자의 계정은 시스템 관리자만 관리할 수 있습니다.
+
+[staffManagerDelegatesOnlyWhatTheyHave] 원무 권한 관리자는 원무 기본 업무와 자기가 가진 권한만 다른 직군에 줄 수 있다
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	자신이 가진 권한만 다른 직원에게 줄 수 있습니다.
+
+[staffNeedsSurveyManageEvenToRead] 원무 직원은 설문 조회만으로는 목록도 등록도 못 하고 설문 조회를 새로 줄 수도 없다
+GET /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/finance-permissions	400	BUSINESS_ERROR	원무 직원에게는 설문 조회 대신 설문 관리 권한을 주세요.
+POST /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+
+[staleSurveyMenuIsRefusedThenAppliesOnlyIntent] 다른 관리자가 먼저 바꾼 설문 권한은 이전 목록으로 저장하거나 회수할 수 없고 최신 목록으로 다시 보내면 원한 것만 바뀐다
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	409	DUPLICATE_ERROR	다른 사람이 먼저 권한을 바꿨습니다. 새로 고친 뒤 다시 확인해 주세요.
+
+[statisticsFollowSelectedInstitution] 관리자가 고른 병원의 통계만 나오고 병원을 바꾸면 이전 병원 캐시가 섞이지 않는다
+GET /api/attendance/statistics/admin	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/messages/statistics/admin	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/prescription/statistics/daily	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/treatment/department-statistics/search	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/treatment/inpatient-statistics/search	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[surveyManagerCanDelegateSurveyMenu] 설문 관리 권한을 가진 권한 관리자는 설문 조회를 따로 받지 않아도 설문 메뉴를 줄 수 있다
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	자신이 가진 권한만 다른 직원에게 줄 수 있습니다.
+
+[surveyMenuRevokeIsAllowedOnlyForSurvey] 권한 관리자는 직원 관리 권한을 함께 가진 간호사의 설문 메뉴만 거둘 수 있고 다른 메뉴는 거둘 수 없다
+GET /api/surveys	403	본문 없음	권한이 없습니다.
+POST /api/surveys	403	본문 없음	권한이 없습니다.
+POST /api/users/{userId}/deactivate	403	ACCESS_FORBIDDEN	운영 권한을 가진 담당자의 계정은 시스템 관리자만 관리할 수 있습니다.
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	다른 운영 담당자의 권한은 시스템 관리자만 회수할 수 있습니다.
+
+[surveyMigrationMovesOnlyClearlyValidGrants] 예전 설문 권한은 분명히 유효한 것만 옮기고 회수와 판정 불가는 옮기지 않으며 다시 실행해도 되살아나지 않는다
+GET /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+GET /api/surveys	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/surveys	403	본문 없음	권한이 없습니다.
+POST /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/surveys	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+POST /api/surveys	403	본문 없음	권한이 없습니다.
+
+[surveyMigrationSeparatesInstitutions] 한 병원에서 회수한 감사가 있으면 그 병원만 빼고 다른 병원의 유효한 권한은 옮긴다
+GET /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+
+[surveyPermissionsAreRevokedSeparately] 설문 조회와 설문 관리는 따로 회수되고 남은 권한의 업무와 설문 참여와 다른 병원 권한은 그대로다
+GET /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+GET /api/surveys/{surveyId}	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/surveys	403	본문 없음	권한이 없습니다.
+PUT /api/surveys/{surveyId}	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+PUT /api/surveys/{surveyId}	403	본문 없음	권한이 없습니다.
+
+[surveyRevokeKeepsOperatorAccountsProtected] 병원 권한 관리자는 설문 권한을 거둘 수 있고 다른 운영 권한이 있는 직원의 계정은 계속 보호된다
+GET /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/finance-permissions/{grantId}/revoke	403	ACCESS_FORBIDDEN	업무 권한 관리와 직원 관리 권한과 다른 운영 담당자의 권한은 시스템 관리자만 회수할 수 있습니다.
+POST /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/users/{userId}/deactivate	403	ACCESS_FORBIDDEN	운영 권한을 가진 담당자의 계정은 시스템 관리자만 관리할 수 있습니다.
+POST /api/users/{userId}/retire	403	ACCESS_FORBIDDEN	운영 권한을 가진 담당자의 계정은 시스템 관리자만 관리할 수 있습니다.
+
+[surveyRevokeStaysInsideInstitution] 설문 권한 회수는 자기 병원 것만 되고 다른 병원에서 받은 설문 권한은 그대로 남는다
+GET /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/finance-permissions/{grantId}/revoke	404	NOT_FOUND	권한 부여 내역을 찾을 수 없습니다.
+POST /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+
+[surveyRevokedInBusinessTableStaysClosedDespiteLegacyGrant] 예전 표에 부여가 남아 있어도 업무 권한 표에서 회수한 직원은 설문을 조회하거나 등록할 수 없다
+GET /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+POST /api/surveys	403	ACCESS_FORBIDDEN	설문 관리 권한이 없습니다.
+
+[surveyViewDoesNotAllowWriting] 설문 조회만 받은 직원은 목록을 보고 등록은 못 하며 설문 관리를 함께 받으면 등록할 수 있다
+POST /api/surveys	403	본문 없음	권한이 없습니다.
+
+[suspendedAccountsLoseEverySession] 정지된 직원과 정지된 관리자는 이미 받은 토큰으로 조회와 갱신과 전환을 못 한다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+GET /api/patient/{번호}	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/auth/refresh	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/institution-selection	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+
+[suspendedInstitutionBlocksStaffAndKeepsRecords] 병원을 사용 중지하면 그 병원 직원의 로그인과 토큰과 갱신이 막히고 관리자가 다시 사용하면 새로 로그인할 수 있다
+GET /api/patient/{patientNo}	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+GET /api/patient/{번호}	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+GET /api/patient/{번호}	401	UNAUTHORIZED	인증이 필요합니다.
+POST /api/auth/login	401	UNAUTHORIZED	사용이 중지된 병원입니다. 관리자에게 문의하세요.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+POST /api/institutions/{institutionId}/deactivate	403	본문 없음	권한이 없습니다.
+
+[switchRejectsRefreshTokenOfAnotherUser] 남의 갱신 토큰으로는 전환할 수 없고 전환 기록도 남지 않는다
+POST /api/institution-selection	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[switchedTokensCannotBeReused] 전환에 쓴 액세스 토큰과 갱신 토큰은 모두 다시 쓸 수 없다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[tamperedSignatureIsRejectedBeforeTenantResolution] 서명이 변조된 토큰은 기관 판단 전에 인증 단계에서 401 로 끝나고 환자 정보가 나가지 않는다
+GET /api/patient/{번호}	401	UNAUTHORIZED	인증이 필요합니다.
+
+[treatmentCancelNeedsReason] 관리자의 진료 취소는 사유가 필요하고 완료된 진료는 취소할 수 없으며 감사 기록이 남는다
+POST /api/treatment/{treatmentId}/cancel	400	BUSINESS_ERROR	완료된 진료는 취소할 수 없습니다.
+POST /api/treatment/{treatmentId}/cancel	400	BUSINESS_ERROR	취소 사유를 1자에서 200자로 입력해 주세요.
+POST /api/treatment/{treatmentId}/cancel	404	NOT_FOUND	진료를 찾을 수 없습니다. ID: {번호}
+
+[unassignedContractRelayCannotBeReactivated] 소속이 없는 옛 계약처의 해제된 환자 연결은 다시 켤 수 없고 자기 병원 계약처 연결은 켤 수 있다
+POST /api/contract/relay/{contractRelayId}/activate	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 7003
+PUT /api/contract/relay/{contractRelayId}	404	NOT_FOUND	계약처를 찾을 수 없습니다. Code: 7003
+
+[userWithoutAnyInstitutionGetsNoPatients] R6 소속도 토큰 기관도 없는 사용자는 기관 소유 환자 목록을 받지 못한다
+GET /api/patient	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+
+[viewerCanAddSurveyViewBesideManage] 설문 관리만 가진 직원에게 설문 조회만 줄 수 있는 관리자가 조회를 더할 수 있다
+PUT /api/finance-permissions/menus/{menu}/users/{targetUserId}	403	ACCESS_FORBIDDEN	자신이 가진 권한만 다른 직원에게 줄 수 있습니다.
+
+[waitingNoticeFallsBackToStaffManagerThenAdmin] 간호사가 없는 진료과의 배정 대기는 권한 받은 원무에게 알리고 아무도 없으면 관리자 화면에 미처리로 남는다
+GET /api/admin/unhandled-notifications	403	본문 없음	권한이 없습니다.
+POST /api/admin/unhandled-notifications/{id}/resolve	404	NOT_FOUND	처리할 알림을 찾을 수 없습니다.
+POST /api/check-in/{checkInId}/assignment-request	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+POST /api/check-in/{checkInId}/assignment-request	404	NOT_FOUND	접수를 찾을 수 없습니다. ID: {번호}
+POST /api/check-in/{checkInId}/reassign	403	본문 없음	권한이 없습니다.
+
+[waitingUpdateNeverRevivesCancelledRecord] 검사 기록 취소가 먼저 끝나면 기다리던 수정은 거절되고 취소 이력이 지워지지 않는다
+PUT /api/examination/blood-bank/{bloodBankId}	404	NOT_FOUND	혈액은행 정보를 찾을 수 없습니다.
+PUT /api/examination/journal/{journalId}	404	NOT_FOUND	검사 일지를 찾을 수 없습니다.
+PUT /api/examination/result/{resultId}	404	NOT_FOUND	검사 결과를 찾을 수 없습니다.
+
+[wardReadIsClosedToOthers] 입원과 응급 진료는 다른 병원 직원과 허용되지 않은 직군과 토큰 없는 요청에 보이지 않는다
+GET /api/treatment/emergency/checkin/{checkInId}	403	본문 없음	권한이 없습니다.
+GET /api/treatment/emergency/checkin/{번호}	401	UNAUTHORIZED	인증이 필요합니다.
+GET /api/treatment/emergency/treatment/{treatmentId}	403	본문 없음	권한이 없습니다.
+GET /api/treatment/emergency/treatment/{treatmentId}	404	코드 없음	빈 본문
+GET /api/treatment/emergency/treatment/{번호}	401	UNAUTHORIZED	인증이 필요합니다.
+GET /api/treatment/inpatient/checkin/{checkInId}	403	본문 없음	권한이 없습니다.
+GET /api/treatment/inpatient/checkin/{번호}	401	UNAUTHORIZED	인증이 필요합니다.
+GET /api/treatment/inpatient/treatment/{treatmentId}	403	본문 없음	권한이 없습니다.
+GET /api/treatment/inpatient/treatment/{treatmentId}	404	코드 없음	빈 본문
+GET /api/treatment/inpatient/treatment/{번호}	401	UNAUTHORIZED	인증이 필요합니다.
+
+[workSiteAuditKeepsNamesAndAddressIsNormalized] 업무 사이트의 이름만 바꿔도 감사 기록에 앞뒤 이름이 남고 모양만 다른 같은 주소는 다시 등록되지 않는다
+POST /api/work-sites	409	DUPLICATE_ERROR	이미 등록한 주소입니다.
+
+[workSiteLimitHoldsUnderConcurrency] 업무 사이트를 동시에 등록해도 권한마다 10개를 넘지 않고 같은 주소는 하나만 남는다
+POST /api/work-sites	400	BUSINESS_ERROR	업무 사이트는 권한마다 10개까지 등록할 수 있습니다.
+POST /api/work-sites	409	DUPLICATE_ERROR	이미 등록한 주소입니다.
+
+[workSiteRejectsUnsafeAddresses] 업무 사이트는 http 와 https 주소만 받고 위험한 주소와 빈 값과 승인 대기 권한은 저장하지 않는다
+POST /api/work-sites	400	BUSINESS_ERROR	사이트 이름에 쓸 수 없는 글자가 있습니다.
+POST /api/work-sites	400	BUSINESS_ERROR	사이트 주소는 http:// 또는 https:// 로 시작해야 합니다.
+POST /api/work-sites	400	BUSINESS_ERROR	사이트 주소를 확인해 주세요.
+POST /api/work-sites	400	BUSINESS_ERROR	사이트 주소에 아이디나 비밀번호를 넣을 수 없습니다.
+POST /api/work-sites	400	BUSINESS_ERROR	승인 대기 권한에는 업무 사이트를 보여 줄 수 없습니다.
+POST /api/work-sites	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [name]
+POST /api/work-sites	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [roles]
+POST /api/work-sites	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [url]
+
+[workSiteUpdateKeepsLimitAndUniqueAddress] 업무 사이트를 고칠 때도 가득 찬 권한과 이미 쓰는 주소는 막고 그 안의 사이트는 그대로 고칠 수 있다
+PUT /api/work-sites/{siteId}	400	BUSINESS_ERROR	업무 사이트는 권한마다 10개까지 등록할 수 있습니다.
+PUT /api/work-sites/{siteId}	409	DUPLICATE_ERROR	이미 등록한 주소입니다.
+
+[workSitesBelongToInstitution] 업무 사이트는 관리자와 직원 관리 권한을 받은 원무만 자기 병원에 등록하고 고른 권한의 직원만 본다
+DELETE /api/work-sites/{siteId}	403	ACCESS_FORBIDDEN	업무 사이트는 시스템 관리자와 직원 관리 권한을 받은 원무만 바꿀 수 있습니다.
+DELETE /api/work-sites/{siteId}	404	NOT_FOUND	업무 사이트를 찾을 수 없습니다.
+GET /api/work-sites	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+POST /api/work-sites	403	ACCESS_FORBIDDEN	업무 사이트는 시스템 관리자와 직원 관리 권한을 받은 원무만 바꿀 수 있습니다.
+POST /api/work-sites	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+POST /api/work-sites	403	본문 없음	권한이 없습니다.
+POST /api/work-sites	409	DUPLICATE_ERROR	이미 등록한 주소입니다.
+PUT /api/work-sites/{siteId}	403	ACCESS_FORBIDDEN	업무 사이트는 시스템 관리자와 직원 관리 권한을 받은 원무만 바꿀 수 있습니다.
+PUT /api/work-sites/{siteId}	404	NOT_FOUND	업무 사이트를 찾을 수 없습니다.
+
+[visitStatisticsCountOwnInstitution] 진료 통계는 자기 병원의 접수만 09시부터 18시까지 시간마다 세고 완료와 미완료와 취소와 평균 시간과 진료과와 의사를 나누며 문서도 같은 값을 담는다
+미확인 ClickHouse 가 있는 곳에서만 도는 시험이라 거절 사유를 아직 대조하지 못함
+
+[categoryStatisticsCountOwnInstitution] 유형별 통계는 자기 병원 것만 종류마다 정한 때를 기준으로 09시부터 18시까지 세고 취소한 진료와 검사 결과는 빼며 문서도 같은 값을 담는다
+미확인 ClickHouse 가 있는 곳에서만 도는 시험이라 거절 사유를 아직 대조하지 못함
+
+[businessReportHoldsDoctorWork] 병원 업무 보고의 의사 통계는 자기 병원 의사의 첫 출근과 마지막 퇴근과 진료를 담고 원무가 받는 문서에는 들어가지 않는다
+미확인 ClickHouse 가 있는 곳에서만 도는 시험이라 거절 사유를 아직 대조하지 못함
+
+[statisticsFollowRoles] 통계와 통계 문서는 정한 역할에게만 주고 병원을 고르지 않은 관리자에게는 주지 않는다
+미확인 ClickHouse 가 있는 곳에서만 도는 시험이라 거절 사유를 아직 대조하지 못함
+
+[otherStatisticsCountOwnInstitution] 하루 진료 건수와 예약 변경 통계와 업무 통계와 진료와 수납 분석은 자기 병원 것만 세고 언제까지 모은 자료인지 알린다
+미확인 ClickHouse 가 있는 곳에서만 도는 시험이라 거절 사유를 아직 대조하지 못함
+
+[receiptsAreCountedOnTheDayMoneyMoved] 실제 수납액과 환불액은 거래한 날에 자기 병원 것만 세고 취소한 청구액은 등록일에 따로 두며 끝까지 모으기 전에는 503 으로 답한다
+미확인 ClickHouse 가 있는 곳에서만 도는 시험이라 거절 사유를 아직 대조하지 못함

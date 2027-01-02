@@ -5,6 +5,7 @@ import com.sleekydz86.finance.common.valueobject.Money;
 import com.sleekydz86.finance.payment.dto.PaymentCalculationResult;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
 import com.sleekydz86.finance.payment.entity.RecalculationIssueReason;
+import com.sleekydz86.finance.payment.exception.PaymentCoverageUnknownException;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.type.PaymentStatus;
 import jakarta.persistence.EntityManager;
@@ -33,7 +34,12 @@ public class PaymentRecalculationService {
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public Optional<String> recalculate(Long treatmentId) {
         PaymentEntity payment = paymentRepository.findByTreatmentEntity_TreatmentId(treatmentId).orElse(null);
-        if (payment == null || !isOpenToRecalculation(payment)) {
+        if (payment == null) {
+            return Optional.empty();
+        }
+        if (!isOpenToRecalculation(payment)) {
+            paymentRepository.lockTreatment(treatmentId);
+            issueService.resolve(payment.getPaymentId());
             return Optional.empty();
         }
         if (payment.getInttCd() == null || payment.getInttCd().equals(TenantContext.getTenantId())) {
@@ -56,8 +62,10 @@ public class PaymentRecalculationService {
                 : PaymentCalculationService.RateLookup.UNCONFIRMED;
         Optional<PaymentCalculationService.Rates> late = lookup.rates();
 
+        paymentRepository.lockTreatment(treatmentId);
         entityManager.refresh(payment, LockModeType.PESSIMISTIC_WRITE);
         if (!isOpenToRecalculation(payment)) {
+            issueService.resolve(payment.getPaymentId());
             return Optional.empty();
         }
         if (undecided && late.isEmpty() && !payment.hasCalculationBasis()) {
@@ -73,14 +81,19 @@ public class PaymentRecalculationService {
         }
         if (!payment.hasCalculationBasis()) {
             issueService.record(payment, RecalculationIssueReason.BASIS_UNKNOWN);
-            return Optional.empty();
+            return paymentCalculationService.currentFees(treatmentId).isOnlyCovered()
+                    ? Optional.empty() : Optional.of(PaymentCoverageUnknownException.WITHOUT_RATE);
         }
 
-        PaymentCalculationResult result = paymentCalculationService.calculate(
-                paymentCalculationService.currentTotal(treatmentId),
-                new PaymentCalculationService.Rates(payment.getSelfPayRate(), payment.getContractDiscountRate()));
-
+        FeeBreakdown fees = paymentCalculationService.currentFees(treatmentId);
+        PaymentCalculationService.Rates rates =
+                new PaymentCalculationService.Rates(payment.getSelfPayRate(), payment.getContractDiscountRate());
         PaymentStatus previousStatus = payment.getPaymentStatus();
+        if (!fees.isDecidedFor(rates) || isPaidBeforeCoverageRule(payment, fees, rates)) {
+            return leaveForCoverageCheck(payment, fees);
+        }
+
+        PaymentCalculationResult result = paymentCalculationService.calculate(fees, rates);
         payment.initialize(Money.of(result.getTotalAmount()), Money.of(result.getSelfPay()),
                 Money.of(result.getInsuranceMoney()), Money.of(result.getDiscountAmount()));
         paymentRepository.save(payment);
@@ -95,6 +108,22 @@ public class PaymentRecalculationService {
         paymentService.afterRecalculation(payment, completed);
         log.info("결제 금액 재계산 완료: PaymentId={}, TreatmentId={}", payment.getPaymentId(), treatmentId);
         return Optional.empty();
+    }
+
+    private Optional<String> leaveForCoverageCheck(PaymentEntity payment, FeeBreakdown fees) {
+        if (payment.getPaymentStatus() != PaymentStatus.PAID) {
+            payment.waitForCoverage(Money.of(fees.total()));
+            paymentRepository.save(payment);
+        }
+        issueService.record(payment, RecalculationIssueReason.COVERAGE_UNKNOWN);
+        paymentService.afterRecalculation(payment, false);
+        log.warn("급여 구분을 확인해야 해 수납 금액을 다시 계산하지 않았습니다: PaymentId={}", payment.getPaymentId());
+        return Optional.of(PaymentCoverageUnknownException.MESSAGE);
+    }
+
+    private static boolean isPaidBeforeCoverageRule(PaymentEntity payment, FeeBreakdown fees, PaymentCalculationService.Rates rates) {
+        return payment.getPaymentStatus() == PaymentStatus.PAID && !payment.isCoverageApplied()
+                && !rates.paysAll() && !fees.isOnlyCovered();
     }
 
     private boolean canStillDecideBasis(PaymentEntity payment) {

@@ -1,6 +1,7 @@
 package com.sleekydz86.finance.medicalfee.repository;
 
 import com.sleekydz86.domain.common.repository.BaseRepository;
+import com.sleekydz86.finance.medicalfee.entity.CoverageKind;
 import com.sleekydz86.finance.medicalfee.entity.MedicalFeeEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +29,9 @@ public interface MedicalFeeRepository extends BaseRepository<MedicalFeeEntity, L
 
     Optional<MedicalFeeEntity> findByMedicalFeeIdAndTreatmentEntity_InttCd(Long medicalFeeId, String inttCd);
 
+    @Query("SELECT mf.coverageKind FROM medical_fee mf WHERE mf.medicalFeeId = :medicalFeeId")
+    Optional<com.sleekydz86.finance.medicalfee.entity.CoverageKind> findCoverageKind(@Param("medicalFeeId") Long medicalFeeId);
+
     @Query("SELECT mf.treatmentEntity.treatmentId FROM medical_fee mf WHERE mf.medicalFeeId = :medicalFeeId AND mf.treatmentEntity.inttCd = :inttCd")
     Optional<Long> findTreatmentId(@Param("medicalFeeId") Long medicalFeeId, @Param("inttCd") String inttCd);
 
@@ -40,6 +44,17 @@ public interface MedicalFeeRepository extends BaseRepository<MedicalFeeEntity, L
     @Query("SELECT COALESCE(SUM(mf.medicalFeeAmount.value * mf.quantity), 0) " +
             "FROM medical_fee mf WHERE mf.treatmentEntity.treatmentId = :treatmentId")
     Long getTotalMedicalFeeByTreatmentId(@Param("treatmentId") Long treatmentId);
+
+    @Query("SELECT mf.coverageKind AS coverageKind, SUM(mf.medicalFeeAmount.value * mf.quantity) AS amount " +
+            "FROM medical_fee mf WHERE mf.treatmentEntity.treatmentId = :treatmentId GROUP BY mf.coverageKind")
+    List<CoverageSum> sumByCoverage(@Param("treatmentId") Long treatmentId);
+
+    interface CoverageSum {
+
+        CoverageKind getCoverageKind();
+
+        Long getAmount();
+    }
 
     @Query("SELECT mf.medicalTypeEntity.medicalTypeId, mf.medicalTypeEntity.medicalTypeName, " +
             "COUNT(mf), SUM(mf.medicalFeeAmount.value * mf.quantity) " +

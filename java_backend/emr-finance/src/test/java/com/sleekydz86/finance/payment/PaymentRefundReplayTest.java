@@ -13,6 +13,7 @@ import com.sleekydz86.finance.payment.entity.PaymentTransactionEntity;
 import com.sleekydz86.finance.payment.entity.PaymentTransactionType;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.payment.repository.PaymentTransactionRepository;
+import com.sleekydz86.finance.payment.service.PaymentRecalculationIssueService;
 import com.sleekydz86.finance.payment.service.PaymentService;
 import com.sleekydz86.finance.payment.service.PaymentValidationService;
 import com.sleekydz86.finance.type.PaymentMethod;
@@ -59,7 +60,7 @@ class PaymentRefundReplayTest {
                 .build();
         when(paymentRepository.findByIdAndInttCdForUpdate(3L, "T001")).thenReturn(Optional.of(payment));
         service = new PaymentService(paymentRepository, null, null, null, new PaymentValidationService(),
-                mock(EventPublisher.class), null, null, mock(AuditService.class), transactionRepository, null);
+                mock(EventPublisher.class), null, null, mock(AuditService.class), transactionRepository, mock(PaymentRecalculationIssueService.class));
     }
 
     @AfterEach

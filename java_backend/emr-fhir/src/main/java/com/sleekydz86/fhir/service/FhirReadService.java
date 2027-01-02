@@ -10,8 +10,8 @@ import com.sleekydz86.emrclinical.diagnosis.repository.DiagnosisCertificateRepos
 import com.sleekydz86.emrclinical.prescription.repository.PrescriptionItemRepository;
 import com.sleekydz86.emrclinical.treatment.repository.TreatmentRepository;
 import com.sleekydz86.fhir.exception.FhirResourceNotFoundException;
-import com.sleekydz86.fhir.exception.InvalidFhirSearchException;
 import com.sleekydz86.fhir.mapper.*;
+import com.sleekydz86.fhir.web.FhirResponses;
 import com.sleekydz86.support.examination.journal.repository.ExaminationResultRepository;
 import org.hl7.fhir.r4.model.*;
 import org.springframework.stereotype.Service;
@@ -156,10 +156,7 @@ public class FhirReadService {
     }
 
     private Long patientNo(String subject) {
-        if (subject == null || !subject.matches("Patient/\\d{1,18}")) {
-            throw new InvalidFhirSearchException("subject must use the form Patient/{id}");
-        }
-        return Long.valueOf(subject.substring("Patient/".length()));
+        return FhirResponses.patientNo("subject", subject);
     }
 
     private boolean matchesCode(CodeableConcept concept, String requested) {
@@ -173,8 +170,6 @@ public class FhirReadService {
     }
 
     private Bundle bundleResources(String type, List<? extends Resource> resources) {
-        Bundle bundle = new Bundle().setType(Bundle.BundleType.SEARCHSET).setTotal(resources.size());
-        resources.forEach(resource -> bundle.addEntry().setFullUrl(type + "/" + resource.getIdElement().getIdPart()).setResource(resource));
-        return bundle;
+        return FhirResponses.searchset(type, resources);
     }
 }

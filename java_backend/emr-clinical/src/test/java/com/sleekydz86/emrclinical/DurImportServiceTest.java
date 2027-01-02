@@ -13,6 +13,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -52,6 +54,8 @@ class DurImportServiceTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(durImportService, "directoryPath", tempDir.toString());
+        contraindicationRepository.deleteAllInBatch();
+        mappingRepository.deleteAllInBatch();
     }
 
     private void write(String fileName, String content) throws IOException {
@@ -221,6 +225,136 @@ class DurImportServiceTest {
         assertThat(thrown).isInstanceOf(BusinessException.class).hasMessageContaining("필요한 열");
         assertThat(mappingRepository.count()).isEqualTo(2);
         assertThat(contraindicationRepository.count()).isEqualTo(2);
+    }
+
+    private void writeTwenty(int mappings, int pairs, int shift) throws IOException {
+        StringBuilder mapping = new StringBuilder(MAPPING_HEADER);
+        for (int i = 0; i < mappings; i++) {
+            mapping.append("약").append(i).append(',').append(200000100 + i).append(',').append(644000100 + i).append(",\n");
+        }
+        StringBuilder pair = new StringBuilder(CONTRAINDICATION_HEADER);
+        for (int i = shift; i < shift + pairs; i++) {
+            pair.append("가성분,").append(644000100 + i).append(",가약,나성분,").append(644000200 + i).append(",나약,2026001,2026-07-01,함께 쓰면 안 됩니다\n");
+        }
+        write(MAPPING_FILE, mapping.toString());
+        write(CONTRAINDICATION_FILE, pair.toString());
+    }
+
+    private List<Long> counts() {
+        return List.of(mappingRepository.count(), contraindicationRepository.count());
+    }
+
+    private void startWithTwenty() throws IOException {
+        writeTwenty(20, 20, 0);
+        durImportService.importAll();
+    }
+
+    @ParameterizedTest(name = "약품 연결 {0} 병용금기 {1} 밀림 {2}")
+    @CsvSource({"20, 17, 0, 병용금기", "17, 20, 0, 약품 코드 연결", "20, 0, 0, 병용금기", "0, 20, 0, 약품 코드 연결", "20, 20, 3, 병용금기"})
+    @DisplayName("새 자료가 지금의 90%보다 적거나 건수는 같아도 있던 자료가 90% 남지 않으면 아무것도 바꾸지 않고 까닭을 말한다")
+    void shrunkenFileKeepsCurrentData(int mappings, int pairs, int shift, String label) throws IOException {
+        // given
+        startWithTwenty();
+        writeTwenty(mappings, pairs, shift);
+
+        // when
+        Throwable thrown = catchThrowable(() -> durImportService.importAll());
+
+        // then
+        assertThat(thrown).isInstanceOf(BusinessException.class).hasMessageStartingWith(label + " 자료를 바꾸지 않았습니다");
+        assertThat(counts()).containsExactly(20L, 20L);
+        assertThat(contraindicationRepository.findPairsAmong(List.of("644000100", "644000200"))).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("정확히 90%가 남으면 바꾸고 빠진 건수를 알려 주며 기준은 설정으로 바꿀 수 있다")
+    void exactlyNinetyPercentIsReplacedAndRatioIsConfigurable() throws IOException {
+        // given
+        startWithTwenty();
+        writeTwenty(20, 18, 0);
+
+        // when
+        DurImportResult replaced = durImportService.importAll();
+        writeTwenty(20, 9, 0);
+        Throwable blocked = catchThrowable(() -> durImportService.importAll());
+        ReflectionTestUtils.setField(durImportService, "minimumRatio", 0.5);
+        DurImportResult relaxed;
+        try {
+            relaxed = durImportService.importAll();
+        } finally {
+            ReflectionTestUtils.setField(durImportService, "minimumRatio", 0.9);
+        }
+
+        // then
+        assertThat(replaced.getContraindicationRemoved()).isEqualTo(2);
+        assertThat(replaced.getMappingRemoved()).isZero();
+        assertThat(blocked).hasMessageContaining("지금 18건인데 새 파일은 9건").hasMessageContaining("90%");
+        assertThat(relaxed.getContraindicationInserted()).isEqualTo(9);
+        assertThat(catchThrowable(() -> ReflectionTestUtils.invokeMethod(new DurImportService(org.mockito.Mockito.mock(javax.sql.DataSource.class)), "setMinimumRatio", 0.0))).hasStackTraceContaining("0보다 크고 1 이하");
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @CsvSource(delimiter = '|', quoteCharacter = '~', value = {
+            "가성분,644000130,가약,나성분|깨졌거나 잘려",
+            "가성분,644000130,가약,나성분,644000230,나약,2026001,2026-07-01,\"따옴표가 닫히지 않음|깨졌거나 잘려",
+            "가성분,644000130,가약,나성분,644000230,나약,2026001,2026-07-01,사유,남는칸|깨졌거나 잘려",
+            "가성분,,가약,나성분,644000230,나약,2026001,2026-07-01,사유|빈 줄이 1개",
+            "가성분,644000130,가약,나성분,644000230,나약,2026001,2026-07-01,|빈 줄이 1개"})
+    @DisplayName("줄이 잘렸거나 칸이 맞지 않거나 꼭 있어야 할 값이 비면 한 줄이라도 바꾸지 않는다")
+    void damagedOrIncompleteFileKeepsCurrentData(String line, String reason) throws IOException {
+        // given
+        startWithTwenty();
+        Files.write(tempDir.resolve(CONTRAINDICATION_FILE), line.getBytes(Charset.forName("MS949")), java.nio.file.StandardOpenOption.APPEND);
+
+        // when
+        Throwable thrown = catchThrowable(() -> durImportService.importAll());
+
+        // then
+        assertThat(thrown).isInstanceOf(BusinessException.class).hasMessageContaining(reason).hasMessageContaining("바꾸지 않았습니다");
+        assertThat(counts()).containsExactly(20L, 20L);
+    }
+
+    @Test
+    @DisplayName("글자가 깨진 파일과 품목기준코드가 빈 연결 파일은 쓰지 않는다")
+    void brokenLettersAndBlankItemCodeAreRejected() throws IOException {
+        // given
+        startWithTwenty();
+        byte[] broken = Files.readAllBytes(tempDir.resolve(CONTRAINDICATION_FILE));
+        broken[broken.length - 3] = (byte) 0xFF;
+        Files.write(tempDir.resolve(CONTRAINDICATION_FILE), broken);
+
+        // when
+        Throwable letters = catchThrowable(() -> durImportService.importAll());
+        writeTwenty(20, 20, 0);
+        Files.write(tempDir.resolve(MAPPING_FILE), "마약,,644000300,\n".getBytes(Charset.forName("MS949")), java.nio.file.StandardOpenOption.APPEND);
+        Throwable blank = catchThrowable(() -> durImportService.importAll());
+
+        // then
+        assertThat(letters).hasMessageContaining("병용금기 파일이 깨졌거나 잘려");
+        assertThat(blank).hasMessageContaining("약품 코드 연결 파일에 꼭 있어야 할 값이 빈 줄이 1개");
+        assertThat(counts()).containsExactly(20L, 20L);
+    }
+
+    @Test
+    @DisplayName("같은 줄이 되풀이되면 한 번만 넣고 되풀이로 불어난 건수는 90% 판단에 세지 않는다")
+    void repeatedRowsAreStoredOnceAndDoNotHideLoss() throws IOException {
+        // given
+        startWithTwenty();
+        writeTwenty(20, 20, 0);
+        String row = "가성분,644000100,가약,나성분,644000200,나약,2026001,2026-07-01,함께 쓰면 안 됩니다\n";
+        Files.write(tempDir.resolve(CONTRAINDICATION_FILE), row.repeat(3).getBytes(Charset.forName("MS949")), java.nio.file.StandardOpenOption.APPEND);
+
+        // when
+        DurImportResult merged = durImportService.importAll();
+        writeTwenty(20, 10, 0);
+        Files.write(tempDir.resolve(CONTRAINDICATION_FILE), row.repeat(30).getBytes(Charset.forName("MS949")), java.nio.file.StandardOpenOption.APPEND);
+        Throwable hidden = catchThrowable(() -> durImportService.importAll());
+
+        // then
+        assertThat(merged.getContraindicationInserted()).isEqualTo(20);
+        assertThat(merged.getContraindicationDuplicates()).isEqualTo(3);
+        assertThat(hidden).hasMessageContaining("새 파일은 10건");
+        assertThat(counts()).containsExactly(20L, 20L);
     }
 
     @Test

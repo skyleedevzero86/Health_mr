@@ -48,6 +48,7 @@ class DelegatedAccessTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
         interceptor.preHandle(new MockHttpServletRequest("POST", "/x"), response,
                 new HandlerMethod(new SampleController(), SampleController.class.getMethod(methodName)));
+        assertThat(response.getErrorMessage()).isEqualTo(response.getStatus() == 200 ? null : "권한이 없습니다.");
         return response.getStatus();
     }
 

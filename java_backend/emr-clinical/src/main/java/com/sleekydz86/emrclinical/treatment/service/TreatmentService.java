@@ -15,6 +15,7 @@ import com.sleekydz86.domain.user.type.RoleType;
 import com.sleekydz86.core.clinical.TreatmentPaymentGuard;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.domain.TreatmentCancelledEvent;
 import com.sleekydz86.core.event.domain.TreatmentCompletedEvent;
@@ -59,6 +60,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -423,7 +427,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     }
 
     @Transactional
-    public TreatmentEntity updateTreatment(Long treatmentId, TreatmentUpdateRequest request) {
+    public TreatmentEntity updateTreatment(Long actorId, Long treatmentId, TreatmentUpdateRequest request) {
         MedicalActGuard.requireClinician();
         TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
@@ -435,20 +439,18 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
             throw new BusinessException("취소된 진료는 수정할 수 없습니다.");
         }
 
+        boolean handover = request.getDoctorId() != null && !isAssigned(treatment, request.getDoctorId());
+        if (!handover || request.getComment() != null || request.getDepartmentId() != null) {
+            requireAssigned(treatment, actorId);
+        }
+        requireLatest(treatment, request.getRevisionNo());
+
         DepartmentEntity department = null;
         if (request.getDepartmentId() != null) {
             department = departmentService.getDepartmentById(request.getDepartmentId());
         }
 
-        UserEntity doctor = null;
-        if (request.getDoctorId() != null) {
-            doctor = resolveDoctor(request.getDoctorId());
-            if (treatment.getTreatmentDoc() == null || !treatment.getTreatmentDoc().getId().equals(doctor.getId())) {
-                requireDoctorPresent(doctor, treatment.getTreatmentStartTime() != null
-                        ? treatment.getTreatmentStartTime() : LocalDateTime.now());
-            }
-        }
-
+        UserEntity doctor = handover ? successor(actorId, treatment, request) : null;
         treatment.update(request.getComment(), department, doctor);
 
         return treatmentRepository.save(treatment);
@@ -476,7 +478,7 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
     }
 
     @Transactional
-    public void completeTreatment(Long treatmentId, TreatmentCompleteRequest request) {
+    public void completeTreatment(Long actorId, Long treatmentId, TreatmentCompleteRequest request) {
         MedicalActGuard.requireClinician();
         TreatmentEntity treatment = getTreatmentForUpdate(treatmentId);
 
@@ -495,6 +497,8 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         if (treatment.getTreatmentDoc() == null || treatment.getTreatmentDoc().getRole() != RoleType.DOCTOR) {
             throw new BusinessException("담당 의사가 없는 진료는 완료할 수 없습니다.");
         }
+        requireAssigned(treatment, actorId);
+        requireLatest(treatment, request.getRevisionNo());
 
         treatment.complete(request.getComment());
         treatmentRepository.save(treatment);
@@ -606,10 +610,53 @@ public class TreatmentService implements BaseService<TreatmentEntity, Long> {
         return null;
     }
 
+    private static boolean isAssigned(TreatmentEntity treatment, Long userId) {
+        return treatment.getTreatmentDoc() != null && Objects.equals(treatment.getTreatmentDoc().getId(), userId);
+    }
+
+    private static void requireAssigned(TreatmentEntity treatment, Long actorId) {
+        if (!isAssigned(treatment, actorId)) {
+            throw new ForbiddenException("진료 소견은 이 진료의 담당의만 쓸 수 있습니다. 담당의가 바뀌었다면 먼저 인계를 받아 주세요.");
+        }
+    }
+
+    private static void requireLatest(TreatmentEntity treatment, Integer revisionNo) {
+        if (revisionNo == null) {
+            throw new BusinessException("진료를 다시 연 뒤 저장해 주세요. 어느 내용을 보고 고쳤는지 알 수 없습니다.");
+        }
+        if (treatment.getRevisionNo() != revisionNo) {
+            throw new DuplicateException("그사이 진료 내용이 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 저장해 주세요.");
+        }
+    }
+
+    private UserEntity successor(Long actorId, TreatmentEntity treatment, TreatmentUpdateRequest request) {
+        String reason = request.getHandoverReason();
+        if (reason == null || reason.isBlank() || reason.strip().length() > 200) {
+            throw new BusinessException("담당의를 바꾸려면 인계 사유를 1자에서 200자로 적어 주세요.");
+        }
+        Long current = treatment.getTreatmentDoc().getId();
+        UserEntity doctor = resolveDoctor(request.getDoctorId());
+        boolean onLeave = doctorLeaves.lockAndFind(Set.of(current, doctor.getId()), List.of(LocalDateTime.now())).contains(current);
+        if (!current.equals(actorId)) {
+            if (!doctor.getId().equals(actorId)) {
+                throw new ForbiddenException("담당의가 아니면 본인에게만 인계받을 수 있습니다.");
+            }
+            if (!onLeave && userService.lockActiveMember(current)) {
+                throw new ForbiddenException("담당의가 근무할 수 있는 동안에는 담당의만 인계할 수 있습니다.");
+            }
+        }
+        requireDoctorPresent(doctor, treatment.getTreatmentStartTime() != null
+                ? treatment.getTreatmentStartTime() : LocalDateTime.now());
+        auditService.logAuditRequired(actorId, "HANDOVER", "Treatment", String.valueOf(treatment.getTreatmentId()),
+                Map.of("doctorId", current), Map.of("doctorId", doctor.getId(), "reason", reason.strip()), null, null);
+        return doctor;
+    }
+
     private void requireDoctorPresent(UserEntity doctor, LocalDateTime treatedAt) {
         if (doctorLeaves.lockAndCheck(doctor.getId(), List.of(treatedAt))) {
             throw new BusinessException("진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.");
         }
+        userService.requireActiveMember(doctor.getId());
     }
 
     private UserEntity resolveDoctor(Long userId) {

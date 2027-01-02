@@ -91,6 +91,9 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
         }
 
         boolean doctorAway = lockAndCheckAway(user, request.getReservationDate());
+        if (isDoctor(user) || request.getUserId() != null) {
+            userService.requireActiveMember(user.getId());
+        }
         requireFreeTime(request.getPatientNo(), request.getReservationDate(), 0L);
         requireDoctorPresent(doctorAway);
 
@@ -291,6 +294,9 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
         boolean moving = !cancelling && request.getNewReservationDate() != null
                 && !request.getNewReservationDate().equals(reservation.getReservationDate());
         boolean doctorAway = moving && lockAndCheckAway(reservation.getUserEntity(), request.getNewReservationDate());
+        if (moving && isDoctor(reservation.getUserEntity()) && !userService.lockActiveMember(reservation.getUserEntity().getId())) {
+            throw new BusinessException("담당의가 정지되었거나 승인되지 않았거나 이 병원 소속이 아니어서 시각을 바꿀 수 없습니다. 예약을 취소하고 다른 의사로 다시 예약해 주세요.");
+        }
         if (moving) {
             requireFreeTime(reservation.getPatientEntity().getPatientNoValue(), request.getNewReservationDate(), reservationId);
         }
@@ -418,8 +424,11 @@ public class ReservationService implements BaseService<ReservationEntity, Long> 
     }
 
     private boolean lockAndCheckAway(UserEntity doctor, LocalDateTime at) {
-        return doctor != null && doctor.getRole() == RoleType.DOCTOR
-                && doctorLeaves.lockAndCheck(doctor.getId(), List.of(at));
+        return isDoctor(doctor) && doctorLeaves.lockAndCheck(doctor.getId(), List.of(at));
+    }
+
+    private static boolean isDoctor(UserEntity user) {
+        return user != null && user.getRole() == RoleType.DOCTOR;
     }
 
     private void requireFreeTime(Long patientNo, LocalDateTime at, Long exceptId) {

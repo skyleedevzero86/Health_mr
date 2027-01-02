@@ -26,6 +26,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ExaminationRegisterValidationTest {
@@ -81,10 +82,16 @@ class ExaminationRegisterValidationTest {
     })
     void missingRequiredFieldIsRejectedWithoutSaving(String json) throws Exception {
         // given
+        String missing = List.of("examinationName", "examinationType", "examinationLocation", "examinationPrice").stream()
+                .filter(field -> !json.matches(".*\"" + field + "\":\"[^\"]*[^\" ][^\"]*\".*")).findFirst().orElseThrow();
+
         // when
         // then
         mockMvc.perform(post("/api/examination/register").contentType(MediaType.APPLICATION_JSON).content(json))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.details." + missing).isNotEmpty())
+                .andExpect(jsonPath("$.details.length()").value(1));
         verify(examinationRepository, never()).save(any(ExaminationEntity.class));
     }
 
@@ -97,7 +104,10 @@ class ExaminationRegisterValidationTest {
         // when
         // then
         mockMvc.perform(post("/api/examination/register").contentType(MediaType.APPLICATION_JSON).content(json))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.details.examinationPrice").isNotEmpty())
+                .andExpect(jsonPath("$.details.length()").value(1));
         verify(examinationRepository, never()).save(any(ExaminationEntity.class));
     }
 }

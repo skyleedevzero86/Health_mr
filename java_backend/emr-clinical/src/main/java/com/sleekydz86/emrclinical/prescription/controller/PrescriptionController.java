@@ -5,6 +5,7 @@ import com.sleekydz86.core.common.annotation.AuthRole;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.file.excel.export.ExcelExportService;
 import com.sleekydz86.domain.user.type.RoleType;
+import com.sleekydz86.emrclinical.prescription.api.PublicDrugApi;
 import com.sleekydz86.emrclinical.prescription.dto.*;
 import com.sleekydz86.emrclinical.prescription.entity.PrescriptionEntity;
 import com.sleekydz86.emrclinical.prescription.service.PrescriptionSafetyService;
@@ -19,6 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -27,6 +29,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -44,17 +47,24 @@ public class PrescriptionController {
     private final ExcelExportService excelExportService;
     private final PrescriptionSafetyService prescriptionSafetyService;
 
-    @Operation(summary = "처방 등록")
+    @Value("${drug-info.api.validation.prescription-limit:PT10S}")
+    private Duration lookupLimit = Duration.ofSeconds(10);
+
+    @Operation(summary = "처방 등록",
+            description = "약품 정보와 행정처분을 바깥 서비스에 묻는 시간은 처방 한 건에 모두 더해 10초까지다. 그 안에 확인하지 못해도 처방은 저장한다. 함께 먹는 약의 주의 사항을 확인하지 못했으면 안전 확인 결과에 확인 불가로 답한다. 행정처분은 확인한 것과 확인하지 못한 약을 나누어 답하고 처분이 없으면 확인함에 안내가 비어 있다")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole({"STAFF", "DOCTOR", "ADMIN"})
     @AuditLog(action = AuditLog.ActionType.CREATE)
     public ResponseEntity<PrescriptionResponse> registerPrescription(
             @Valid @RequestBody PrescriptionCreateRequest request) {
-        PrescriptionEntity prescription = prescriptionService.registerPrescription(request);
-        SafetyCheckResult safetyCheck = prescriptionSafetyService.checkItems(request.getPrescriptionItems());
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
+        PrescriptionResponse saved = PublicDrugApi.within(lookupLimit, () -> {
+            PrescriptionService.Registered registered = prescriptionService.registerWithChecks(request);
+            return PrescriptionResponse.from(registered.prescription())
+                    .withSafetyCheck(prescriptionSafetyService.checkItems(request.getPrescriptionItems())
+                            .withAdministrativeAction(registered.administrativeAction()));
+        });
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
     @Operation(summary = "처방 상세 조회", description = "의사 연락처와 이메일은 시스템 관리자가 아니면 일부를 가린다")
@@ -209,16 +219,17 @@ public class PrescriptionController {
         return ResponseEntity.ok(response);
     }
 
-    @Operation(summary = "처방 수정")
+    @Operation(summary = "처방 수정", description = "바깥 약품 서비스에 묻는 시간은 처방 등록과 같이 한 건에 모두 더해 10초까지다. 행정처분은 다시 확인하지 않아 확인 안 함으로 답한다")
     @PutMapping("/{prescriptionId}")
     @AuthRole({"DOCTOR", "ADMIN"})
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public ResponseEntity<PrescriptionResponse> updatePrescription(
             @PathVariable Long prescriptionId,
             @Valid @RequestBody PrescriptionUpdateRequest request) {
-        PrescriptionEntity prescription = prescriptionService.updatePrescription(prescriptionId, request);
-        SafetyCheckResult safetyCheck = prescriptionSafetyService.checkItems(request.getPrescriptionItems());
-        return ResponseEntity.ok(PrescriptionResponse.from(prescription).withSafetyCheck(safetyCheck));
+        return ResponseEntity.ok(PublicDrugApi.within(lookupLimit, () -> PrescriptionResponse
+                .from(prescriptionService.updatePrescription(prescriptionId, request))
+                .withSafetyCheck(prescriptionSafetyService.checkItems(request.getPrescriptionItems())
+                        .withAdministrativeAction(AdministrativeActionCheckResult.skipped()))));
     }
 
     @Operation(summary = "처방 확정")

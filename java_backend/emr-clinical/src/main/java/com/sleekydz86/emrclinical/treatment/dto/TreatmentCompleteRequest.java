@@ -10,5 +10,7 @@ public class TreatmentCompleteRequest {
 
     @Size(max = 2000, message = "진료 코멘트는 최대 2000자까지 가능합니다.")
     private String comment;
+
+    private Integer revisionNo;
 }
 

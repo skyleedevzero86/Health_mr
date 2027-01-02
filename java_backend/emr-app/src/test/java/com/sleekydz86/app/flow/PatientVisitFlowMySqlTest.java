@@ -1,5 +1,7 @@
 package com.sleekydz86.app.flow;
 
+import com.sleekydz86.app.testsupport.RejectionReasons;
+import org.junit.jupiter.api.extension.ExtendWith;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sleekydz86.app.EmrApplication;
@@ -62,6 +64,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledOnMySqlTarget
+@ExtendWith(RejectionReasons.class)
 class PatientVisitFlowMySqlTest {
 
     private static final String HOME = "T001";
@@ -264,8 +267,90 @@ class PatientVisitFlowMySqlTest {
                 List.of("COLLECT:10000:CASH:" + RECEPTION)));
     }
 
+    @Test
+    @DisplayName("수납 업무 권한을 받은 간호사는 빠진 수납을 등록하고 나누어 받고 돌려주고 미수납을 취소하고 누락을 다시 만든다")
+    void grantedNurseFinishesPaymentWork() throws Exception {
+        // given
+        for (String permission : List.of("PAYMENT_VIEW", "PAYMENT_REGISTER", "CASH_COLLECT", "PAYMENT_REFUND", "PAYMENT_CANCEL",
+                "PAYMENT_RECOVERY_VIEW", "PAYMENT_RECOVERY_RETRY")) {
+            jdbc.update("INSERT INTO finance_permission_grant (intt_cd, user_id, permission, active_marker, granted_by, granted_at, grant_reason) "
+                    + "SELECT intt_cd, id, ?, 1, id, NOW(6), '수납 지원' FROM `user` WHERE login_id = ?", permission, NURSE);
+        }
+        Long consultation = medicalType("OUT-03", "외래 상담", 50_000);
+        Long patient = registerPatient("최다온", 4);
+        Long treatment = startTreatment(post(RECEPTION, "/api/check-in/register", 201, Map.of("patientNo", patient,
+                "departmentId", department(), "userId", idOf(DOCTOR))).path("checkInId").asLong());
+        registerFee(treatment, consultation, 1);
+        jdbc.update("DELETE FROM payment WHERE payment_id = ?", finishTreatment(treatment));
+
+        // when
+        long payment = send(request(NURSE, "/api/payment/register").header("X-Idempotency-Key", java.util.UUID.randomUUID().toString())
+                .POST(HttpRequest.BodyPublishers.ofString("{\"treatmentId\":" + treatment + ",\"paymentMethod\":\"CASH\"}")).build(), 201)
+                .path("data").path("paymentId").asLong();
+        send(request(NURSE, "/api/payment/" + payment).PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(
+                Map.of("paymentAmount", 4_000, "paymentMethod", "CASH", "confirmedSelfPay", 10_000, "confirmedRemainMoney", 10_000)))).build(), 200);
+        send(request(NURSE, "/api/payment/" + payment + "/refund").header("X-Idempotency-Key", java.util.UUID.randomUUID().toString())
+                .POST(HttpRequest.BodyPublishers.ofString("{\"refundAmount\":4000,\"refundMethod\":\"CASH\"}")).build(), 200);
+        get("/api/payment/statistics/unpaid");
+        List<String> receipts = money(treatment).receipts();
+        Long second = startTreatment(post(RECEPTION, "/api/check-in/register", 201, Map.of("patientNo", registerPatient("한이든", 5),
+                "departmentId", department(), "userId", idOf(DOCTOR))).path("checkInId").asLong());
+        registerFee(second, consultation, 1);
+        jdbc.update("DELETE FROM payment WHERE payment_id = ?", finishTreatment(second));
+        send(request(NURSE, "/api/payment/" + payment).GET().build(), 200);
+        JsonNode missing = send(request(NURSE, "/api/payment/recovery").GET().build(), 200).path("items");
+        String retried = post(NURSE, "/api/payment/recovery/" + second + "/retry", 200, Map.of()).path("result").asText();
+        Long created = jdbc.queryForObject("SELECT payment_id FROM payment WHERE treatment_id = ?", Long.class, second);
+        post(NURSE, "/api/payment/" + created + "/cancel", 200, Map.of("cancelReason", "착오 등록"));
+
+        // then
+        assertThat(receipts).containsExactly("COLLECT:4000:CASH:" + NURSE, "REFUND:4000:CASH:" + NURSE);
+        assertThat(missing).as("누락 목록에 보이는 진료").hasSize(1);
+        assertThat(missing.get(0).path("treatmentId").asLong()).isEqualTo(second);
+        assertThat(retried).isEqualTo("CREATED");
+        assertThat(visit(second).payment()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    @DisplayName("급여 구분을 적지 않은 수가로 진료한 수납은 그대로 받지 않고 권한을 받은 원무가 구분을 확인한 뒤에 받는다")
+    void visitWithoutCoverageKindIsConfirmedThenCollected() throws Exception {
+        // given
+        Long unspecified = post(ADMIN, "/api/medicaltype", 201, Map.of("medicalTypeCode", "OUT-04", "medicalTypeName", "예전 처치료", "medicalTypeFee", 50_000))
+                .path("data").path("medicalTypeId").asLong();
+        Long treatment = startTreatment(post(RECEPTION, "/api/check-in/register", 201, Map.of("patientNo", registerPatient("문가람", 0),
+                "departmentId", department(), "userId", idOf(DOCTOR))).path("checkInId").asLong());
+        registerFee(treatment, unspecified, 1);
+        Long payment = finishTreatment(treatment);
+        Long fee = jdbc.queryForObject("SELECT medical_fee_id FROM medical_fee WHERE treatment_id = ?", Long.class, treatment);
+        Map<String, Object> choice = Map.of("reason", "처방 기록과 대조함", "items", List.of(Map.of("medicalFeeId", fee, "coverageKind", "COVERED")));
+        Map<String, Object> collecting = Map.of("paymentMethod", "CASH", "confirmedSelfPay", 10_000, "confirmedRemainMoney", 10_000);
+
+        // when
+        JsonNode blocked = post(RECEPTION, "/api/payment/" + payment + "/complete", 400, collecting);
+        confirmCoverage(RECEPTION, treatment, 403, choice);
+        confirmCoverage(NURSE, treatment, 403, choice);
+        Long covered = medicalType("OUT-05", "다시 정한 처치료", 50_000);
+        send(request(RECEPTION, "/api/medicalfee/" + fee).PUT(HttpRequest.BodyPublishers.ofString(
+                json.writeValueAsString(Map.of("medicalTypeId", covered, "reason", "항목 변경")))).build(), 403);
+        jdbc.update("INSERT INTO finance_permission_grant (intt_cd, user_id, permission, active_marker, granted_by, granted_at, grant_reason) "
+                + "SELECT intt_cd, id, 'POLICY_MANAGE', 1, id, NOW(6), '급여 구분 담당' FROM `user` WHERE login_id = ?", RECEPTION);
+        confirmCoverage(RECEPTION, treatment, 400, Map.of("reason", " ", "items", choice.get("items")));
+        JsonNode confirmed = confirmCoverage(RECEPTION, treatment, 200, choice);
+        post(RECEPTION, "/api/payment/" + payment + "/complete", 200, collecting);
+
+        // then
+        assertThat(blocked.toString()).contains("급여 구분");
+        assertThat(confirmed.path("amountDecided").asBoolean()).isTrue();
+        assertThat(confirmed.path("paymentSelfPay").asLong()).isEqualTo(10_000);
+        assertThat(visit(treatment).payment()).isEqualTo("PAID");
+    }
+
+    private JsonNode confirmCoverage(String who, Long treatment, int status, Map<String, Object> body) throws Exception {
+        return send(request(who, "/api/payment/coverage/" + treatment).PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(), status);
+    }
+
     private Long medicalType(String code, String name, long fee) throws Exception {
-        return post(ADMIN, "/api/medicaltype", 201, Map.of("medicalTypeCode", code, "medicalTypeName", name, "medicalTypeFee", fee))
+        return post(ADMIN, "/api/medicaltype", 201, Map.of("medicalTypeCode", code, "medicalTypeName", name, "medicalTypeFee", fee, "coverageKind", "COVERED"))
                 .path("data").path("medicalTypeId").asLong();
     }
 
@@ -288,7 +373,7 @@ class PatientVisitFlowMySqlTest {
     }
 
     private Long finishTreatment(Long treatment) throws Exception {
-        post(DOCTOR, "/api/treatment/" + treatment + "/complete", 200, Map.of("comment", "경과 양호"));
+        post(DOCTOR, "/api/treatment/" + treatment + "/complete", 200, Map.of("comment", "경과 양호", "revisionNo", 0));
         long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         while (System.nanoTime() < end) {
             List<Long> found = jdbc.queryForList("SELECT payment_id FROM payment WHERE treatment_id = ?", Long.class, treatment);

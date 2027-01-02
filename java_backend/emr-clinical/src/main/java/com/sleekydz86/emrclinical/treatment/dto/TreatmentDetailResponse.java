@@ -5,6 +5,7 @@ import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.emrclinical.treatment.entity.TreatmentEntity;
 import com.sleekydz86.emrclinical.types.TreatmentStatus;
 import com.sleekydz86.emrclinical.types.TreatmentType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
 import java.time.LocalDateTime;
@@ -32,10 +33,13 @@ public class TreatmentDetailResponse {
     private LocalDateTime treatmentStartTime;
     private LocalDateTime treatmentEndTime;
     private String treatmentComment;
+    private String cancelReason;
+    @Schema(description = "동시에 고치는 것을 막는 수정 번호이며 진료를 구별하는 번호가 아님. 의사가 아니면 비어 있음")
+    private Integer revisionNo;
     private LocalDateTime createdDate;
     private LocalDateTime lastModifiedDate;
 
-    public static TreatmentDetailResponse from(TreatmentEntity entity) {
+    public static TreatmentDetailResponse from(TreatmentEntity entity, boolean doctor) {
         PatientEntity patient = entity.getPatientEntity();
         if (patient == null && entity.getCheckInEntity() != null) {
             patient = entity.getCheckInEntity().getPatientEntity();
@@ -58,6 +62,8 @@ public class TreatmentDetailResponse {
                 .treatmentStartTime(entity.getTreatmentStartTime())
                 .treatmentEndTime(entity.getTreatmentEndTime())
                 .treatmentComment(entity.getTreatmentComment())
+                .cancelReason(entity.getCancelReason())
+                .revisionNo(doctor ? entity.getRevisionNo() : null)
                 .createdDate(entity.getCreatedDate())
                 .lastModifiedDate(entity.getLastModifiedDate())
                 .build();

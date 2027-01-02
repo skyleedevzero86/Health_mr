@@ -6,6 +6,7 @@ import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.emrclinical.checkin.service.DoctorLeaves;
 import com.sleekydz86.domain.common.tenant.TenantGuard;
 import com.sleekydz86.domain.user.service.UserMembershipQuery;
+import com.sleekydz86.domain.user.service.UserService;
 import com.sleekydz86.domain.patient.entity.PatientEntity;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
 import com.sleekydz86.domain.user.entity.UserEntity;
@@ -30,6 +31,7 @@ public class DoctorTreatmentService {
     private final DoctorTreatmentRepository doctorTreatmentRepository;
     private final PatientRepository patientRepository;
     private final UserMembershipQuery members;
+    private final UserService userService;
     private final DoctorLeaves doctorLeaves;
     private final AuditService auditService;
 
@@ -51,6 +53,7 @@ public class DoctorTreatmentService {
                 && doctorLeaves.lockAndCheck(doctor.getId(), List.of(request.getDoctorTreatmentStart()))) {
             throw new BusinessException("진료 시각에 휴진인 의사는 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.");
         }
+        userService.requireActiveMember(doctor.getId());
 
         DoctorTreatmentEntity entity = DoctorTreatmentEntity.builder()
                 .patientEntity(patient)

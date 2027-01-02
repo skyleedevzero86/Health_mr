@@ -10,7 +10,7 @@ pipeline {
     parameters {
         choice(name: 'DEPLOY_TARGET', choices: ['local', 'eks'], description: 'local = Docker Desktop Kubernetes, eks = AWS EKS')
         choice(name: 'DEPLOY_MODE', choices: ['push', 'gitops'], description: 'push = Jenkins가 kubectl로 배포, gitops = 이미지 태그만 Git에 커밋하고 ArgoCD가 배포 (eks 전용)')
-        string(name: 'MODULES', defaultValue: 'emr-clinical,emr-finance,emr-support,emr-fhir', description: '배포할 모듈 (쉼표로 구분)')
+        string(name: 'MODULES', defaultValue: 'emr-clinical,emr-finance,emr-support,emr-fhir', description: '배포할 모듈 (쉼표로 구분). 통합 앱은 emr-app 하나만 적습니다')
         string(name: 'AWS_REGION', defaultValue: 'ap-northeast-2', description: 'AWS 리전')
         string(name: 'ECR_REGISTRY', defaultValue: '', description: '<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com')
         string(name: 'EKS_CLUSTER', defaultValue: 'health-mr', description: 'EKS 클러스터 이름')
@@ -38,8 +38,13 @@ pipeline {
                     def shortSha = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim()
                     env.IMAGE_TAG = "${shortSha}-${env.BUILD_NUMBER}"
                     env.IMAGE_PREFIX = params.DEPLOY_TARGET == 'eks' ? "${params.ECR_REGISTRY.trim()}/" : ''
-                    env.OVERLAY = params.DEPLOY_TARGET == 'eks' ? 'infra/deploy/k8s/overlays/eks' : 'infra/deploy/k8s/overlays/local'
-                    env.MODULE_LIST = params.MODULES.split(',').collect { it.trim() }.findAll { it }.join(' ')
+                    def modules = params.MODULES.split(',').collect { it.trim() }.findAll { it }
+                    if (modules.contains('emr-app') && modules.size() > 1) {
+                        error('emr-app에는 네 모듈이 모두 들어 있어 함께 배포하면 예약 작업이 두 번 돕니다. emr-app만 적거나 emr-app을 빼 주세요.')
+                    }
+                    def overlay = (modules == ['emr-app'] ? 'app-' : '') + (params.DEPLOY_TARGET == 'eks' ? 'eks' : 'local')
+                    env.OVERLAY = "infra/deploy/k8s/overlays/${overlay}"
+                    env.MODULE_LIST = modules.join(' ')
                     echo "이미지 태그: ${env.IMAGE_TAG}, 모듈: ${env.MODULE_LIST}"
                 }
             }
@@ -141,18 +146,16 @@ pipeline {
             when { expression { params.DEPLOY_MODE == 'push' } }
             steps {
                 script {
+                    def rivals = env.MODULE_LIST == 'emr-app' ? 'emr-clinical emr-finance emr-support emr-fhir' : 'emr-app'
+                    runKubectl("""
+                        running="\$(kubectl -n "\$NAMESPACE" get deployment ${rivals} --ignore-not-found -o name)"
+                        if [ -n "\$running" ]; then
+                          echo "함께 띄우면 예약 작업이 두 번 돕니다. 먼저 내려 주세요: \$running"
+                          exit 1
+                        fi
+                    """)
                     env.DEPLOY_STARTED = 'true'
-                    runKubectl('kubectl apply -k "$OVERLAY"')
-                    env.MODULE_LIST.split(' ').each { module ->
-                        runKubectl("""
-                            kubectl -n "\$NAMESPACE" set image deployment/${module} ${module}="\${IMAGE_PREFIX}health-mr-${module}:\${IMAGE_TAG}"
-                        """)
-                    }
-                    env.MODULE_LIST.split(' ').each { module ->
-                        runKubectl("""
-                            kubectl -n "\$NAMESPACE" rollout status deployment/${module} --timeout=300s
-                        """)
-                    }
+                    runKubectl('bash infra/deploy/k8s/scripts/release.sh deploy')
                 }
             }
         }
@@ -163,7 +166,7 @@ pipeline {
                 withCredentials([usernamePassword(credentialsId: 'github-gitops-token', usernameVariable: 'GIT_USER', passwordVariable: 'GIT_TOKEN')]) {
                     sh '''
                         set +x
-                        file=infra/deploy/k8s/overlays/eks/kustomization.yaml
+                        file="$OVERLAY/kustomization.yaml"
                         for module in $MODULE_LIST; do
                           sed -i -E "s#(newName: ).*health-mr-${module}\\$#\\1${ECR_REGISTRY}/health-mr-${module}#" "$file"
                         done
@@ -177,7 +180,7 @@ pipeline {
                         git push "$remote" "HEAD:${BRANCH_NAME:-$branch}"
                     '''
                 }
-                echo 'ArgoCD 화면에서 health-mr-prod 가 OutOfSync로 바뀌면 승인자가 Sync를 누릅니다.'
+                echo "ArgoCD 화면에서 ${env.MODULE_LIST == 'emr-app' ? 'health-mr-app-prod' : 'health-mr-prod'} 가 OutOfSync로 바뀌면 승인자가 Sync를 누릅니다."
             }
         }
     }
@@ -188,17 +191,23 @@ pipeline {
         }
         failure {
             script {
+                def rollback = ''
                 if (params.DEPLOY_MODE == 'push' && env.DEPLOY_STARTED == 'true') {
-                    echo '배포가 실패해서 이전 버전으로 되돌립니다.'
-                    env.MODULE_LIST.split(' ').each { module ->
-                        runKubectl("kubectl -n \"\$NAMESPACE\" rollout undo deployment/${module} || true")
+                    echo '배포가 실패해서 배포 전 버전으로 되돌립니다.'
+                    try {
+                        runKubectl('code=0; bash infra/deploy/k8s/scripts/release.sh rollback || code=$?; echo "$code" > "$WORKSPACE/.release-result"; [ "$code" = 0 ] || [ "$code" = 3 ]')
+                        rollback = readFile("${env.WORKSPACE}/.release-result").trim() == '3'
+                            ? '\n되돌리기: 적용하기 전에 멈춰 바뀐 것이 없습니다'
+                            : '\n되돌리기: 배포 전 버전이 다시 뜬 것까지 확인했습니다'
+                    } catch (ignored) {
+                        rollback = '\n되돌리기: 실패했습니다. 지금 바로 직접 확인해 주세요'
                     }
                 }
-                notifyTelegram("❌ Health_mr 배포 실패\n대상: ${params.DEPLOY_TARGET} (${params.DEPLOY_MODE})\n빌드: ${env.BUILD_URL ?: env.BUILD_TAG}")
+                notifyTelegram("❌ Health_mr 배포 실패\n대상: ${params.DEPLOY_TARGET} (${params.DEPLOY_MODE})\n빌드: ${env.BUILD_URL ?: env.BUILD_TAG}${rollback}")
             }
         }
-        always {
-            sh 'rm -rf "$WORKSPACE/.kube" "$WORKSPACE"/.config-* || true'
+        cleanup {
+            sh 'rm -rf "$WORKSPACE/.kube" "$WORKSPACE/.release" "$WORKSPACE/.release-result" "$WORKSPACE"/.config-* || true'
         }
     }
 }

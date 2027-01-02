@@ -1,0 +1,18 @@
+[apiDocumentIsNotServedOutsideDevelopment] 로컬이나 개발 환경이 아니면 켜기 값을 넣어도 API 문서와 문서 화면이 404 이다
+GET /api-docs	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+GET /api-docs.yaml	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+GET /api-docs/swagger-config	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+GET /swagger	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+GET /swagger-ui.html	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+GET /swagger-ui/index.html	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+GET /v3/api-docs	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+GET /v3/api-docs.yaml	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+GET /webjars/swagger-ui/index.html	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+
+[removedPathsWithValidTokensAreNotServed] 관리자와 직원과 의사 토큰으로 불러도 성공 응답과 평문과 암호문이 없고 세 역할 모두 404 이다
+POST /api/encryption/decrypt	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+POST /api/encryption/encrypt	404	NOT_FOUND	요청한 리소스를 찾을 수 없습니다.
+
+[removedPathsWithoutTokenAreRejected] 토큰 없이 부르면 두 경로 모두 인증 단계에서 막힌다
+POST /api/encryption/decrypt	401	UNAUTHORIZED	인증이 필요합니다.
+POST /api/encryption/encrypt	401	UNAUTHORIZED	인증이 필요합니다.

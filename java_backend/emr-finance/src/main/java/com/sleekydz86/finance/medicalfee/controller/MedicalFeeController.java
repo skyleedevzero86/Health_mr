@@ -13,6 +13,7 @@ import com.sleekydz86.finance.medicalfee.entity.MedicalFeeEntity;
 import com.sleekydz86.finance.medicalfee.repository.MedicalFeeRepository;
 import com.sleekydz86.finance.medicalfee.service.MedicalFeeService;
 import com.sleekydz86.finance.medicalfee.service.MedicalFeeStatisticsService;
+import com.sleekydz86.finance.payment.service.PaymentCoverageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -44,6 +45,7 @@ public class MedicalFeeController {
     private final MedicalFeeStatisticsService medicalFeeStatisticsService;
     private final ExcelExportService excelExportService;
     private final MedicalFeeRepository medicalFeeRepository;
+    private final PaymentCoverageService paymentCoverageService;
 
     @Operation(summary = "진료비 등록")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
@@ -108,23 +110,26 @@ public class MedicalFeeController {
                 "totalFee", totalFee));
     }
 
-    @Operation(summary = "진료비 수정")
+    @Operation(summary = "진료비 수정", description = "항목을 바꿔 급여 구분이 달라지면 시스템 관리자나 수납 정책 관리 권한이 있는 원무만 할 수 있고 변경 사유가 필요하다. "
+            + "단가를 직접 바꾸거나 직접 정한 단가가 있는 항목을 바꿀 때도 같다. 구분이 같은 다른 항목으로 바꿔 수가 기준의 단가가 들어가거나 수량만 바꿀 때는 사유가 필요 없다")
     @PutMapping("/{medicalFeeId}")
     @AuthRole({ "STAFF", "ADMIN" })
     public ResponseEntity<Map<String, Object>> updateMedicalFee(
             @PathVariable Long medicalFeeId,
             @Valid @RequestBody MedicalFeeUpdateRequest request) {
-        MedicalFeeResponse response = medicalFeeService.updateMedicalFee(medicalFeeId, request);
+        MedicalFeeResponse response = paymentCoverageService.changeFee(medicalFeeId, request);
         return ResponseEntity.ok(Map.of(
                 "message", "진료비 수정 성공",
                 "data", response));
     }
 
-    @Operation(summary = "진료비 삭제")
+    @Operation(summary = "진료비 삭제", description = "삭제 사유가 필요하고 지우기 전 항목과 금액과 급여 구분을 사유와 함께 감사 기록에 남긴다")
     @DeleteMapping("/{medicalFeeId}")
     @AuthRole({ "ADMIN" })
-    public ResponseEntity<Map<String, Object>> deleteMedicalFee(@PathVariable Long medicalFeeId) {
-        medicalFeeService.deleteMedicalFee(medicalFeeId);
+    public ResponseEntity<Map<String, Object>> deleteMedicalFee(
+            @PathVariable Long medicalFeeId,
+            @RequestParam(required = false) String reason) {
+        medicalFeeService.deleteMedicalFee(medicalFeeId, reason);
         return ResponseEntity.ok(Map.of(
                 "message", "진료비 삭제 성공"));
     }

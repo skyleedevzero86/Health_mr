@@ -24,6 +24,7 @@ public class Hl7v2InboundService {
     private final Hl7InboundMessageRepository repository;
     private final AuditService auditService;
     private final TransactionTemplate transactionTemplate;
+    private final List<Hl7v2AcceptedHandler> acceptedHandlers;
 
     public String receive(Long userId, String raw) {
         String institution = TenantContext.requireTenantId();
@@ -48,6 +49,8 @@ public class Hl7v2InboundService {
         try {
             transactionTemplate.executeWithoutResult(status -> {
                 repository.saveAndFlush(record);
+                Hl7v2Message message = Hl7v2Message.parse(raw);
+                acceptedHandlers.forEach(handler -> handler.accepted(record.getMessageId(), data, message));
                 auditService.logAuditRequired(userId, "HL7_RECEIVE", AUDIT_ENTITY, data.controlId(), null,
                         "type=ADT^" + data.eventType() + " institution=" + institution + " sha256=" + hash, null, null);
             });
@@ -61,11 +64,12 @@ public class Hl7v2InboundService {
     }
 
     private String replayOrConflict(Hl7InboundMessageEntity existing, String hash, String controlId, LocalDateTime now) {
-        if (existing.getPayloadSha256().equals(hash)) {
+        boolean elsewhere = acceptedHandlers.stream().anyMatch(handler -> handler.acceptedElsewhere(existing.getMessageId()));
+        if (!elsewhere && existing.getPayloadSha256().equals(hash)) {
             return existing.getAckMessage();
         }
         Hl7v2Exception conflict = new Hl7v2Exception(Hl7v2Exception.Kind.INVALID, "제어 번호 충돌",
-                List.of(new Hl7v2Error("DUPLICATE_ID_CONFLICT", "MSH", 10, "같은 제어 번호에 다른 내용")), controlId);
+                List.of(new Hl7v2Error("DUPLICATE_ID_CONFLICT", "MSH", 10, elsewhere ? "이미 다른 곳에서 받은 제어 번호" : "같은 제어 번호에 다른 내용")), controlId);
         return Hl7v2Ack.forFailure(conflict, newAckId(), now);
     }
 

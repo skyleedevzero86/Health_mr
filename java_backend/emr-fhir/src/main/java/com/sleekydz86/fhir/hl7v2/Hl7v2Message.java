@@ -138,11 +138,24 @@ public final class Hl7v2Message {
     }
 
     public String repetition(String field, int number) {
-        String[] parts = field.split(java.util.regex.Pattern.quote(String.valueOf(repetitionSeparator)), -1);
-        if (number < 1 || number > parts.length) {
+        List<String> parts = repetitions(field);
+        if (number < 1 || number > parts.size()) {
             return "";
         }
-        return parts[number - 1];
+        return parts.get(number - 1);
+    }
+
+    public List<String> repetitions(String field) {
+        return List.of(field.split(java.util.regex.Pattern.quote(String.valueOf(repetitionSeparator)), -1));
+    }
+
+    public String namespace(String raw) {
+        int end = raw.indexOf(subcomponentSeparator);
+        return end < 0 ? raw : raw.substring(0, end);
+    }
+
+    public boolean plain(String raw) {
+        return raw.indexOf(escapeChar) < 0 && raw.indexOf(subcomponentSeparator) < 0;
     }
 
     public String text(String raw) {

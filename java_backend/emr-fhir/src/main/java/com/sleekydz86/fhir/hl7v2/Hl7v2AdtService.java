@@ -39,7 +39,7 @@ public class Hl7v2AdtService {
         }
     }
 
-    static String toHl7Gender(String gender) {
+    public static String toHl7Gender(String gender) {
         if (gender == null) {
             return "U";
         }

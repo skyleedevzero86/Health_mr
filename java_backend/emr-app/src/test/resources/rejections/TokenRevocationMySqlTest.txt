@@ -1,0 +1,240 @@
+[activationIsNotApproval] 역할이 적혀 있어도 승인 대기인 계정은 사용 시작으로 열리지 않는다
+POST /api/users/{userId}/activate	400	BUSINESS_ERROR	승인 대기 중인 직원은 먼저 승인해 주세요.
+
+[approvalChecksDepartmentsAgain] 승인과 부서 변경은 직원이 속하는 병원마다 부서를 쓰는지 확인하고 쓰는 부서로 바꾸면 승인된다
+POST /api/users/approved/role	400	BUSINESS_ERROR	T001 병원에서 쓰지 않는 부서입니다. 우리 병원 부서에서 먼저 켜거나 다른 부서로 바꿔 주세요.
+POST /api/users/approved/role	400	BUSINESS_ERROR	T002 병원에서 쓰지 않는 부서입니다. 우리 병원 부서에서 먼저 켜거나 다른 부서로 바꿔 주세요.
+PUT /api/users/{userId}/department	400	BUSINESS_ERROR	T002 병원에서 쓰지 않는 부서입니다. 우리 병원 부서에서 먼저 켜거나 다른 부서로 바꿔 주세요.
+
+[approvalNeedsDepartment] 부서가 없는 대기 직원은 승인되지 않고 우리 병원 부서를 정한 뒤에 승인된다
+POST /api/users/approved/role	400	BUSINESS_ERROR	부서가 정해지지 않은 직원은 승인할 수 없습니다. 부서를 먼저 정해 주세요.
+
+[approvalNeedsInstitution] 소속 병원이 없는 승인은 거절되어 대기로 남고 시스템 관리자 역할만 병원 없이 승인된다
+POST /api/users/approved/role	400	BUSINESS_ERROR	소속 병원을 하나 이상 선택해 주세요. 병원 없이 승인할 수 있는 역할은 시스템 관리자뿐입니다.
+POST /api/users/approved/role	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [institutionCodes[0]]
+
+[approvalRacesLeaveOneResult] 같은 직원을 동시에 승인하면 한 번만 되고 승인과 취소가 겹쳐도 취소한 계정이 열리지 않는다
+POST /api/users/approved/role	400	BUSINESS_ERROR	승인 대기 중인 직원만 승인할 수 있습니다. 목록을 새로 고쳐 확인해 주세요.
+
+[assignmentAndClosingWaitForEachOther] 부서를 끄는 처리가 먼저 잠그면 배정은 끝나기를 기다렸다가 거절되고 배정이 먼저 잠그면 끄는 쪽이 기다린다
+POST /api/auth/register	400	BUSINESS_ERROR	초대받은 병원에서 쓰는 부서만 고를 수 있습니다.
+POST /api/users	400	BUSINESS_ERROR	우리 병원에서 쓰는 부서만 고를 수 있습니다. 우리 병원 부서에서 먼저 켜 주세요.
+POST /api/users/approved/role	400	BUSINESS_ERROR	T001 병원에서 쓰지 않는 부서입니다. 우리 병원 부서에서 먼저 켜거나 다른 부서로 바꿔 주세요.
+PUT /api/users/{userId}/department	400	BUSINESS_ERROR	T001 병원에서 쓰지 않는 부서입니다. 우리 병원 부서에서 먼저 켜거나 다른 부서로 바꿔 주세요.
+
+[assignmentsNeverLandOnClosedDepartment] 가입과 승인과 직접 등록과 부서 변경을 부서 끄기와 함께 열 번씩 겹쳐도 교착이 없고 끈 뒤에 배정된 직원이 없다
+? POST /api/auth/register	400	BUSINESS_ERROR	초대받은 병원에서 쓰는 부서만 고를 수 있습니다.
+? POST /api/users	400	BUSINESS_ERROR	우리 병원에서 쓰는 부서만 고를 수 있습니다. 우리 병원 부서에서 먼저 켜 주세요.
+? POST /api/users/approved/role	400	BUSINESS_ERROR	T001 병원에서 쓰지 않는 부서입니다. 우리 병원 부서에서 먼저 켜거나 다른 부서로 바꿔 주세요.
+? PUT /api/users/{userId}/department	400	BUSINESS_ERROR	T001 병원에서 쓰지 않는 부서입니다. 우리 병원 부서에서 먼저 켜거나 다른 부서로 바꿔 주세요.
+
+[cancelledInviteStopsAtOnceAndStatesAreDistinct] 취소한 초대코드는 바로 쓸 수 없고 목록에는 사용 가능과 사용 완료와 취소와 만료가 처리한 사람과 시각과 사유와 함께 나뉜다
+POST /api/auth/invite/check	400	BUSINESS_ERROR	초대코드가 맞지 않거나 시간이 지났거나 이미 쓰였습니다. 병원 관리자에게 새 코드를 요청해 주세요.
+POST /api/auth/invite/email-code	400	BUSINESS_ERROR	초대코드가 맞지 않거나 시간이 지났거나 이미 쓰였습니다. 병원 관리자에게 새 코드를 요청해 주세요.
+POST /api/auth/register	400	BUSINESS_ERROR	초대코드가 맞지 않거나 시간이 지났거나 이미 쓰였습니다. 병원 관리자에게 새 코드를 요청해 주세요.
+POST /api/staff-invites/{inviteId}/cancel	400	BUSINESS_ERROR	지금 취소할 수 없는 초대코드입니다. 이미 쓰였거나 취소됐거나 시간이 지났거나 가입 처리 중일 수 있으니 잠시 뒤 목록에서 다시 확인해 주세요.
+POST /api/staff-invites/{inviteId}/cancel	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [reason]
+
+[closedAccountsCannotChangeEmail] 퇴직했거나 정지된 계정은 남은 로그인으로 코드를 받거나 이메일을 바꿀 수 없다
+POST /api/users/me/email-code	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+PUT /api/users/{번호}	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+
+[closedAccountsCannotReset] 퇴직했거나 정지됐거나 승인 전인 계정에는 메일을 보내지 않고 전에 받은 코드로도 바꿀 수 없다
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+
+[codeIsUsedOnceEvenAtTheSameTime] 같은 인증 코드를 동시에 여러 번 보내도 한 번만 바뀐다
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+
+[correctPasswordClearsCount] 네 번 틀린 뒤 맞으면 로그인되고 횟수는 처음부터 다시 센다
+POST /api/auth/login	401	UNAUTHORIZED	비밀번호가 일치하지 않습니다.
+
+[departmentsAreManagedPerHospital] 부서는 병원마다 따로 켜고 끄며 끈 부서로는 가입할 수 없고 이미 있는 직원의 부서는 바뀌지 않는다
+POST /api/auth/register	400	BUSINESS_ERROR	초대받은 병원에서 쓰는 부서만 고를 수 있습니다.
+POST /api/staff-invites	400	BUSINESS_ERROR	우리 병원에서 쓰는 부서를 먼저 정해 주세요.
+PUT /api/institution-departments/{departmentId}	404	NOT_FOUND	부서를 찾을 수 없습니다.
+
+[directAssignmentUsesOnlyHospitalDepartments] 직접 등록과 부서 변경은 우리 병원이 쓰는 부서로만 되고 원무는 전처럼 직원을 등록하지 못하며 부서를 바꾸지 않는 수정은 끈 부서의 직원도 된다
+POST /api/users	400	BUSINESS_ERROR	우리 병원에서 쓰는 부서만 고를 수 있습니다. 우리 병원 부서에서 먼저 켜 주세요.
+POST /api/users	403	본문 없음	권한이 없습니다.
+PUT /api/users/{userId}/department	400	BUSINESS_ERROR	T001 병원에서 쓰지 않는 부서입니다. 우리 병원 부서에서 먼저 켜거나 다른 부서로 바꿔 주세요.
+
+[directRegistrationCannotSkipApproval] 승인 대기가 아닌 역할로 직원을 등록하면 400 이고 계정과 근무 이력과 기록이 하나도 남지 않는다
+POST /api/users	400	BUSINESS_ERROR	직원은 승인 대기로만 등록할 수 있습니다. 역할은 승인할 때 정해 주세요.
+
+[earlierResetCodeDiesWithTheEmail] 이메일을 바꾸기 전에 받은 재설정 코드는 Redis 에 남아 있어도 옛 이메일로도 새 이메일로도 쓸 수 없다
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+
+[emailChangeIsUndoneWithoutRecord] 변경 기록을 남기지 못하면 이메일과 함께 고친 이름도 되돌아간다
+PUT /api/users/{userId}	500	INTERNAL_SERVER_ERROR	서버 내부 오류가 발생했습니다.
+
+[emailChangeLeavesNoSecretInLogs] 이메일을 바꾸는 동안 로그와 변경 기록에 비밀번호와 인증 코드와 이메일이 남지 않는다
+POST /api/users/me/email-code	400	BUSINESS_ERROR	비밀번호가 일치하지 않습니다.
+POST /api/users/me/email-code	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [email]
+PUT /api/users/{userId}	400	BUSINESS_ERROR	비밀번호가 일치하지 않습니다.
+
+[emailCodeCannotBeGuessed] 이메일 변경 코드도 다섯 번 틀리면 맞는 코드를 넣어도 바뀌지 않는다
+PUT /api/users/{userId}	400	BUSINESS_ERROR	인증 코드가 맞지 않거나 시간이 지났습니다. 코드를 다시 받아 주세요.
+
+[expiredCodeIsRefused] 유효 시간이 지난 인증 코드로는 비밀번호를 바꿀 수 없다
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+
+[failedSignUpGivesTheInviteBack] 가입 저장이 실패하면 직원은 남지 않고 초대코드는 되살아나 다시 가입할 수 있다
+POST /api/auth/register	500	INTERNAL_SERVER_ERROR	서버 내부 오류가 발생했습니다.
+
+[invitedStaffSignsUpAndWaitsForApproval] 초대코드로 그 병원과 열린 부서만 보고 이메일을 확인해 가입하면 승인 대기가 되고 승인받은 뒤에 로그인한다
+POST /api/auth/login	401	UNAUTHORIZED	관리자 승인 대기 중인 계정입니다.
+
+[legacyTokensAreRefused] 로그인 번호가 없는 이전 토큰은 기록이 없어도 통과하지 못하고 갱신도 되지 않는다
+GET /api/patient	401	TOKEN_RELOGIN_REQUIRED	로그인 방식이 바뀌었습니다. 다시 로그인해 주세요.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[loginRacingWithPasswordChangeIsRevoked] 옛 비밀번호를 확인한 뒤 로그인이 끝나기 전에 비밀번호가 바뀌면 그 로그인은 쓸 수 없다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+
+[logoutAfterRefreshRevokesOlderAccessToken] 갱신한 뒤 로그아웃하면 갱신 전에 받은 액세스 토큰도 함께 막힌다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+
+[logoutDuringRedisOutageSurvivesRecovery] Redis 가 끊긴 동안 로그아웃하면 DB 에 남아 끊긴 동안에도 되살아난 뒤에도 액세스 토큰과 갱신 토큰이 모두 거절된다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+POST /api/auth/refresh	503	TOKEN_CHECK_UNAVAILABLE	로그인 상태를 잠시 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요.
+
+[logoutDuringTotalOutageIsFinishedLater] Redis 와 DB 가 모두 끊긴 동안의 로그아웃은 실패로 답하고 DB 가 돌아오면 요청이 더 없어도 그 로그인을 폐기한다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/auth/logout	503	TOKEN_CHECK_UNAVAILABLE	로그인 상태를 잠시 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[logoutRevokesOnlyThatLogin] 로그아웃하면 그 로그인만 막히고 같은 직원의 다른 로그인은 그대로 쓰며 토큰 원문은 표에 없다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[missingPasswordIsNotCountedAsFailedLogin] 비밀번호를 보내지 않은 이메일 변경은 거절하되 로그인 실패로 세지 않고 관리자도 자기 이메일은 같은 확인을 거친다
+PUT /api/users/{userId}	400	BUSINESS_ERROR	이메일을 바꾸려면 내정보 변경하기에서 지금 비밀번호와 새 이메일로 받은 인증 코드를 입력해 주세요.
+
+[newHospitalOpensDepartmentsFirst] 부서가 없는 새 병원은 직원 등록이 거절되고 부서를 켠 뒤에는 등록과 승인이 된다
+POST /api/users	400	BUSINESS_ERROR	우리 병원에서 쓰는 부서만 고를 수 있습니다. 우리 병원 부서에서 먼저 켜 주세요.
+
+[oneInviteAdmitsOnePerson] 같은 초대코드로 여덟 명이 한꺼번에 가입해도 한 명만 가입된다
+POST /api/auth/register	400	BUSINESS_ERROR	초대코드가 맞지 않거나 시간이 지났거나 이미 쓰였습니다. 병원 관리자에게 새 코드를 요청해 주세요.
+
+[onlyStaffManagersIssueInvites] 초대코드 발급과 목록과 취소와 사용 부서 관리는 시스템 관리자와 직원 관리 권한이 있는 원무만 할 수 있다
+GET /api/institution-departments	401	UNAUTHORIZED	인증이 필요합니다.
+GET /api/institution-departments	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/institution-departments	403	본문 없음	권한이 없습니다.
+GET /api/staff-invites	401	UNAUTHORIZED	인증이 필요합니다.
+GET /api/staff-invites	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+GET /api/staff-invites	403	본문 없음	권한이 없습니다.
+POST /api/staff-invites	401	UNAUTHORIZED	인증이 필요합니다.
+POST /api/staff-invites	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+POST /api/staff-invites	403	본문 없음	권한이 없습니다.
+POST /api/staff-invites/{inviteId}/cancel	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+POST /api/staff-invites/{inviteId}/cancel	403	본문 없음	권한이 없습니다.
+POST /api/staff-invites/{긴 값}/cancel	401	UNAUTHORIZED	인증이 필요합니다.
+PUT /api/institution-departments/{departmentId}	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+PUT /api/institution-departments/{departmentId}	403	본문 없음	권한이 없습니다.
+PUT /api/institution-departments/{번호}	401	UNAUTHORIZED	인증이 필요합니다.
+
+[otherAccountChangesRevokeLogins] 비밀번호 초기화와 역할 변경과 병원 사용 중지도 Redis 가 끊긴 채로 그전 로그인을 모두 막는다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+GET /api/patient	403	ACCESS_FORBIDDEN	현재 기관이 확인되지 않아 기관 자료에 접근할 수 없습니다.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[otherHospitalsInviteCannotBeManaged] 다른 병원에서 발급한 초대코드는 목록에 보이지 않고 번호를 알아도 취소할 수 없다
+POST /api/staff-invites/{inviteId}/cancel	404	NOT_FOUND	초대코드를 찾을 수 없습니다.
+
+[ownEmailChangeIsRefused] 비밀번호가 틀리거나 없고 코드가 틀리거나 없거나 다른 이메일로 받은 것이면 이메일도 함께 보낸 이름도 바뀌지 않는다
+POST /api/users/me/email-code	400	BUSINESS_ERROR	비밀번호가 일치하지 않습니다.
+POST /api/users/me/email-code	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [currentPassword]
+PUT /api/users/{userId}	400	BUSINESS_ERROR	비밀번호가 일치하지 않습니다.
+PUT /api/users/{userId}	400	BUSINESS_ERROR	이메일을 바꾸려면 내정보 변경하기에서 지금 비밀번호와 새 이메일로 받은 인증 코드를 입력해 주세요.
+PUT /api/users/{userId}	400	BUSINESS_ERROR	인증 코드가 맞지 않거나 시간이 지났습니다. 코드를 다시 받아 주세요.
+
+[ownEmailChangesWithPasswordAndCode] 지금 비밀번호와 새 이메일로 받은 코드가 모두 맞아야 내 이메일이 바뀌고 그 뒤에는 새 이메일로만 재설정할 수 있다
+PUT /api/users/{userId}	400	BUSINESS_ERROR	인증 코드가 맞지 않거나 시간이 지났습니다. 코드를 다시 받아 주세요.
+
+[parallelWrongPasswordsAreCountedOnce] 틀린 비밀번호 서른 번이 한꺼번에 와도 비밀번호 확인은 다섯 번까지만 하고 대소문자를 바꿔도 횟수를 나누지 못한다
+POST /api/auth/login	401	UNAUTHORIZED	계정이 잠겼습니다. 잠시 후 다시 시도해주세요.
+POST /api/auth/login	401	UNAUTHORIZED	비밀번호가 일치하지 않습니다.
+
+[passwordIsResetByMailWithoutLogin] 로그인하지 않고 메일로 받은 인증 코드로 비밀번호를 바꾸면 옛 로그인은 끊기고 새 비밀번호로 로그인하며 코드는 다시 쓸 수 없다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[reactivationDoesNotReviveOldLogin] 정지했다가 다시 사용하게 해도 정지 전 로그인은 살아나지 않는다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[redisOutageDoesNotTellWhoIsRegistered] Redis 가 끊겨도 맞는 요청과 틀린 요청의 응답이 같아 가입 여부가 드러나지 않는다
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+
+[refreshRacingWithPasswordChangeIsRevoked] 갱신하는 도중에 비밀번호가 바뀌면 그 뒤에 발급된 토큰도 쓸 수 없다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[registrationAndApprovalStayInsideHospital] 권한이 없거나 다른 병원이면 등록도 승인도 되지 않는다
+POST /api/users	400	BUSINESS_ERROR	선택한 병원의 직원만 등록할 수 있습니다.
+POST /api/users	403	본문 없음	권한이 없습니다.
+POST /api/users/approved/role	403	ACCESS_FORBIDDEN	이 작업을 할 권한이 없습니다.
+POST /api/users/approved/role	404	NOT_FOUND	사용자를 찾을 수 없습니다. ID: {번호}
+
+[registrationWaitsUntilApproved] 직원 등록은 늘 승인 대기로 남아 로그인하지 못하고 승인해야 역할과 소속과 상태가 함께 정해진다
+POST /api/auth/login	401	UNAUTHORIZED	관리자 승인 대기 중인 계정입니다.
+POST /api/users/{userId}/activate	400	BUSINESS_ERROR	승인 대기 중인 직원은 먼저 승인해 주세요.
+
+[resetCodeCannotBeGuessed] 인증 코드를 다섯 번 틀리면 맞는 코드를 넣어도 비밀번호가 바뀌지 않는다
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+
+[resetLeavesNoSecretInLogs] 재설정하는 동안 로그와 변경 기록에 이메일과 인증 코드와 비밀번호가 남지 않는다
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+POST /api/auth/password/reset-request	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [email]
+
+[resetRequestDoesNotTellWhoIsRegistered] 없는 아이디와 다른 이메일과 정지된 계정도 맞는 요청과 같은 응답을 받고 메일은 보내지 않는다
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+
+[rightCodeNeedsRightEmailAndActiveAccount] 맞는 인증 코드라도 이메일이 다르거나 그 사이에 정지된 계정이면 비밀번호가 바뀌지 않는다
+POST /api/auth/password/reset	401	UNAUTHORIZED	유효하지 않은 인증 코드입니다.
+
+[sameDepartmentIsMappedOnce] 같은 부서를 여덟 번 동시에 켜도 병원과 부서의 줄은 하나이고 서버 오류가 나지 않는다
+? PUT /api/institution-departments/{departmentId}	409	DUPLICATE_ERROR	중복된 데이터입니다.
+
+[signUpAndCancelNeverBothSucceed] 가입과 취소가 동시에 와도 둘 중 하나만 되고 결과와 기록이 어긋나지 않는다
+? POST /api/auth/register	400	BUSINESS_ERROR	초대코드가 맞지 않거나 시간이 지났거나 이미 쓰였습니다. 병원 관리자에게 새 코드를 요청해 주세요.
+? POST /api/staff-invites/{inviteId}/cancel	400	BUSINESS_ERROR	지금 취소할 수 없는 초대코드입니다. 이미 쓰였거나 취소됐거나 시간이 지났거나 가입 처리 중일 수 있으니 잠시 뒤 목록에서 다시 확인해 주세요.
+
+[signUpNeedsTheConfirmedEmailAndAnActiveHospital] 코드를 받은 이메일이 아니거나 병원 사용이 중지됐으면 가입할 수 없고 잘못된 이메일 형식과 1분 안의 재요청은 메일을 보내지 않는다
+POST /api/auth/invite/email-code	400	BUSINESS_ERROR	인증 코드를 지금 보낼 수 없습니다. 1분 뒤 다시 시도해 주세요.
+POST /api/auth/invite/email-code	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [email]
+POST /api/auth/register	400	BUSINESS_ERROR	인증 코드가 맞지 않거나 시간이 지났습니다. 코드를 다시 받아 주세요.
+POST /api/auth/register	404	NOT_FOUND	존재하지 않거나 비활성화된 기관입니다.
+
+[suspendedAttemptsAreNotCounted] 정지된 직원이 맞는 비밀번호로 여러 번 시도해도 실패 횟수로 세지 않아 해제 뒤 바로 로그인된다
+POST /api/auth/login	401	UNAUTHORIZED	정지된 계정입니다. 시스템 운영자에게 연락해 주세요.
+
+[suspensionDuringRedisOutageRevokesEveryLogin] Redis 가 끊긴 동안에도 직원 정지가 저장되고 그 직원의 모든 로그인이 되살아난 뒤까지 거절된다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+POST /api/auth/refresh	401	UNAUTHORIZED	유효하지 않은 리프레시 토큰입니다.
+
+[switchRacingWithPasswordChangeIsRevoked] 관리자가 병원을 바꾸는 도중에 비밀번호가 바뀌면 바꾼 뒤 받은 토큰도 쓸 수 없다
+GET /api/patient	401	TOKEN_REVOKED	로그아웃했거나 사용이 중지된 로그인입니다. 다시 로그인해 주세요.
+
+[unfinishedAttemptsExpire] 로그인 처리가 끝맺지 못하고 끊겨도 30초 안에 자리가 비고 진행 중인 로그인은 실패로 세지 않는다
+POST /api/auth/login	401	UNAUTHORIZED	비밀번호가 일치하지 않습니다.
+
+[unknownRevocationIsServiceUnavailable] 폐기 확인도 되지 않으면 401 이 아니라 503 과 다시 시도할 시간을 주고 환자 정보는 주지 않는다
+GET /api/patient	503	TOKEN_CHECK_UNAVAILABLE	로그인 상태를 잠시 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요.
+POST /api/auth/refresh	503	TOKEN_CHECK_UNAVAILABLE	로그인 상태를 잠시 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요.
+
+[unrecordedRevocationIsNotSuccess] DB 에 폐기를 적지 못하면 로그아웃과 직원 정지는 성공으로 답하지 않고 정지도 저장되지 않는다
+POST /api/auth/logout	500	INTERNAL_SERVER_ERROR	서버 내부 오류가 발생했습니다.
+POST /api/users/{userId}/deactivate	500	INTERNAL_SERVER_ERROR	서버 내부 오류가 발생했습니다.
+
+[unusableInviteOpensNothing] 초대코드가 틀리거나 이미 쓰였거나 시간이 지났으면 병원 정보와 인증 메일과 가입이 모두 거절된다
+POST /api/auth/invite/check	400	BUSINESS_ERROR	초대코드가 맞지 않거나 시간이 지났거나 이미 쓰였습니다. 병원 관리자에게 새 코드를 요청해 주세요.
+POST /api/auth/invite/email-code	400	BUSINESS_ERROR	초대코드가 맞지 않거나 시간이 지났거나 이미 쓰였습니다. 병원 관리자에게 새 코드를 요청해 주세요.
+POST /api/auth/register	400	BUSINESS_ERROR	초대코드가 맞지 않거나 시간이 지났거나 이미 쓰였습니다. 병원 관리자에게 새 코드를 요청해 주세요.
+
+[wrongTargetIsRefusedAndInviteSurvives] 다른 병원이나 열리지 않은 부서나 틀린 인증 코드로는 가입할 수 없고 초대코드는 그대로 남아 바로잡아 가입할 수 있다
+POST /api/auth/register	400	BUSINESS_ERROR	인증 코드가 맞지 않거나 시간이 지났습니다. 코드를 다시 받아 주세요.
+POST /api/auth/register	400	BUSINESS_ERROR	초대받은 병원에만 가입할 수 있습니다.
+POST /api/auth/register	400	BUSINESS_ERROR	초대받은 병원에서 쓰는 부서만 고를 수 있습니다.

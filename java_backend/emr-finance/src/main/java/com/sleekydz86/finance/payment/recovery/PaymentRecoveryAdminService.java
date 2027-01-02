@@ -97,8 +97,13 @@ public class PaymentRecoveryAdminService {
     private void audit(Long userId, Long treatmentId, String result, String outcome) {
         Map<String, Object> after = new LinkedHashMap<>();
         after.put("result", result);
-        auditService.logAudit(userId, "PAYMENT_RECOVERY_RETRY", "Treatment", String.valueOf(treatmentId),
-                null, after, null, null, outcome);
+        try {
+            auditService.logAudit(userId, "PAYMENT_RECOVERY_RETRY", "Treatment", String.valueOf(treatmentId),
+                    null, after, null, null, outcome);
+        } catch (RuntimeException e) {
+            log.error("수동 재처리의 감사 기록을 남기지 못했고 처리 결과는 그대로 답합니다. TreatmentId={} 까닭={}", treatmentId,
+                    e.getClass().getSimpleName());
+        }
     }
 
     public enum RetryOutcome {

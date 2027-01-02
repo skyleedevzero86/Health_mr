@@ -14,6 +14,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import org.hibernate.annotations.ColumnDefault;
+
 import java.time.LocalDateTime;
 
 @Entity(name = "Treatments")
@@ -69,6 +71,13 @@ public class TreatmentEntity extends BaseEntity {
     @Column(name = "treatment_dept", length = 100)
     private String treatmentDept;
 
+    @Column(name = "cancel_reason", length = 200)
+    private String cancelReason;
+
+    @Column(name = "revision_no", nullable = false)
+    @ColumnDefault("0")
+    private int revisionNo;
+
     @Builder
     private TreatmentEntity(
             Long treatmentId,
@@ -109,6 +118,7 @@ public class TreatmentEntity extends BaseEntity {
         if (doctor != null) {
             this.treatmentDoc = doctor;
         }
+        this.revisionNo++;
     }
 
     public void callPatient() {
@@ -141,6 +151,7 @@ public class TreatmentEntity extends BaseEntity {
         }
         this.treatmentStatus = TreatmentStatus.COMPLETED;
         this.treatmentEndTime = LocalDateTime.now();
+        this.revisionNo++;
         if (comment != null && !comment.isBlank()) {
             this.treatmentComment = comment;
         }
@@ -154,8 +165,7 @@ public class TreatmentEntity extends BaseEntity {
             throw new IllegalStateException("이미 취소된 진료입니다.");
         }
         this.treatmentStatus = TreatmentStatus.CANCELLED;
-        if (reason != null && !reason.isBlank()) {
-            this.treatmentComment = reason;
-        }
+        this.cancelReason = reason;
+        this.revisionNo++;
     }
 }

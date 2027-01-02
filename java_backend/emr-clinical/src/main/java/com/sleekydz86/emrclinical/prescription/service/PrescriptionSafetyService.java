@@ -67,7 +67,7 @@ public class PrescriptionSafetyService {
         }
     }
 
-    private ContraindicationCheckResult checkContraindications(List<String> drugCodes) {
+    public ContraindicationCheckResult checkContraindications(List<String> drugCodes) {
         if (!durCheckEnabled || drugCodes == null) {
             return ContraindicationCheckResult.skipped();
         }

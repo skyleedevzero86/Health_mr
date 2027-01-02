@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.prescription.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -50,10 +51,12 @@ public class AdministrativeActionResponse {
         private List<AdministrativeActionItemResponse> items;
     }
 
+    @JsonIgnore
     public boolean isSuccess() {
         return header != null && "00".equals(header.getResultCode());
     }
 
+    @JsonIgnore
     public List<AdministrativeActionItemResponse> getItems() {
         return body != null && body.getItems() != null ? body.getItems() : List.of();
     }

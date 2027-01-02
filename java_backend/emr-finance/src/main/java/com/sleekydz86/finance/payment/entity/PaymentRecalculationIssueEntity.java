@@ -65,14 +65,30 @@ public class PaymentRecalculationIssueEntity {
         fail(reason);
     }
 
+    public static PaymentRecalculationIssueEntity feeChanged(String institutionCode, Long paymentId, Long treatmentId) {
+        PaymentRecalculationIssueEntity issue = new PaymentRecalculationIssueEntity(institutionCode, paymentId, treatmentId,
+                RecalculationIssueReason.FEE_CHANGED);
+        issue.failureCount = 0;
+        return issue;
+    }
+
     public void fail(RecalculationIssueReason reason) {
+        waitFor(reason);
+        this.failureCount++;
+    }
+
+    public void waitFor(RecalculationIssueReason reason) {
         boolean keepsQualificationWait = this.reason == RecalculationIssueReason.QUALIFICATION_FAILED
-                && reason == RecalculationIssueReason.PROCESSING_FAILED;
+                && (reason == RecalculationIssueReason.PROCESSING_FAILED
+                || reason == RecalculationIssueReason.FEE_CHANGED && this.status == RecalculationIssueStatus.PENDING);
         this.reason = keepsQualificationWait ? this.reason : reason;
         this.status = RecalculationIssueStatus.PENDING;
-        this.failureCount++;
         this.updatedAt = LocalDateTime.now();
         this.resolvedAt = null;
+    }
+
+    public boolean isOnlyFeeChangeMark() {
+        return this.reason == RecalculationIssueReason.FEE_CHANGED && this.failureCount == 0;
     }
 
     public void resolve() {

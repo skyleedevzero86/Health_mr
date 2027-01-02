@@ -23,6 +23,10 @@ public interface MedicalDocumentRepository extends JpaRepository<MedicalDocument
     Optional<MedicalDocumentEntity> lockForChange(@Param("documentId") Long documentId, @Param("inttCd") String inttCd,
                                                   @Param("status") DocumentStatus status);
 
+    @Query(value = "SELECT current_version FROM medical_documents WHERE document_id = :documentId AND intt_cd = :inttCd "
+            + "AND status = 'ACTIVE' FOR UPDATE", nativeQuery = true)
+    Optional<Integer> lockCurrentVersion(@Param("documentId") Long documentId, @Param("inttCd") String inttCd);
+
     Page<MedicalDocumentEntity> findByPatientNoAndInttCdAndStatusOrderByDocumentIdDesc(
             Long patientNo, String inttCd, DocumentStatus status, Pageable pageable);
 }

@@ -235,8 +235,8 @@ class PaymentQualificationRecoveryMySqlTest {
             setup.update("INSERT INTO finance_permission_grant (intt_cd, user_id, permission, active_marker, granted_by, granted_at, grant_reason) "
                     + "SELECT intt_cd, id, 'PAYMENT_COMPLETE', 1, id, NOW(6), '수납 담당' FROM `user` WHERE login_id IN ('pay-cashier', 'pay-other-cashier') "
                     + "UNION ALL SELECT intt_cd, id, 'CASH_COLLECT', 1, id, NOW(6), '수납 담당' FROM `user` WHERE login_id = 'pay-cashier'");
-            setup.update("INSERT INTO medical_type (medical_type_code, medical_type_name, medical_type_fee, is_active, intt_cd) "
-                    + "VALUES ('OUT-01', '외래 진찰', 50000, true, ?), ('OUT-02', '초음파 검사', 50000, true, ?)", HOME, HOME);
+            setup.update("INSERT INTO medical_type (medical_type_code, medical_type_name, medical_type_fee, is_active, intt_cd, coverage_kind) "
+                    + "VALUES ('OUT-01', '외래 진찰', 50000, true, ?, 'COVERED'), ('OUT-02', '초음파 검사', 50000, true, ?, 'COVERED')", HOME, HOME);
         }
     }
 
@@ -1332,7 +1332,7 @@ class PaymentQualificationRecoveryMySqlTest {
     }
 
     private int finishTreatment(Long treatment) throws Exception {
-        return post("/api/treatment/" + treatment + "/complete", doctor, "{\"comment\":\"완료\"}").statusCode();
+        return post("/api/treatment/" + treatment + "/complete", doctor, "{\"comment\":\"완료\",\"revisionNo\":0}").statusCode();
     }
 
     private int registerFee(Long treatment) throws Exception {

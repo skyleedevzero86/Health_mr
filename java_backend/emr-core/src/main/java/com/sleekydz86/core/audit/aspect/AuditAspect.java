@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
+import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -44,31 +45,49 @@ public class AuditAspect {
         }
 
         Object[] args = joinPoint.getArgs();
+        String firstName = "value";
         if (args.length > 0) {
             beforeData = args[0];
+            if (joinPoint.getSignature() instanceof MethodSignature method && method.getParameterNames() != null) {
+                firstName = method.getParameterNames()[0];
+            }
         }
 
         String entityType = joinPoint.getSignature().getDeclaringType().getSimpleName();
+        String action = auditLog.action().name();
+        Object result;
         try {
-            Object result = joinPoint.proceed();
-            String entityId = extractEntityId(beforeData, result);
-            scheduleSuccess(userId, auditLog.action().name(), entityType, entityId, beforeData, result, ipAddress, userAgent);
-            return result;
+            result = joinPoint.proceed();
         } catch (Throwable throwable) {
             if (userId != null) {
-                auditService.logAudit(
-                        userId,
-                        auditLog.action().name(),
-                        entityType,
-                        extractEntityId(beforeData, null),
-                        beforeData,
-                        throwable.getMessage(),
-                        ipAddress,
-                        userAgent,
-                        "FAIL"
-                );
+                String entityId = extractEntityId(beforeData, null);
+                Object before = snapshot(firstName, beforeData);
+                String requestIp = ipAddress;
+                String requestAgent = userAgent;
+                keepOutcome(() -> auditService.logAudit(userId, action, entityType, entityId, before,
+                        AuditSnapshot.failure(throwable), requestIp, requestAgent, "FAIL"));
             }
             throw throwable;
+        }
+        scheduleSuccess(userId, action, entityType, extractEntityId(beforeData, result), snapshot(firstName, beforeData),
+                snapshot("value", result), ipAddress, userAgent);
+        return result;
+    }
+
+    private Object snapshot(String name, Object value) {
+        try {
+            return AuditSnapshot.of(objectMapper, name, value);
+        } catch (RuntimeException e) {
+            auditService.countLostContent(value, e);
+            return null;
+        }
+    }
+
+    private void keepOutcome(Runnable record) {
+        try {
+            record.run();
+        } catch (RuntimeException e) {
+            log.error("감사 기록은 남기지 못했고 업무 결과는 그대로 답합니다. 까닭={}", e.getClass().getSimpleName());
         }
     }
 
@@ -77,16 +96,19 @@ public class AuditAspect {
         if (userId == null) {
             return;
         }
+        Runnable saving = () -> auditService.logAudit(userId, actionType, entityType, entityId, beforeData, afterData,
+                ipAddress, userAgent, "SUCCESS");
+        Runnable record = AuditLog.ActionType.READ.name().equals(actionType) ? saving : () -> keepOutcome(saving);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    auditService.logAudit(userId, actionType, entityType, entityId, beforeData, afterData, ipAddress, userAgent, "SUCCESS");
+                    record.run();
                 }
             });
             return;
         }
-        auditService.logAudit(userId, actionType, entityType, entityId, beforeData, afterData, ipAddress, userAgent, "SUCCESS");
+        record.run();
     }
 
     private Long resolveUserId() {

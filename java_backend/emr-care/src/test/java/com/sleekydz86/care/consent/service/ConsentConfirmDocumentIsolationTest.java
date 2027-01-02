@@ -12,7 +12,7 @@ import com.sleekydz86.care.document.entity.MedicalDocumentEntity;
 import com.sleekydz86.care.document.repository.DocumentVersionRepository;
 import com.sleekydz86.care.document.repository.MedicalDocumentRepository;
 import com.sleekydz86.care.document.service.DocumentService;
-import com.sleekydz86.care.document.storage.DocumentObjectStorage;
+import com.sleekydz86.core.file.storage.DocumentObjectStorage;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;
@@ -100,6 +100,10 @@ class ConsentConfirmDocumentIsolationTest {
         when(documentRepository.lockForChange(anyLong(), any(), any()))
                 .thenAnswer(invocation -> Optional.ofNullable(documents.get(invocation.<Long>getArgument(0)))
                         .filter(document -> document.getInttCd().equals(invocation.getArgument(1))));
+        when(documentRepository.lockCurrentVersion(anyLong(), any()))
+                .thenAnswer(invocation -> Optional.ofNullable(documents.get(invocation.<Long>getArgument(0)))
+                        .filter(document -> document.getInttCd().equals(invocation.getArgument(1)))
+                        .map(MedicalDocumentEntity::getCurrentVersion));
         DocumentVersionRepository versionRepository = mock(DocumentVersionRepository.class);
         when(versionRepository.save(any())).thenAnswer(invocation -> invocation.<DocumentVersionEntity>getArgument(0));
         PatientRepository patientRepository = mock(PatientRepository.class);

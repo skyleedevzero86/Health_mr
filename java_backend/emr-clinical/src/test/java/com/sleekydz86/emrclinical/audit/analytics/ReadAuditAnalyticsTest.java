@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical.audit.analytics;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
 import com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler;
 import com.sleekydz86.core.common.interceptor.AuthInterceptor;
@@ -86,6 +87,8 @@ class ReadAuditAnalyticsTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("VALIDATION_ERROR 시작일은 종료일보다 늦을 수 없습니다.");
         verify(repository, never()).findDaily(any(), any());
     }
 
@@ -158,6 +161,8 @@ class ReadAuditAnalyticsTest {
         assertThat(result).isEqualTo(allowed);
         if (!allowed) {
             assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                    .isEqualTo("본문 없음 권한이 없습니다.");
         }
     }
 }

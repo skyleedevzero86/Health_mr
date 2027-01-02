@@ -77,7 +77,8 @@ class CancelledTreatmentPrescriptionMySqlTest extends ConsistencyMySqlTestSuppor
         prescriptionService.prescribePrescription(prescriptionId);
         TreatmentCompleteRequest complete = new TreatmentCompleteRequest();
         complete.setComment("경과 양호");
-        treatmentService.completeTreatment(treatmentId, complete);
+        complete.setRevisionNo(0);
+        treatmentService.completeTreatment(doctor(), treatmentId, complete);
 
         // when
         prescriptionService.dispensePrescription(doctor(), prescriptionId);

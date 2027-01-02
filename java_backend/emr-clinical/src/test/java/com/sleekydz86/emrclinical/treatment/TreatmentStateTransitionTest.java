@@ -53,6 +53,7 @@ class TreatmentStateTransitionTest {
         com.sleekydz86.core.tenant.TenantContext.setTenantIds(java.util.List.of("T001"));
         com.sleekydz86.core.tenant.TenantContext.setTenantId("T001");
         com.sleekydz86.domain.user.entity.UserEntity doctor = mock(com.sleekydz86.domain.user.entity.UserEntity.class);
+        lenient().when(doctor.getId()).thenReturn(7L);
         lenient().when(doctor.getRole()).thenReturn(com.sleekydz86.domain.user.type.RoleType.DOCTOR);
         treatment = TreatmentEntity.builder().treatmentType(TreatmentType.OUTPATIENT).treatmentDoc(doctor).build();
         ReflectionTestUtils.setField(treatmentService, "autoCompleteReservationOnTreatmentComplete", false);
@@ -64,11 +65,11 @@ class TreatmentStateTransitionTest {
     @DisplayName("시작하지 않은 진료는 완료할 수 없다")
     void completeRejectsTreatmentThatWasNotStarted() {
         // given
-        TreatmentCompleteRequest request = new TreatmentCompleteRequest();
+        TreatmentCompleteRequest request = latest();
 
         // when
         BusinessException thrown = assertThrows(BusinessException.class,
-                () -> treatmentService.completeTreatment(1L, request));
+                () -> treatmentService.completeTreatment(7L, 1L, request));
 
         // then
         assertNotNull(thrown);
@@ -134,7 +135,7 @@ class TreatmentStateTransitionTest {
         // when
         BusinessException cancelThrown = assertThrows(BusinessException.class, () -> treatmentService.cancelTreatment(7L, 1L, "다시"));
         BusinessException completeThrown = assertThrows(BusinessException.class,
-                () -> treatmentService.completeTreatment(1L, new TreatmentCompleteRequest()));
+                () -> treatmentService.completeTreatment(7L, 1L, latest()));
 
         // then
         assertNotNull(cancelThrown);
@@ -175,7 +176,7 @@ class TreatmentStateTransitionTest {
         // when
         NotFoundException startThrown = assertThrows(NotFoundException.class, () -> treatmentService.startTreatment(99L));
         NotFoundException completeThrown = assertThrows(NotFoundException.class,
-                () -> treatmentService.completeTreatment(99L, new TreatmentCompleteRequest()));
+                () -> treatmentService.completeTreatment(7L, 99L, latest()));
         NotFoundException cancelThrown = assertThrows(NotFoundException.class, () -> treatmentService.cancelTreatment(7L, 99L, "사유"));
 
         // then
@@ -194,7 +195,7 @@ class TreatmentStateTransitionTest {
 
         // when
         NotFoundException startThrown = assertThrows(NotFoundException.class, () -> treatmentService.startTreatment(1L));
-        NotFoundException completeThrown = assertThrows(NotFoundException.class, () -> treatmentService.completeTreatment(1L, new TreatmentCompleteRequest()));
+        NotFoundException completeThrown = assertThrows(NotFoundException.class, () -> treatmentService.completeTreatment(7L, 1L, latest()));
         NotFoundException cancelThrown = assertThrows(NotFoundException.class, () -> treatmentService.cancelTreatment(7L, 1L, "사유"));
 
         // then
@@ -213,7 +214,7 @@ class TreatmentStateTransitionTest {
 
         // when
         com.sleekydz86.core.common.exception.custom.ForbiddenException startThrown = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> treatmentService.startTreatment(1L));
-        com.sleekydz86.core.common.exception.custom.ForbiddenException completeThrown = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> treatmentService.completeTreatment(1L, new TreatmentCompleteRequest()));
+        com.sleekydz86.core.common.exception.custom.ForbiddenException completeThrown = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> treatmentService.completeTreatment(7L, 1L, latest()));
         com.sleekydz86.core.common.exception.custom.ForbiddenException cancelThrown = assertThrows(com.sleekydz86.core.common.exception.custom.ForbiddenException.class, () -> treatmentService.cancelTreatment(7L, 1L, "사유"));
 
         // then
@@ -232,7 +233,7 @@ class TreatmentStateTransitionTest {
 
         // when
         BusinessException thrown = assertThrows(BusinessException.class,
-                () -> treatmentService.completeTreatment(1L, new TreatmentCompleteRequest()));
+                () -> treatmentService.completeTreatment(7L, 1L, latest()));
 
         // then
         assertEquals("담당 의사가 없는 진료는 완료할 수 없습니다.", thrown.getMessage());
@@ -249,7 +250,7 @@ class TreatmentStateTransitionTest {
         org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
         try {
             // when
-            treatmentService.completeTreatment(1L, new TreatmentCompleteRequest());
+            treatmentService.completeTreatment(7L, 1L, latest());
 
             // then
             verify(notification, never()).run();
@@ -271,7 +272,7 @@ class TreatmentStateTransitionTest {
         org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
         try {
             // when
-            treatmentService.completeTreatment(1L, new TreatmentCompleteRequest());
+            treatmentService.completeTreatment(7L, 1L, latest());
             org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()
                     .forEach(sync -> sync.afterCompletion(
                             org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK));
@@ -293,7 +294,7 @@ class TreatmentStateTransitionTest {
                 org.mockito.ArgumentCaptor.forClass(com.sleekydz86.core.event.domain.TreatmentCompletedEvent.class);
 
         // when
-        treatmentService.completeTreatment(1L, new TreatmentCompleteRequest());
+        treatmentService.completeTreatment(7L, 1L, latest());
 
         // then
         verify(eventPublisher).publish(captor.capture());
@@ -315,5 +316,11 @@ class TreatmentStateTransitionTest {
         assertNotNull(secondRepeat);
         verify(eventPublisher, org.mockito.Mockito.times(1)).publish(any());
         verify(treatmentRepository, org.mockito.Mockito.times(1)).save(any());
+    }
+
+    private static TreatmentCompleteRequest latest() {
+        TreatmentCompleteRequest request = new TreatmentCompleteRequest();
+        request.setRevisionNo(0);
+        return request;
     }
 }

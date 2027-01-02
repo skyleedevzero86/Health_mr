@@ -93,7 +93,7 @@ class GlobalExceptionHandlerLoggingTest {
     }
 
     @Test
-    @DisplayName("읽지 못한 요청의 로그는 예외 종류만 남기고 잘못 넣은 값은 남기지 않으며 응답은 500으로 같다")
+    @DisplayName("읽지 못한 요청의 로그는 예외 종류만 남기고 잘못 넣은 값은 남기지 않으며 읽지 못한 본문은 400 이고 서버 안의 변환 오류는 500 이다")
     void unreadableRequestLogsTypeOnly() {
         // given
         String number = "0013001234567";
@@ -102,11 +102,11 @@ class GlobalExceptionHandlerLoggingTest {
         Exception parameter = new TypeMismatchException(number, java.time.LocalDate.class);
 
         // when
-        List<Integer> statuses = List.of(handler.handleException(body, request).getStatusCode().value(),
+        List<Integer> statuses = List.of(handler.handleUnreadableBody(body, request).getStatusCode().value(),
                 handler.handleException(parameter, request).getStatusCode().value());
 
         // then
-        assertThat(statuses).containsOnly(500);
+        assertThat(statuses).containsExactly(400, 500);
         assertThat(rendered()).hasSize(2).allSatisfy(line -> assertThat(line).doesNotContain(number));
         assertThat(rendered().get(0)).contains("HttpMessageNotReadableException").contains("IllegalArgumentException").contains("POST");
         assertThat(rendered().get(1)).contains("TypeMismatchException").contains("LocalDate");

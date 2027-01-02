@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler;
 import com.sleekydz86.core.common.interceptor.AuthInterceptor;
 import com.sleekydz86.core.lock.service.DistributedLockService;
@@ -197,6 +198,8 @@ class PaymentHttpBodyIntegrationTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("VALIDATION_ERROR 입력값 검증에 실패했습니다. [paymentMethod]");
         assertThat(reload(unpaid.getPaymentId()).getPaymentStatus()).isEqualTo(PaymentStatus.UNPAID);
     }
 
@@ -234,6 +237,8 @@ class PaymentHttpBodyIntegrationTest {
         // then
         PaymentEntity reloaded = reload(unpaid.getPaymentId());
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("VALIDATION_ERROR 입력값 검증에 실패했습니다. [cancelReason]");
         assertThat(reloaded.getPaymentStatus()).isEqualTo(PaymentStatus.UNPAID);
         assertThat(reloaded.getCancelReason()).isNull();
     }
@@ -267,7 +272,11 @@ class PaymentHttpBodyIntegrationTest {
         assertThat(completeAllowed).isFalse();
         assertThat(cancelAllowed).isFalse();
         assertThat(completeResponse.getStatus()).isEqualTo(403);
+        assertThat(RejectionReason.of(completeResponse.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), completeResponse.getErrorMessage()))
+                .isEqualTo("본문 없음 권한이 없습니다.");
         assertThat(cancelResponse.getStatus()).isEqualTo(403);
+        assertThat(RejectionReason.of(cancelResponse.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), cancelResponse.getErrorMessage()))
+                .isEqualTo("본문 없음 권한이 없습니다.");
         assertThat(reload(unpaid.getPaymentId()).getPaymentStatus()).isEqualTo(PaymentStatus.UNPAID);
     }
 
@@ -296,7 +305,7 @@ class PaymentHttpBodyIntegrationTest {
         treatmentRequest.setDepartmentId(department.getId());
         TreatmentEntity treatment = treatmentService.createTreatment(treatmentRequest);
         treatmentService.startTreatment(treatment.getTreatmentId());
-        treatmentService.completeTreatment(treatment.getTreatmentId(), new TreatmentCompleteRequest());
+        treatmentService.completeTreatment(doctor.getId(), treatment.getTreatmentId(), latest());
 
         PaymentRegisterRequest paymentRequest = new PaymentRegisterRequest();
         paymentRequest.setTreatmentId(treatment.getTreatmentId());
@@ -368,5 +377,11 @@ class PaymentHttpBodyIntegrationTest {
                 .name(name)
                 .type(DepartmentType.CLINICAL)
                 .build());
+    }
+
+    private static TreatmentCompleteRequest latest() {
+        TreatmentCompleteRequest request = new TreatmentCompleteRequest();
+        request.setRevisionNo(0);
+        return request;
     }
 }

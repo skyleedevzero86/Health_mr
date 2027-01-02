@@ -49,6 +49,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -115,6 +116,19 @@ public class UserService implements BaseService<UserEntity, Long> {
             throw new NotFoundException("사용자를 찾을 수 없습니다. ID: " + userId);
         }
         return user;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockActiveMember(Long userId) {
+        return !userInstitutionRepository.lockMembership(userId, TenantContext.requireTenantId()).isEmpty()
+                && userRepository.findActiveForShare(userId).isPresent();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireActiveMember(Long userId) {
+        if (!lockActiveMember(userId)) {
+            throw new BusinessException("정지되었거나 승인되지 않았거나 이 병원 소속이 아닌 직원은 담당의로 지정할 수 없습니다. 다른 의사를 골라 주세요.");
+        }
     }
 
     public List<UserEntity> getUsersByRoleInInstitution(RoleType role) {

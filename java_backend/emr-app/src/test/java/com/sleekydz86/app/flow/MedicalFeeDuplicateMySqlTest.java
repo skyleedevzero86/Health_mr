@@ -165,7 +165,15 @@ class MedicalFeeDuplicateMySqlTest extends ConsistencyMySqlTestSupport {
 
         // when
         Long removed = register(firstVisit, typeId, 1);
-        medicalFeeService.deleteMedicalFee(removed);
+        com.sleekydz86.core.tenant.TenantContext.setAdmin(true);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(doctor(), null, List.of()));
+        try {
+            medicalFeeService.deleteMedicalFee(removed, "잘못 등록함");
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+            com.sleekydz86.core.tenant.TenantContext.setAdmin(false);
+        }
         register(firstVisit, typeId, 3);
         register(firstVisit, type(5_000), 1);
         register(secondVisit, typeId, 1);
@@ -228,7 +236,7 @@ class MedicalFeeDuplicateMySqlTest extends ConsistencyMySqlTestSupport {
         // when
         List<Throwable> thrown = List.of(catchThrowable(() -> register(treatmentId, otherType, 1)),
                 catchThrowable(() -> medicalFeeService.updateMedicalFee(feeId, new MedicalFeeUpdateRequest(null, 9, 1L))),
-                catchThrowable(() -> medicalFeeService.deleteMedicalFee(feeId)));
+                catchThrowable(() -> medicalFeeService.deleteMedicalFee(feeId, "잘못 등록함")));
 
         // then
         assertThat(thrown).allSatisfy(error -> assertThat(error).isInstanceOf(NotFoundException.class));

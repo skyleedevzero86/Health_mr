@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import ch.qos.logback.classic.Logger;
@@ -188,6 +189,8 @@ class PatientRegistrationHttpMySqlTest {
         // then
         String content = response.getContentAsString(StandardCharsets.UTF_8);
         assertThat(response.getStatus()).isEqualTo(409);
+        assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                .isEqualTo("DUPLICATE_ERROR 이미 등록된 주민등록번호입니다.");
         assertThat(content).contains("DUPLICATE_ERROR");
         assertNoSecretIn(content, RRN);
         renderedLogs().forEach(line -> assertNoSecretIn(line, RRN));
@@ -243,6 +246,8 @@ class PatientRegistrationHttpMySqlTest {
 
         // then
         assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                .isEqualTo("VALIDATION_ERROR 입력값 검증에 실패했습니다. [patientRrn]");
         assertThat(response.getContentAsString(StandardCharsets.UTF_8)).contains("VALIDATION_ERROR");
         assertThat(renderedLogs()).noneMatch(line -> line.contains(malformed));
         assertThat(patientRows()).isZero();
@@ -259,6 +264,8 @@ class PatientRegistrationHttpMySqlTest {
 
         // then
         assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                .isEqualTo("본문 없음 권한이 없습니다.");
         assertThat(patientRows()).isZero();
         assertThat(new JdbcTemplate(dataSource).queryForObject(
                 "SELECT current_value FROM patient_number_counter", Long.class)).isZero();

@@ -27,6 +27,9 @@ import org.hl7.fhir.r4.model.Resource;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -127,6 +130,36 @@ class FhirStandardValidationTest {
 
         // then
         assertThat(problems).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"당화혈색소", "평균적혈구혈색소", "공복 혈당", "식후2시간혈당", "혈당강하제농도", "혈색소전기영동", "기초체온"})
+    @DisplayName("이름이 표준 검사와 똑같지 않으면 다른 검사의 코드를 붙이지 않고 이름만 내보낸다")
+    void similarNameDoesNotBorrowCodeOfAnotherTest(String name) {
+        // given
+        ExaminationResultEntity source = result(name, null);
+
+        // when
+        Observation observation = new ObservationFhirMapper().toFhir(source);
+
+        // then
+        assertThat(observation.getCode().getCoding()).isEmpty();
+        assertThat(observation.getCode().getText()).isEqualTo(name);
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({"혈당, 2345-7", "공복혈당, 1558-6", "혈색소, 718-7", "수축기혈압, 8480-6", "이완기혈압, 8462-4", "체온, 8310-5"})
+    @DisplayName("이름이 똑같은 여섯 검사는 표준 검사 코드를 그대로 붙인다")
+    void sameNameKeepsStandardCode(String name, String code) {
+        // given
+        ExaminationResultEntity source = result(name, null);
+
+        // when
+        Observation observation = new ObservationFhirMapper().toFhir(source);
+
+        // then
+        assertThat(observation.getCode().getCodingFirstRep().getCode()).isEqualTo(code);
+        assertThat(observation.getCode().getCodingFirstRep().getSystem()).isEqualTo("http://loinc.org");
     }
 
     @Test

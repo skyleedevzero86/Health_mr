@@ -1,0 +1,82 @@
+[anotherHospitalChangesNothing] 다른 병원 의사와 직원은 진료와 동의서와 문서를 찾을 수 없고 아무것도 바뀌지 않는다
+POST /api/consents/{consentId}/signature	404	NOT_FOUND	동의서를 찾을 수 없습니다.
+POST /api/documents/{documentId}/versions	404	NOT_FOUND	문서를 찾을 수 없습니다.
+POST /api/treatment/{treatmentId}/cancel	404	NOT_FOUND	진료를 찾을 수 없습니다. ID: {번호}
+POST /api/treatment/{treatmentId}/complete	404	NOT_FOUND	진료를 찾을 수 없습니다. ID: {번호}
+PUT /api/treatment/{treatmentId}	404	NOT_FOUND	진료를 찾을 수 없습니다. ID: {번호}
+
+[auditNamesTheTreatment] 진료를 고치거나 완료하거나 취소한 기록과 거절된 기록에 어느 진료인지 남는다
+POST /api/treatment/{treatmentId}/cancel	400	BUSINESS_ERROR	취소 사유를 1자에서 200자로 입력해 주세요.
+POST /api/treatment/{treatmentId}/complete	403	ACCESS_FORBIDDEN	진료 소견은 이 진료의 담당의만 쓸 수 있습니다. 담당의가 바뀌었다면 먼저 인계를 받아 주세요.
+
+[colleagueTakesOverFromAnAbsentDoctor] 담당의가 정지되거나 휴진이면 같은 병원 의사가 사유를 적고 본인에게만 인계받을 수 있다
+PUT /api/treatment/{treatmentId}	403	ACCESS_FORBIDDEN	담당의가 아니면 본인에게만 인계받을 수 있습니다.
+PUT /api/treatment/{treatmentId}	403	ACCESS_FORBIDDEN	진료 소견은 이 진료의 담당의만 쓸 수 있습니다. 담당의가 바뀌었다면 먼저 인계를 받아 주세요.
+
+[confirmedConsentFileIsClosed] 확정한 동의서의 문서에는 파일을 더하거나 폐기할 수 없고 정정본으로만 새 버전이 생긴다
+POST /api/documents/{documentId}/discard	400	BUSINESS_ERROR	확정한 동의서의 문서는 폐기할 수 없습니다. 동의서 정정을 이용해 주세요.
+POST /api/documents/{documentId}/versions	400	BUSINESS_ERROR	확정한 동의서의 문서에는 파일을 올릴 수 없습니다. 동의서 정정을 이용해 주세요.
+
+[fhirGivesOnlyConfirmedConsents] FHIR 로는 확정한 동의서와 정정본으로 바뀐 옛 동의서만 나가고 상태와 대체 관계가 저장된 것과 같다
+GET /fhir/Consent	400	FHIR	invalid
+GET /fhir/Consent/{id}	403	본문 없음	권한이 없습니다.
+GET /fhir/Consent/{id}	404	FHIR	not-found
+GET /fhir/DocumentReference	403	본문 없음	권한이 없습니다.
+GET /fhir/DocumentReference/{id}	404	FHIR	not-found
+
+[newFieldsStayInsideTheHospitalAndRole] 취소 사유는 진료를 볼 수 있는 같은 병원 직원에게만 보이고 수정 번호는 의사에게만 보인다
+GET /api/treatment	403	본문 없음	권한이 없습니다.
+GET /api/treatment/checkin/{checkInId}	403	본문 없음	권한이 없습니다.
+GET /api/treatment/checkin/{checkInId}	404	NOT_FOUND	해당 접수에 대한 진료를 찾을 수 없습니다. CheckInId: {번호}
+GET /api/treatment/patient/{patientNo}	403	본문 없음	권한이 없습니다.
+GET /api/treatment/patient/{patientNo}	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/treatment/status/{status}	403	본문 없음	권한이 없습니다.
+GET /api/treatment/{treatmentId}	403	본문 없음	권한이 없습니다.
+GET /api/treatment/{treatmentId}	404	NOT_FOUND	진료를 찾을 수 없습니다. ID: {번호}
+
+[onlyTheAssignedDoctorWrites] 담당의가 아닌 의사는 소견을 고치거나 진료를 완료할 수 없고 담당의는 할 수 있다
+POST /api/treatment/{treatmentId}/complete	403	ACCESS_FORBIDDEN	진료 소견은 이 진료의 담당의만 쓸 수 있습니다. 담당의가 바뀌었다면 먼저 인계를 받아 주세요.
+PUT /api/treatment/{treatmentId}	403	ACCESS_FORBIDDEN	진료 소견은 이 진료의 담당의만 쓸 수 있습니다. 담당의가 바뀌었다면 먼저 인계를 받아 주세요.
+
+[othersCannotTakeOverWhileTheDoctorWorks] 담당의가 일할 수 있으면 다른 의사가 진료를 가져가거나 남에게 넘길 수 없다
+PUT /api/treatment/{treatmentId}	403	ACCESS_FORBIDDEN	담당의가 근무할 수 있는 동안에는 담당의만 인계할 수 있습니다.
+
+[ownerHandsOver] 담당의가 사유를 적어 인계하면 새 담당의만 소견을 쓰고 누가 누구에게 왜 넘겼는지 남는다
+POST /api/treatment/{treatmentId}/complete	403	ACCESS_FORBIDDEN	진료 소견은 이 진료의 담당의만 쓸 수 있습니다. 담당의가 바뀌었다면 먼저 인계를 받아 주세요.
+PUT /api/treatment/{treatmentId}	400	BUSINESS_ERROR	담당의를 바꾸려면 인계 사유를 1자에서 200자로 적어 주세요.
+
+[receptionCannotComplete] 원무 직원이 서버에 직접 요청해도 진료를 완료하거나 소견을 남길 수 없다
+POST /api/treatment/{treatmentId}/complete	403	본문 없음	권한이 없습니다.
+
+[revisionIsRequired] 수정 번호 없이 온 소견과 완료는 저장하지 않는다
+POST /api/treatment/{treatmentId}/complete	400	BUSINESS_ERROR	진료를 다시 연 뒤 저장해 주세요. 어느 내용을 보고 고쳤는지 알 수 없습니다.
+PUT /api/treatment/{treatmentId}	400	BUSINESS_ERROR	진료를 다시 연 뒤 저장해 주세요. 어느 내용을 보고 고쳤는지 알 수 없습니다.
+
+[sameRevisionIsSavedOnce] 같은 수정 번호로 두 소견이 동시에 오면 하나만 저장되고 나머지는 다시 읽으라고 알린다
+PUT /api/treatment/{treatmentId}	409	DUPLICATE_ERROR	그사이 진료 내용이 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 저장해 주세요.
+
+[signatureFollowsWhatThePatientSaw] 환자가 본 뒤 설명이 바뀌었으면 서명을 받지 않고 바뀐 설명을 다시 확인하면 받는다
+POST /api/consents/{consentId}/signature	409	DUPLICATE_ERROR	환자가 확인한 뒤 설명 내용이 바뀌었습니다. 바뀐 설명을 다시 확인한 뒤 서명해 주세요.
+
+[signatureNeedsTheRightDocument] 확인한 설명을 알려 주지 않거나 다른 동의서의 것을 보내면 서명을 받지 않는다
+POST /api/consents/{consentId}/signature	400	VALIDATION_ERROR	환자가 확인한 설명 내용을 알 수 없습니다. 동의서를 다시 열어 확인한 뒤 서명해 주세요.
+POST /api/consents/{consentId}/signature	409	DUPLICATE_ERROR	환자가 확인한 뒤 설명 내용이 바뀌었습니다. 바뀐 설명을 다시 확인한 뒤 서명해 주세요.
+
+[signatureWaitsForARewrite] 설명을 고치는 중에 온 서명은 기다렸다가 바뀐 것을 보고 거절된다
+POST /api/consents/{consentId}/signature	409	DUPLICATE_ERROR	환자가 확인한 뒤 설명 내용이 바뀌었습니다. 바뀐 설명을 다시 확인한 뒤 서명해 주세요.
+
+[staleNoteIsRefused] 먼저 연 화면의 소견은 그사이 저장된 소견을 덮지 못하고 다시 읽으면 저장된다
+POST /api/treatment/{treatmentId}/complete	409	DUPLICATE_ERROR	그사이 진료 내용이 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 저장해 주세요.
+PUT /api/treatment/{treatmentId}	409	DUPLICATE_ERROR	그사이 진료 내용이 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 저장해 주세요.
+
+[storedDocumentsFollowRolesAndVersions] 보관 문서는 역할마다 할 수 있는 일이 다르고 고른 판의 원본이 그대로 내려오며 폐기한 뒤에는 누구도 받을 수 없다
+GET /api/documents	403	본문 없음	권한이 없습니다.
+GET /api/documents	404	NOT_FOUND	환자를 찾을 수 없습니다. PatientNo: {번호}
+GET /api/documents/{documentId}	403	본문 없음	권한이 없습니다.
+GET /api/documents/{documentId}	404	NOT_FOUND	문서 버전을 찾을 수 없습니다.
+GET /api/documents/{documentId}	404	NOT_FOUND	문서를 찾을 수 없습니다.
+POST /api/documents/{documentId}/discard	400	VALIDATION_ERROR	입력값 검증에 실패했습니다. [reason]
+POST /api/documents/{documentId}/discard	403	본문 없음	권한이 없습니다.
+POST /api/documents/{documentId}/discard	404	NOT_FOUND	문서를 찾을 수 없습니다.
+POST /api/documents/{documentId}/versions	403	본문 없음	권한이 없습니다.
+POST /api/documents/{documentId}/versions	404	NOT_FOUND	문서를 찾을 수 없습니다.

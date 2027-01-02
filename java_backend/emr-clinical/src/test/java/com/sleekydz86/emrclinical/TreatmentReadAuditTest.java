@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.patient.service.PatientService;
@@ -273,5 +274,7 @@ class TreatmentReadAuditTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("VALIDATION_ERROR 사유는 200자 이하여야 합니다.");
     }
 }

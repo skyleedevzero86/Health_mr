@@ -1,6 +1,6 @@
 package com.sleekydz86.care.signature.service;
 
-import com.sleekydz86.care.document.storage.DocumentObjectStorage;
+import com.sleekydz86.core.file.storage.DocumentObjectStorage;
 import com.sleekydz86.care.signature.dto.MySignatureResponse;
 import com.sleekydz86.care.signature.dto.SignatureRegisterRequest;
 import com.sleekydz86.care.signature.entity.SignatureEndReason;

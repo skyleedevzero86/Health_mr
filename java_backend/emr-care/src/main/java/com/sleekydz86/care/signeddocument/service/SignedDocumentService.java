@@ -2,7 +2,7 @@ package com.sleekydz86.care.signeddocument.service;
 
 import com.sleekydz86.domain.user.type.RoleType;
 import java.util.Comparator;
-import com.sleekydz86.care.document.storage.DocumentObjectStorage;
+import com.sleekydz86.core.file.storage.DocumentObjectStorage;
 import com.sleekydz86.care.signature.service.SigningImage;
 import com.sleekydz86.care.signature.service.StaffSignatureService;
 import com.sleekydz86.care.signeddocument.dto.SignedDocumentRequest;

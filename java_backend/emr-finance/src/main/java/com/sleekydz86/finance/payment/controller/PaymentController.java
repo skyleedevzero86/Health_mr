@@ -69,7 +69,9 @@ public class PaymentController {
             + PaymentAmountCheckException.CODE + " 로 답하며 details 에 지금 금액을 담는다. 직원이 새 금액을 확인한 뒤 그 금액으로 다시 요청해야 한다. "
             + "자격을 확인하지 못해 금액이 비어 있던 수납은 자격을 먼저 다시 확인한다. 조회가 실패하면 400 으로 막고 잠시 뒤 다시 시도하라고 답한다. "
             + "자격은 있는데 종류가 비어 있거나 지원하지 않는 값이면 400 으로 막고 막힌 까닭과 직원이 확인할 항목을 답한다. 이때는 다시 시도해도 풀리지 않는다. "
-            + "확인되면 금액만 정한 뒤 409 로 새 금액을 알린다";
+            + "확인되면 금액만 정한 뒤 409 로 새 금액을 알린다. "
+            + "진료비가 바뀌었는데 수납 금액에 아직 반영되지 않았으면 먼저 다시 계산하고 409 로 바뀐 금액을 알린다. "
+            + "계산 기준이 없어 다시 계산할 수 없으면 400 으로 막고 수납하지 않는다";
 
     private static final String UNDECIDED_RULE = "본인 부담금이 정해지지 않은 수납은 미수납과 일부 수납 건수에 넣지 않고 amountUndecidedCount 로 따로 센다";
 
@@ -82,7 +84,7 @@ public class PaymentController {
     private final PaymentBasisGate paymentBasisGate;
 
     @Operation(summary = "수납 등록",
-            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다. 자격이나 금액을 정하는 자격의 종류를 확인하지 못하면 본인 부담금과 보험 부담금과 남은 금액을 비워 두고 등록하며 확인될 때까지 수납할 수 없다")
+            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다. 자격이나 금액을 정하는 자격의 종류를 확인하지 못하면 본인 부담금과 보험 부담금과 남은 금액을 비워 두고 등록하며 확인될 때까지 수납할 수 없다. 급여 구분이 비어 있는 진료비가 있을 때도 같다")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_REGISTER"})
@@ -236,8 +238,7 @@ public class PaymentController {
             @Valid @RequestBody PaymentUpdateRequest request,
             @AuthUser Long userId) {
         financePermissionService.require(userId, FinancePermission.CASH_COLLECT);
-        paymentBasisGate.requireDecidedBasis(paymentId);
-        PaymentResponse response = paymentService.updatePayment(paymentId, request);
+        PaymentResponse response = paymentBasisGate.collect(paymentId, () -> paymentService.updatePayment(paymentId, request));
         return ResponseEntity.ok(Map.of(
                 "message", "결제 정보를 수정했습니다.",
                 "data", response));
@@ -252,8 +253,7 @@ public class PaymentController {
             @Valid @RequestBody PaymentCompleteRequest request,
             @AuthUser Long userId) {
         financePermissionService.require(userId, FinancePermission.PAYMENT_COMPLETE);
-        paymentBasisGate.requireDecidedBasis(paymentId);
-        PaymentResponse response = paymentService.completePayment(paymentId, request);
+        PaymentResponse response = paymentBasisGate.collect(paymentId, () -> paymentService.completePayment(paymentId, request));
         String message = response.isAlreadyProcessed() ? "이미 처리된 수납입니다." : "결제 완료 처리를 마쳤습니다.";
         return ResponseEntity.ok(Map.of(
                 "message", message,
@@ -282,7 +282,8 @@ public class PaymentController {
     }
 
     @Operation(summary = "수납 환불",
-            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다. 원무도 PAYMENT_REFUND 권한이 있어야 한다. 시스템 관리자는 없어도 된다")
+            description = "같은 요청이 두 번 처리되지 않게 X-Idempotency-Key 를 보낼 수 있다. 원무도 PAYMENT_REFUND 권한이 있어야 한다. 시스템 관리자는 없어도 된다. "
+                    + "진료비가 바뀌어 수납 금액을 다시 계산하는 중이면 환불하지 않고 막은 까닭을 400 으로 답한다. 다시 계산이 끝나면 환불할 수 있다")
     @PostMapping("/{paymentId}/refund")
     @AuthRole(value = { "STAFF", "ADMIN" }, permissions = {"PAYMENT_VIEW", "PAYMENT_REFUND"})
     public ResponseEntity<Map<String, Object>> refundPayment(
@@ -298,7 +299,7 @@ public class PaymentController {
     }
 
     @Operation(summary = "받을 금액 계산",
-            description = "하루 안에 확인해 저장한 자격이 있으면 그 값을 쓰고 없으면 새로 조회한다. 자격을 확인하지 못하거나 자격은 있는데 금액을 정하는 종류가 비어 있거나 모르는 값이면 전액 본인 부담으로 계산하지 않고 400 으로 답한다. "
+            description = "하루 안에 확인해 저장한 자격이 있으면 그 값을 쓰고 없으면 새로 조회한다. 전액본인부담과 비급여 진료비는 전액 환자 부담으로 더한다. 급여 구분이 비어 있는 진료비가 있으면 계산하지 않고 400 으로 답한다. 자격을 확인하지 못하거나 자격은 있는데 금액을 정하는 종류가 비어 있거나 모르는 값이면 전액 본인 부담으로 계산하지 않고 400 으로 답한다. "
                     + "조회가 실패했으면 잠시 뒤 다시 시도하라고 답하고 종류를 알 수 없으면 막힌 까닭과 직원이 확인할 항목을 답한다")
     @GetMapping("/calculate")
     @AuthRole(value = { "STAFF", "ADMIN", "DOCTOR" }, permissions = {"PAYMENT_VIEW"})

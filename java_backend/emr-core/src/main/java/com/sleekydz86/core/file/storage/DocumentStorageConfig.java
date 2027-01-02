@@ -1,4 +1,4 @@
-package com.sleekydz86.care.document.storage;
+package com.sleekydz86.core.file.storage;
 
 import io.minio.MinioClient;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;

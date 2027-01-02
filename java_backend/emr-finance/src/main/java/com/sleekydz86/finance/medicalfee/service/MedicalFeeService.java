@@ -4,12 +4,14 @@ import com.sleekydz86.core.common.time.DayEnd;
 import org.springframework.beans.factory.annotation.Autowired;
 import com.sleekydz86.domain.common.page.StablePage;
 import com.sleekydz86.finance.payment.service.PaymentService;
+import com.sleekydz86.finance.permission.FinancePermissionPolicy;
 import com.sleekydz86.finance.payment.service.PaymentChangeListener;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.audit.annotation.AuditLog;
 import com.sleekydz86.core.common.exception.ConstraintViolationDiagnostics;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.DuplicateException;
+import com.sleekydz86.core.common.exception.custom.ForbiddenException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.event.publisher.EventPublisher;
 import com.sleekydz86.core.tenant.TenantContext;
@@ -21,6 +23,7 @@ import com.sleekydz86.finance.medicalfee.dto.MedicalFeeDetailResponse;
 import com.sleekydz86.finance.medicalfee.dto.MedicalFeeRequest;
 import com.sleekydz86.finance.medicalfee.dto.MedicalFeeResponse;
 import com.sleekydz86.finance.medicalfee.dto.MedicalFeeUpdateRequest;
+import com.sleekydz86.finance.medicalfee.entity.CoverageKind;
 import com.sleekydz86.finance.medicalfee.entity.MedicalTypeEntity;
 import com.sleekydz86.finance.medicalfee.event.MedicalFeeCreatedEvent;
 import com.sleekydz86.finance.medicalfee.event.MedicalFeeDeletedEvent;
@@ -35,9 +38,15 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import com.sleekydz86.finance.medicalfee.entity.MedicalFeeEntity;
@@ -56,6 +65,7 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
     private final RedisTemplate<String, Object> redisTemplate;
     private final NonCoveredMedicalFeeSyncService nonCoveredMedicalFeeSyncService;
     private final AuditService auditService;
+    private final FinancePermissionPolicy permissionPolicy;
 
     @Autowired(required = false)
     private List<PaymentChangeListener> changeListeners = List.of();
@@ -236,6 +246,12 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
                 .orElseThrow(() -> feeNotFound(medicalFeeId)));
         MedicalFeeEntity medicalFee = getFeeInInstitution(medicalFeeId);
         String before = line(medicalFee);
+        CoverageKind coverageBefore = medicalFee.getCoverageKind();
+        Long amountBefore = medicalFee.getMedicalFeeAmountValue();
+        boolean itemChanged = request.getMedicalTypeId() != null
+                && !request.getMedicalTypeId().equals(medicalFee.getMedicalTypeEntity().getMedicalTypeId());
+        boolean ownPriceBefore = hasOwnPrice(medicalFee);
+        Map<String, Object> earlier = coverageAudit(medicalFee);
 
         if (request.getMedicalTypeId() != null) {
             MedicalTypeEntity medicalType = medicalTypeRepository.findById(request.getMedicalTypeId())
@@ -251,6 +267,9 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
 
             medicalFee.updateMedicalTypeEntity(medicalType);
 
+            if (request.getMedicalFeeAmount() == null && itemChanged && standardPrice(medicalFee) <= 0) {
+                throw new BusinessException("기준 수가가 정해지지 않은 항목으로는 바꿀 수 없습니다. 먼저 그 항목의 수가를 정해 주세요.");
+            }
             if (request.getMedicalFeeAmount() == null) {
                 medicalFee.updateAmount(medicalType.getMedicalTypeFee());
             }
@@ -264,7 +283,20 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
             medicalFee.updateQuantity(request.getQuantity());
         }
 
+        boolean coverageChanged = medicalFee.getCoverageKind() != coverageBefore;
+        boolean priceChangedByHand = itemChanged
+                ? ownPriceBefore || hasOwnPrice(medicalFee)
+                : !Objects.equals(medicalFee.getMedicalFeeAmountValue(), amountBefore);
+        if (coverageChanged || priceChangedByHand) {
+            requireFeeChangeAllowed(coverageChanged ? "급여 구분이 달라지는 항목으로 바꿀" : "기준 수가와 다른 단가를 바꾸거나 단가를 직접 바꿀", request.getReason());
+        }
+
         MedicalFeeEntity saved = saveUnique(medicalFee);
+        if (coverageChanged || priceChangedByHand) {
+            Map<String, Object> now = coverageAudit(saved);
+            now.put("priceSource", request.getMedicalFeeAmount() != null ? "MANUAL" : request.getMedicalTypeId() != null ? "STANDARD" : "KEPT");
+            recordFeeChange(coverageChanged ? "MEDICAL_FEE_COVERAGE_CHANGE" : "MEDICAL_FEE_PRICE_CHANGE", medicalFeeId, earlier, now, request.getReason());
+        }
         String after = line(saved);
         if (!after.equals(before)) {
             feesChanged(saved.getTreatmentEntity().getTreatmentId(), "진료비 수정. " + before + "에서 " + after);
@@ -282,10 +314,13 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     @AuditLog(action = AuditLog.ActionType.DELETE)
-    public void deleteMedicalFee(Long medicalFeeId) {
+    public void deleteMedicalFee(Long medicalFeeId, String reason) {
         treatmentService.lockStatus(medicalFeeRepository.findTreatmentId(medicalFeeId, TenantContext.requireTenantId())
                 .orElseThrow(() -> feeNotFound(medicalFeeId)));
         MedicalFeeEntity medicalFee = getFeeInInstitution(medicalFeeId);
+
+        requireFeeChangeAllowed("진료비를 삭제할", reason);
+        recordFeeChange("MEDICAL_FEE_DELETE", medicalFeeId, coverageAudit(medicalFee), new LinkedHashMap<>(), reason);
 
         medicalFeeRepository.delete(medicalFee);
         feesChanged(medicalFee.getTreatmentEntity().getTreatmentId(), "진료비 삭제. " + line(medicalFee));
@@ -297,10 +332,70 @@ public class MedicalFeeService implements BaseService<MedicalFeeEntity, Long> {
                 medicalFee.getTreatmentEntity().getTreatmentId()));
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<MedicalFeeEntity> confirmCoverage(Long treatmentId, Map<Long, CoverageKind> confirmed) {
+        List<MedicalFeeEntity> undecided = medicalFeeRepository.findByTreatmentEntity_TreatmentId(treatmentId).stream()
+                .filter(fee -> fee.getCoverageKind() == null).toList();
+        if (undecided.isEmpty()) {
+            throw new BusinessException("급여 구분을 확인할 진료비가 없습니다. 이미 확인했는지 다시 열어 봐 주세요.");
+        }
+        if (!undecided.stream().map(MedicalFeeEntity::getMedicalFeeId).collect(Collectors.toSet()).equals(confirmed.keySet())) {
+            throw new BusinessException("확인할 진료비가 화면에서 본 것과 다릅니다. 다시 열어 모든 진료비의 급여 구분을 정해 주세요.");
+        }
+        undecided.forEach(fee -> fee.confirmCoverage(confirmed.get(fee.getMedicalFeeId())));
+        medicalFeeRepository.saveAllAndFlush(undecided);
+        feesChanged(treatmentId, "급여 구분 확인. " + undecided.stream().map(MedicalFeeService::line).collect(Collectors.joining(", ")));
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                invalidateMedicalFeeCache(undecided.get(0));
+            }
+        });
+        return undecided;
+    }
+
     public Page<MedicalFeeResponse> getAllMedicalFees(Pageable pageable) {
         Page<MedicalFeeEntity> medicalFees = medicalFeeRepository.findByTreatmentEntity_InttCd(
                 TenantContext.requireTenantId(), StablePage.of(pageable, MedicalFeeEntity.class, "medicalFeeId"));
         return medicalFees.map(MedicalFeeResponse::from);
+    }
+
+    private static long standardPrice(MedicalFeeEntity fee) {
+        Long standard = fee.getMedicalTypeEntity().getMedicalTypeFeeValue();
+        return standard == null ? 0 : standard;
+    }
+
+    private static boolean hasOwnPrice(MedicalFeeEntity fee) {
+        return !Objects.equals(fee.getMedicalFeeAmountValue(), standardPrice(fee));
+    }
+
+    private void recordFeeChange(String action, Long medicalFeeId, Map<String, Object> before, Map<String, Object> after, String reason) {
+        after.put("reason", reason.trim());
+        auditService.logAuditRequired(PaymentService.currentUserId(), action, "MedicalFee", String.valueOf(medicalFeeId), before, after, null, null);
+    }
+
+    private void requireFeeChangeAllowed(String work, String reason) {
+        Long userId = PaymentService.currentUserId();
+        if (userId == null || !permissionPolicy.canManagePolicy(userId)) {
+            throw new ForbiddenException(work + " 권한이 없습니다. 시스템 관리자에게 수납 정책 관리 권한을 요청해 주세요.");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException(work + " 때는 사유가 필요합니다. 변경 사유를 적어 주세요.");
+        }
+        if (reason.trim().length() > 200) {
+            throw new BusinessException("변경 사유는 200자까지 쓸 수 있습니다.");
+        }
+    }
+
+    private static Map<String, Object> coverageAudit(MedicalFeeEntity fee) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("treatmentId", fee.getTreatmentEntity().getTreatmentId());
+        values.put("medicalTypeId", fee.getMedicalTypeEntity().getMedicalTypeId());
+        values.put("coverageKind", fee.getCoverageKind() == null ? null : fee.getCoverageKind().name());
+        values.put("medicalFeeAmount", fee.getMedicalFeeAmountValue());
+        values.put("quantity", fee.getQuantity());
+        values.put("totalAmount", fee.calculateTotalFee().getValue());
+        return values;
     }
 
     private void feesChanged(Long treatmentId, String reason) {

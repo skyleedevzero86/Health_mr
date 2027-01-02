@@ -1,5 +1,6 @@
 package com.sleekydz86.app.flow;
 
+import com.sleekydz86.app.testsupport.RejectionReasons;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -61,6 +62,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledOnMySqlTarget
 @ExtendWith(OutputCaptureExtension.class)
+@ExtendWith(RejectionReasons.class)
 class ReferenceDataHttpMySqlTest {
 
     private static final String HOME = "T001";
@@ -271,6 +273,7 @@ class ReferenceDataHttpMySqlTest {
         // when
         call("STAFF", HOME, "POST", "/api/equipment/update/" + equipment, 200, Map.of("equipmentLocation", "3층 검사실", "equipmentState", "MAINTENANCE"));
         call("DOCTOR", HOME, "POST", "/api/equipment/update/" + equipment, 403, Map.of("equipmentState", "BROKEN"));
+        call("STAFF", HOME, "GET", "/api/equipment/read/" + equipment, 200, null);
         call("STAFF", OTHER, "GET", "/api/equipment/read/" + equipment, 404, null);
         call("STAFF", OTHER, "POST", "/api/equipment/update/" + equipment, 404, Map.of("equipmentState", "BROKEN"));
         call("ADMIN", OTHER, "POST", "/api/equipment/delete/" + equipment, 404, Map.of());
@@ -319,6 +322,7 @@ class ReferenceDataHttpMySqlTest {
         JsonNode period = call("NURSE", HOME, "GET", "/api/equipment/journal/equipment/" + equipment + "/period?start=2026-12-10&end=2026-12-31", 200, null).path("data");
         JsonNode day = call("NURSE", HOME, "GET", "/api/equipment/journal/date/2026-12-01", 200, null).path("data");
         call("NURSE", HOME, "PUT", "/api/equipment/journal/" + second, 200, Map.of("equipmentInspectionResult", "교정 완료"));
+        call("NURSE", HOME, "GET", "/api/equipment/journal/" + first, 200, null);
         call("NURSE", OTHER, "GET", "/api/equipment/journal/" + first, 404, null);
         call("NURSE", OTHER, "PUT", "/api/equipment/journal/" + first, 404, Map.of("equipmentInspectionResult", "바뀜"));
         call("STAFF", OTHER, "DELETE", "/api/equipment/journal/" + first, 404, null);
@@ -485,7 +489,7 @@ class ReferenceDataHttpMySqlTest {
         assertThat(jdbc.queryForList("SELECT contract_code FROM contract WHERE contract_code BETWEEN 8011 AND 8019 ORDER BY contract_code", Long.class))
                 .containsExactly(8011L, 8012L);
         assertThat(moved).isEqualTo(400);
-        assertThat(taken).isIn(400, 409);
+        assertThat(taken).isEqualTo(400);
         assertThat(same).isEqualTo(200);
     }
 
@@ -939,6 +943,111 @@ class ReferenceDataHttpMySqlTest {
         call("STAFF", HOME, "GET", "/api/equipment/integration/" + first, 200, null);
     }
 
+    @Test
+    @DisplayName("장비 연동은 그 병원만 보고 바꾸며 다른 병원 관리자는 번호를 알아도 조회와 등록과 상태 변경을 못 하고 잘못 적은 등록은 저장되지 않는다")
+    void integrationStaysInItsHospital() throws Exception {
+        // given
+        long equipment = equipment("심전도 측정기");
+        long spare = equipment("초음파 측정기");
+        String register = "/api/equipment/integration/register";
+        long id = call("ADMIN", HOME, "POST", register, 201, integration(equipment, "key-1", "secret-1")).path("data").path("integrationId").asLong();
+        String byEquipment = "/api/equipment/integration/equipment/" + equipment;
+        String status = "/api/equipment/integration/" + id + "/status?status=";
+
+        // when
+        List<Integer> other = List.of(status("ADMIN", OTHER, "GET", "/api/equipment/integration/" + id, null),
+                status("ADMIN", OTHER, "GET", byEquipment, null),
+                status("ADMIN", OTHER, "POST", status + "INACTIVE", null),
+                status("ADMIN", OTHER, "POST", register, integration(spare, "key-2", "secret-2")));
+        JsonNode otherType = call("ADMIN", OTHER, "GET", "/api/equipment/integration/type/HIS", 200, null).path("data");
+        JsonNode otherProtocol = call("ADMIN", OTHER, "GET", "/api/equipment/integration/protocol/REST", 200, null).path("data");
+        String untouched = jdbc.queryForObject("SELECT integration_status FROM equipment_integration WHERE integration_id = ?", String.class, id);
+        int again = status("ADMIN", HOME, "POST", register, integration(equipment, "key-3", "secret-3"));
+        JsonNode empty = call("ADMIN", HOME, "POST", register, 400, Map.of("equipmentId", spare));
+        int longAddress = status("ADMIN", HOME, "POST", register, Map.of("equipmentId", spare, "integrationType", "HIS",
+                "integrationProtocol", "REST", "hisEndpointUrl", "a".repeat(501)));
+        int unknownStatus = status("ADMIN", HOME, "POST", status + "BROKEN", null);
+        int desk = status("STAFF", HOME, "POST", status + "INACTIVE", null);
+        JsonNode changed = call("ADMIN", HOME, "POST", status + "INACTIVE", 200, null).path("data");
+        JsonNode read = call("NURSE", HOME, "GET", byEquipment, 200, null).path("data");
+
+        // then
+        assertThat(other).containsOnly(404);
+        assertThat(otherType.findValues("integrationId")).noneMatch(found -> found.asLong() == id);
+        assertThat(otherProtocol.findValues("integrationId")).noneMatch(found -> found.asLong() == id);
+        assertThat(untouched).isEqualTo("ACTIVE");
+        assertThat(List.of(again, longAddress, unknownStatus)).containsOnly(400);
+        assertThat(empty.path("details").has("integrationType")).isTrue();
+        assertThat(desk).isEqualTo(403);
+        assertThat(changed.path("integrationStatus").asText()).isEqualTo("INACTIVE");
+        assertThat(read.path("integrationId").asLong()).isEqualTo(id);
+        assertThat(read.path("integrationStatus").asText()).isEqualTo("INACTIVE");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM equipment_integration WHERE equipment_id IN (?, ?)", Integer.class, equipment, spare)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("의약품 정보 서비스에 연결하지 못하면 결과가 없다고 하지 않고 503 으로 알리며 행정처분은 약사도 보고 간호사는 못 본다")
+    void drugServiceOutageIsNotAnEmptyResult() throws Exception {
+        // given
+        String actions = "/api/prescription/drug-admin-action/item/200000001";
+
+        // when
+        List<JsonNode> refused = new java.util.ArrayList<>();
+        for (String role : List.of("PHARMACIST", "DOCTOR", "STAFF", "ADMIN")) {
+            refused.add(call(role, HOME, "GET", actions, 503, null));
+        }
+        refused.add(call("PHARMACIST", HOME, "GET", "/api/prescription/drug-info/search?itemName=" + encoded("타이레놀"), 503, null));
+        List<Integer> denied = List.of(status("NURSE", HOME, "GET", actions, null), status("MEDICAL_RECORDS", HOME, "GET", actions, null));
+
+        // then
+        assertThat(refused).extracting(reply -> reply.path("errorCode").asText()).containsOnly("DRUG_API_UNAVAILABLE");
+        assertThat(denied).containsOnly(403);
+    }
+
+    @Test
+    @DisplayName("병용금기는 자료가 없으면 확인할 수 없다고 답하고 있으면 짝의 앞뒤 어느 쪽 이름으로도 찾으며 의사와 간호사와 약사만 본다")
+    void contraindicationsCanBeSearched() throws Exception {
+        // given
+        String path = "/api/prescription/dur/contraindications";
+        String search = path + "?keyword=";
+        String check = path + "/check?itemSeq=200000001&itemSeq=200000002&itemSeq=200000003";
+        JsonNode notLoaded = call("PHARMACIST", HOME, "GET", search + encoded("가나정"), 200, null);
+        JsonNode unavailable = call("PHARMACIST", HOME, "GET", check, 200, null);
+        jdbc.update("INSERT INTO dur_contraindication (product_code_a, product_code_b, product_code_a_raw, product_code_b_raw, product_name_a, "
+                + "product_name_b, notice_no, applied_date, reason) VALUES ('064210010', '064210020', '64210010', '64210020', '가나정10밀리그램', "
+                + "'다라캡슐100%', '20200001', '2020-01-01', '심장 박동 이상')");
+        jdbc.update("INSERT INTO drug_code_mapping (item_seq, product_code) VALUES ('200000001', '064210010'), ('200000002', '064210020')");
+
+        // when
+        List<JsonNode> found = new java.util.ArrayList<>();
+        for (String word : List.of("가나정", "다라캡슐", "64210020", "100%")) {
+            found.add(call("NURSE", OTHER, "GET", search + encoded(word), 200, null));
+        }
+        JsonNode nothing = call("DOCTOR", HOME, "GET", search + encoded("없는약"), 200, null);
+        JsonNode wildcard = call("DOCTOR", HOME, "GET", search + encoded("%%"), 200, null);
+        JsonNode pairs = call("DOCTOR", HOME, "GET", check, 200, null);
+        List<Integer> denied = List.of(status("STAFF", HOME, "GET", search + encoded("가나정"), null),
+                status("MEDICAL_RECORDS", HOME, "GET", check, null));
+        List<Integer> wrong = List.of(status("DOCTOR", HOME, "GET", search + encoded("가"), null),
+                status("DOCTOR", HOME, "GET", search + encoded("가나정") + "&size=101", null),
+                status("DOCTOR", HOME, "GET", path + "/check?itemSeq=200000001&itemSeq=200000001", null));
+
+        // then
+        assertThat(notLoaded.path("dataLoaded").asBoolean(true)).isFalse();
+        assertThat(unavailable.path("status").asText()).isEqualTo("UNAVAILABLE");
+        assertThat(found).allSatisfy(reply -> assertThat(reply.path("content").findValuesAsText("noticeNo")).containsExactly("20200001"));
+        assertThat(List.of(nothing, wildcard)).allSatisfy(reply -> {
+            assertThat(reply.path("dataLoaded").asBoolean()).isTrue();
+            assertThat(reply.path("content")).isEmpty();
+        });
+        assertThat(pairs.path("status").asText()).isEqualTo("CHECKED");
+        assertThat(pairs.path("notices")).hasSize(1);
+        assertThat(pairs.path("unverifiedDrugCodes").findValuesAsText("")).isEmpty();
+        assertThat(pairs.path("unverifiedDrugCodes").toString()).contains("200000003").doesNotContain("200000001");
+        assertThat(denied).containsOnly(403);
+        assertThat(wrong).containsOnly(400);
+    }
+
     private com.sleekydz86.support.equipment.integration.service.EquipmentIntegrationEncryptionRunner migration(boolean backup) {
         return new com.sleekydz86.support.equipment.integration.service.EquipmentIntegrationEncryptionRunner(
                 entityManager, encryptionService, transactionManager, backup);
@@ -972,11 +1081,12 @@ class ReferenceDataHttpMySqlTest {
         call("STAFF", HOME, "GET", "/api/patient/" + patient, 200, null);
         status("STAFF", HOME, "POST", "/api/patient/register", Map.of("patientName", "남도현", "patientRrn", number, "patientGender", "F",
                 "patientBirth", "1988-02-02", "patientEmail", mail, "patientTel", phone, "patientForeign", "N"));
-        status("STAFF", HOME, "POST", "/api/patient/register", Map.of("patientName", "남도현", "patientBirth", number.replace("-", "")));
-        status("STAFF", HOME, "GET", "/api/patient/" + mail, null);
+        int unreadable = status("STAFF", HOME, "POST", "/api/patient/register", Map.of("patientName", "남도현", "patientBirth", number.replace("-", "")));
+        int mismatched = status("STAFF", HOME, "GET", "/api/patient/" + mail, null);
         org.slf4j.LoggerFactory.getLogger(ReferenceDataHttpMySqlTest.class).warn("로그 확인 시작 {} {} {} {} 로그 확인 끝", number, phone, phone.replace("-", ""), mail);
 
         // then
+        assertThat(List.of(unreadable, mismatched)).containsOnly(400);
         assertThat(output.getAll()).contains("로그 확인 시작").contains("로그 확인 끝");
         assertThat(output.getAll()).doesNotContain(number).doesNotContain(number.replace("-", "")).doesNotContain(mail)
                 .doesNotContain(phone).doesNotContain(phone.replace("-", ""));
@@ -2322,7 +2432,7 @@ class ReferenceDataHttpMySqlTest {
         HttpResponse<String> other = exchange("STAFF", OTHER, "GET", "/api/patient/" + patient, null);
         HttpResponse<String> none = exchange("STAFF", OTHER, "GET", "/api/patient/99999999", null);
         HttpResponse<String> inviteCheck = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + "/api/auth/invite/check"))
-                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"ABCDEFGHJKMN\"}")).build(),
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString("{\"inviteCode\":\"ABCDEFGHJKMN\"}")).build(),
                 HttpResponse.BodyHandlers.ofString());
         HttpResponse<String> login = login("STAFF-" + HOME, "wrong-password");
 
@@ -2338,9 +2448,10 @@ class ReferenceDataHttpMySqlTest {
         assertThat(rejected.body()).doesNotContain("Exception").doesNotContain("trace").doesNotContain("org.springframework");
         assertThat(List.of(other.statusCode(), none.statusCode())).containsOnly(404);
         assertThat(json.readTree(other.body()).path("errorCode")).isEqualTo(json.readTree(none.body()).path("errorCode"));
-        assertThat(inviteCheck.statusCode()).as("로그인 없이 쓰는 초대코드 확인").isNotIn(401, 403, 500);
-        assertThat(anonymous("GET", "/api/departments/all", null).statusCode()).as("전부터 열려 있던 주소").isNotIn(401, 403);
-        assertThat(anonymous("POST", "/api/auth/refresh", null).statusCode()).as("본문 없는 갱신 요청").isIn(400, 500);
+        assertThat(inviteCheck.statusCode()).as("로그인 없이 쓰는 초대코드 확인").isEqualTo(400);
+        assertThat(json.readTree(inviteCheck.body()).path("errorCode").asText()).as("초대코드가 없어서 거절").isEqualTo("BUSINESS_ERROR");
+        assertThat(anonymous("GET", "/api/departments/all", null).statusCode()).as("보안 단계는 열어 두었지만 처리하는 기능이 없는 주소").isEqualTo(400);
+        assertThat(anonymous("POST", "/api/auth/refresh", null).statusCode()).as("본문 없는 갱신 요청은 서버 오류가 아니라 잘못된 요청이다").isEqualTo(400);
         assertThat(login.statusCode()).isEqualTo(401);
         assertThat(login.headers().allValues("WWW-Authenticate")).containsExactly("Bearer");
     }

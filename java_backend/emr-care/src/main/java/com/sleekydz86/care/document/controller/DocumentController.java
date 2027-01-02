@@ -56,7 +56,7 @@ public class DocumentController {
     }
 
     @Operation(summary = "의료 문서의 새 버전 올리기",
-            description = "파일 내용을 요청 본문에 그대로 담는다")
+            description = "파일 내용을 요청 본문에 그대로 담는다. 확정한 동의서의 문서에는 올릴 수 없고 동의서 정정으로만 새 버전이 생긴다")
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/{documentId}/versions")
     @AuthRole({"MEDICAL_RECORDS", "STAFF"})

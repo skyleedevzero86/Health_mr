@@ -26,6 +26,9 @@ import com.sleekydz86.finance.payment.event.PaymentCancelledEvent;
 import com.sleekydz86.finance.payment.event.PaymentCompletedEvent;
 import com.sleekydz86.finance.payment.event.PaymentCreatedEvent;
 import com.sleekydz86.finance.payment.event.PaymentRefundedEvent;
+import com.sleekydz86.finance.payment.exception.PaymentAmountOutdatedException;
+import com.sleekydz86.finance.payment.exception.PaymentCoverageUnknownException;
+import com.sleekydz86.finance.payment.exception.PaymentRecalculatingException;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
 import com.sleekydz86.finance.type.PaymentStatus;
 import com.sleekydz86.finance.type.PaymentMethod;
@@ -43,6 +46,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -80,7 +84,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     private static final long CACHE_TTL_HOURS = 1;
     private static final Pattern REFUND_KEY = Pattern.compile("[A-Za-z0-9._:-]{8,100}");
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     @AuditLog(action = AuditLog.ActionType.CREATE)
     @DistributedLock(
             key = "'payment_register:' + #request.treatmentId",
@@ -104,14 +108,16 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         PatientEntity patient = patientService.getPatientInInstitution(patientNo);
 
         Optional<PaymentCalculationService.Rates> basis = paymentCalculationService.tryVerifiedRates(patient).rates();
-        Long totalAmount = paymentCalculationService.currentTotal(treatment.getTreatmentId());
-        Optional<PaymentCalculationResult> decided = basis.map(rates -> paymentCalculationService.calculate(totalAmount, rates));
+        paymentRepository.lockTreatment(treatment.getTreatmentId());
+        FeeBreakdown fees = paymentCalculationService.currentFees(treatment.getTreatmentId());
+        Optional<PaymentCalculationResult> decided = basis.filter(fees::isDecidedFor)
+                .map(rates -> paymentCalculationService.calculate(fees, rates));
 
         PaymentEntity payment = PaymentEntity.builder()
                 .treatmentEntity(treatment)
                 .patientEntity(patient)
                 .paymentStatus(PaymentStatus.UNPAID)
-                .paymentTotalAmount(Money.of(totalAmount))
+                .paymentTotalAmount(Money.of(fees.total()))
                 .paymentSelfPay(decided.map(result -> Money.of(result.getSelfPay())).orElse(null))
                 .paymentInsuranceMoney(decided.map(result -> Money.of(result.getInsuranceMoney())).orElse(null))
                 .paymentCurrentMoney(Money.zero())
@@ -122,6 +128,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 .build();
 
         basis.ifPresent(rates -> payment.recordCalculationBasis(rates.selfPayRate(), rates.discountRate()));
+        payment.markCoverageApplied();
 
         PaymentEntity saved;
         try {
@@ -132,6 +139,8 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
 
         if (basis.isEmpty()) {
             recalculationIssueService.record(saved, com.sleekydz86.finance.payment.entity.RecalculationIssueReason.QUALIFICATION_FAILED);
+        } else if (decided.isEmpty()) {
+            recalculationIssueService.record(saved, com.sleekydz86.finance.payment.entity.RecalculationIssueReason.COVERAGE_UNKNOWN);
         }
 
         eventPublisher.publish(new PaymentCreatedEvent(
@@ -320,7 +329,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 .collect(Collectors.toList());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     @DistributedLock(
             key = "'payment_update:' + #paymentId",
@@ -328,9 +337,12 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             leaseTime = 10L
     )
     public PaymentResponse updatePayment(Long paymentId, PaymentUpdateRequest request) {
+        lockTreatmentOf(paymentId);
         PaymentEntity payment = getPaymentForStatusChange(paymentId);
 
         paymentValidationService.validateNotPaid(payment);
+        requireCurrentAmount(paymentId);
+        requireDecidedCoverage(payment);
         paymentValidationService.validateConfirmedAmount(payment, request.getConfirmedSelfPay(), request.getConfirmedRemainMoney());
 
         paymentValidationService.validatePaymentAmount(request.getPaymentAmount(),
@@ -348,6 +360,9 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         recordTransaction(saved, PaymentTransactionType.COLLECT, request.getPaymentAmount(),
                 saved.getPaymentMethod(), null, null);
         PaymentResponse response = PaymentResponse.from(saved);
+        if (firstCompletion) {
+            paymentNotificationService.sendPaymentCompletedNotification(saved);
+        }
         runAfterCommit(() -> {
             invalidatePaymentCache(saved);
             if (firstCompletion) {
@@ -355,14 +370,13 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                         saved.getPaymentId(),
                         saved.getTreatmentEntity().getTreatmentId(),
                         saved.getPatientEntity() != null ? saved.getPatientEntity().getPatientNoValue() : null));
-                paymentNotificationService.sendPaymentCompletedNotification(saved);
             }
         });
 
         return response;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     @DistributedLock(
             key = "'payment_complete:' + #paymentId",
@@ -371,8 +385,11 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
     )
     public PaymentResponse completePayment(Long paymentId, PaymentCompleteRequest request) {
         String institution = TenantContext.requireTenantId();
+        lockTreatmentOf(paymentId);
         PaymentEntity before = paymentRepository.findByIdAndInttCdForUpdate(paymentId, institution).orElse(null);
         if (before != null) {
+            requireCurrentAmount(paymentId);
+            requireDecidedCoverage(before);
             paymentValidationService.validateConfirmedAmount(before, request.getConfirmedSelfPay(), request.getConfirmedRemainMoney());
         }
         Long receivedBefore = before != null ? before.getPaymentCurrentMoneyValue() : null;
@@ -460,12 +477,13 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         return PaymentResponse.from(saved);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     @AuditLog(action = AuditLog.ActionType.UPDATE)
     public PaymentResponse refundPayment(Long paymentId, PaymentRefundRequest request, String requestKey) {
         if (requestKey == null || !REFUND_KEY.matcher(requestKey).matches()) {
             throw new ValidationException("환불 요청 번호가 없거나 형식이 올바르지 않습니다.");
         }
+        lockTreatmentOf(paymentId);
         PaymentEntity payment = getPaymentForStatusChange(paymentId);
 
         PaymentTransactionEntity previous = transactionRepository
@@ -479,6 +497,9 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
             return PaymentResponse.from(payment, true);
         }
 
+        recalculationIssueService.findUnfinishedRecalculation(paymentId).ifPresent(reason -> {
+            throw new PaymentRecalculatingException(reason);
+        });
         if (payment.isAmountCheckRequired()) {
             throw new BusinessException("받은 금액 확인이 필요한 수납이라 환불할 수 없습니다. 실제 결제 내역을 확인해 주세요.");
         }
@@ -513,7 +534,7 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
         runAfterCommit(() -> invalidatePaymentCache(payment));
         if (completed) {
             eventPublisher.publish(new PaymentCompletedEvent(payment.getPaymentId(), treatmentId, patientNo));
-            runAfterCommit(() -> paymentNotificationService.sendPaymentCompletedNotification(payment));
+            paymentNotificationService.sendPaymentCompletedNotification(payment);
         }
     }
 
@@ -584,6 +605,22 @@ public class PaymentService implements BaseService<PaymentEntity, Long> {
                 }
             }
         });
+    }
+
+    private void lockTreatmentOf(Long paymentId) {
+        paymentRepository.findTreatmentId(paymentId, TenantContext.requireTenantId()).ifPresent(paymentRepository::lockTreatment);
+    }
+
+    private void requireCurrentAmount(Long paymentId) {
+        if (recalculationIssueService.isAmountOutdated(paymentId)) {
+            throw new PaymentAmountOutdatedException();
+        }
+    }
+
+    private void requireDecidedCoverage(PaymentEntity payment) {
+        if (payment.isAmountUndecided() && recalculationIssueService.isWaitingForCoverage(payment.getPaymentId())) {
+            throw new PaymentCoverageUnknownException();
+        }
     }
 
     private PaymentEntity getPaymentForStatusChange(Long paymentId) {

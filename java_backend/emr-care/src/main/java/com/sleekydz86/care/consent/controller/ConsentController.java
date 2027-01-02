@@ -55,7 +55,8 @@ public class ConsentController {
         return ResponseEntity.ok(consentService.recordExplanation(userId, consentId, request));
     }
 
-    @Operation(summary = "동의서 서명")
+    @Operation(summary = "동의서 서명",
+            description = "동의서를 조회할 때 받은 contentSha256 을 함께 보낸다. 환자가 본 뒤 설명이 바뀌었으면 409 로 거절하므로 다시 확인받아야 한다")
     @PostMapping("/{consentId}/signature")
     @AuthRole({"NURSE", "DOCTOR"})
     public ResponseEntity<ConsentResponse> sign(@AuthUser Long userId, @PathVariable("consentId") Long consentId,

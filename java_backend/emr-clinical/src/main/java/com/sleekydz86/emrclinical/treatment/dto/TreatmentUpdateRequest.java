@@ -12,4 +12,8 @@ public class TreatmentUpdateRequest {
     private String comment;
     private Long departmentId;
     private Long doctorId;
+    private Integer revisionNo;
+
+    @Size(max = 200, message = "인계 사유는 최대 200자까지 가능합니다.")
+    private String handoverReason;
 }

@@ -449,7 +449,8 @@ class IssuedPaperMySqlTest extends ConsistencyMySqlTestSupport {
         assertThat(reason(first)).contains("진료비 추가", "D2200", "5,000원 1개");
         total(paymentId, 25_000, 7_500);
         Long second = issue(desk, SignedDocumentKind.FEE_DETAIL, paymentId).signedId();
-        actAs(desk, () -> medicalFeeService.deleteMedicalFee(feeId));
+        allowFeeChanges();
+        actAs(desk, () -> medicalFeeService.deleteMedicalFee(feeId, "잘못 등록함"));
         assertThat(reason(second)).contains("진료비 삭제", "AA154");
         assertThat(jdbc.queryForList("SELECT status FROM signed_document ORDER BY version_no", String.class)).containsExactly("SUPERSEDED", "SUPERSEDED");
     }
@@ -583,7 +584,7 @@ class IssuedPaperMySqlTest extends ConsistencyMySqlTestSupport {
     void additionalPaymentKeepsIssuedPaper() throws Exception {
         // given
         Long desk = member("desk", "STAFF");
-        Long paymentId = paid(null);
+        Long paymentId = paid("COVERED");
         jdbc.update("UPDATE payment SET payment_status = 'PARTIAL', payment_current_money = 2000, payment_amount = 2000, payment_remain_money = 4000 WHERE payment_id = ?", paymentId);
         SignedDocumentResponse first = issue(desk, SignedDocumentKind.FEE_DETAIL, paymentId);
         String before = text(first);
@@ -600,6 +601,26 @@ class IssuedPaperMySqlTest extends ConsistencyMySqlTestSupport {
         assertThat(text(second)).contains("발급 당시 수납액 3,000원", "남은 금액 3,000원");
         assertThat(reason(first.signedId())).isEqualTo("SUPERSEDED 새 판 발급");
         assertThat(second.previousSignedId()).isEqualTo(first.signedId());
+    }
+
+    @Test
+    @DisplayName("급여 구분이 없는 옛 일부 수납은 옛 금액으로 돈을 더 받지 않으며 이미 발급한 내역서는 그대로 유효하다")
+    void oldPaymentWithoutCoverageKindIsNotCollected() throws Exception {
+        // given
+        Long desk = member("desk", "STAFF");
+        Long paymentId = paid(null);
+        jdbc.update("UPDATE payment SET payment_status = 'PARTIAL', payment_current_money = 2000, payment_amount = 2000, payment_remain_money = 4000 WHERE payment_id = ?", paymentId);
+        SignedDocumentResponse first = issue(desk, SignedDocumentKind.FEE_DETAIL, paymentId);
+        String before = text(first);
+
+        // when
+        Throwable refused = org.assertj.core.api.Assertions.catchThrowable(() -> actAs(desk, () -> paymentService.updatePayment(paymentId, additional())));
+
+        // then
+        assertThat(refused).isInstanceOf(com.sleekydz86.finance.payment.exception.PaymentAmountOutdatedException.class);
+        assertThat(jdbc.queryForObject("SELECT payment_current_money FROM payment WHERE payment_id = ?", Long.class, paymentId)).isEqualTo(2000L);
+        assertThat(status(first.signedId())).isEqualTo("ISSUED");
+        assertThat(text(first)).isEqualTo(before);
     }
 
     @Test
@@ -935,14 +956,21 @@ class IssuedPaperMySqlTest extends ConsistencyMySqlTestSupport {
         }
     }
 
+    private void allowFeeChanges() {
+        jdbc.update("INSERT INTO finance_permission_grant (intt_cd, user_id, permission, active_marker, granted_by, granted_at, grant_reason) "
+                + "SELECT intt_cd, id, 'POLICY_MANAGE', 1, id, NOW(6), '진료비 정정 담당' FROM `user` u WHERE role = 'STAFF' AND intt_cd = ? "
+                + "AND NOT EXISTS (SELECT 1 FROM finance_permission_grant g WHERE g.user_id = u.id AND g.permission = 'POLICY_MANAGE')", HOME);
+    }
+
     private Runnable feeChange(String change, Long paymentId) {
+        allowFeeChanges();
         Long treatmentId = treatmentOf(paymentId);
         Long feeId = onlyFee(treatmentId);
         jdbc.update("INSERT IGNORE INTO medical_type (intt_cd, is_active, medical_type_code, medical_type_fee, medical_type_name) VALUES (?, b'1', 'D2200', 5000, '일반혈액검사')", HOME);
         Long added = jdbc.queryForObject("SELECT medical_type_id FROM medical_type WHERE medical_type_code = 'D2200'", Long.class);
         return switch (change) {
             case "수정" -> () -> medicalFeeService.updateMedicalFee(feeId, new MedicalFeeUpdateRequest(null, 3, null));
-            case "삭제" -> () -> medicalFeeService.deleteMedicalFee(feeId);
+            case "삭제" -> () -> medicalFeeService.deleteMedicalFee(feeId, "잘못 등록함");
             default -> () -> medicalFeeService.createMedicalFee(new MedicalFeeRequest(added, 1), treatmentId);
         };
     }

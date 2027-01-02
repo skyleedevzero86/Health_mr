@@ -4,7 +4,7 @@ import com.sleekydz86.care.document.entity.DocumentVersionEntity;
 import com.sleekydz86.care.document.entity.MedicalDocumentEntity;
 import com.sleekydz86.care.document.repository.DocumentVersionRepository;
 import com.sleekydz86.care.document.repository.MedicalDocumentRepository;
-import com.sleekydz86.care.document.storage.DocumentObjectStorage;
+import com.sleekydz86.core.file.storage.DocumentObjectStorage;
 import com.sleekydz86.care.document.entity.DocumentStatus;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.exception.custom.ForbiddenException;

@@ -10,12 +10,20 @@ import com.sleekydz86.core.audit.repository.AuditRepository;
 import com.sleekydz86.core.common.exception.custom.ValidationException;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.Iterator;
@@ -23,29 +31,42 @@ import java.util.Locale;
 import java.util.Set;
 
 @Service
-@RequiredArgsConstructor
 public class AuditService {
 
     private static final Logger log = LoggerFactory.getLogger(AuditService.class);
     private static final Set<String> BLOCKED_KEYS = Set.of(
             "patientname", "patientrrn", "patienttel", "patientemail", "patientpassport",
-            "rrn", "tel", "phone", "email", "passport", "username", "name"
+            "rrn", "tel", "phone", "email", "passport", "username", "name",
+            "contractmanager", "contractmanagertel", "contractmanageremail", "contracttelephone",
+            "symptoms", "patienthistory"
     );
     public static final int MAX_REASON_LENGTH = 200;
+    private static final int MAX_USER_AGENT_LENGTH = 500;
     private final AuditRepository auditRepository;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate separately;
+    private final Counter lost;
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public AuditService(AuditRepository auditRepository, ObjectMapper objectMapper,
+                        PlatformTransactionManager transactionManager, ObjectProvider<MeterRegistry> registryProvider) {
+        this.auditRepository = auditRepository;
+        this.objectMapper = objectMapper;
+        this.separately = new TransactionTemplate(transactionManager);
+        this.separately.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.lost = Counter.builder("emr.audit.write.failures").description("저장하지 못한 감사 기록 수")
+                .register(registryProvider.getIfAvailable(SimpleMeterRegistry::new));
+    }
+
     public void logAudit(Long userId, String actionType, String entityType, String entityId,
                          Object beforeData, Object afterData, String ipAddress, String userAgent) {
         logAudit(userId, actionType, entityType, entityId, beforeData, afterData, ipAddress, userAgent, "SUCCESS");
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void logAudit(Long userId, String actionType, String entityType, String entityId,
                          Object beforeData, Object afterData, String ipAddress, String userAgent, String outcome) {
+        AuditEntity auditEntity;
         try {
-            AuditEntity auditEntity = AuditEntity.builder()
+            auditEntity = AuditEntity.builder()
                     .userId(userId)
                     .actionType(actionType)
                     .entityType(entityType)
@@ -53,17 +74,34 @@ public class AuditService {
                     .beforeData(toJson(beforeData))
                     .afterData(toJson(afterData))
                     .ipAddress(ipAddress)
-                    .userAgent(userAgent)
+                    .userAgent(shorten(userAgent))
                     .outcome(outcome)
                     .createdAt(LocalDateTime.now())
                     .build();
-
-            auditRepository.save(auditEntity);
-            log.debug("감사 로그 기록 성공: {} - {} - {} - {}", actionType, entityType, entityId, outcome);
-        } catch (Exception e) {
-            log.error("감사 로그 기록 실패: {} - {} - {}", actionType, entityType, entityId, e);
-
+        } catch (IllegalArgumentException e) {
+            reportLoss(userId, actionType, entityType, entityId, outcome, e);
+            return;
         }
+        try {
+            separately.executeWithoutResult(status -> auditRepository.save(auditEntity));
+            log.debug("감사 로그 기록 성공: {} - {} - {} - {}", actionType, entityType, entityId, outcome);
+        } catch (TransactionException e) {
+            reportLoss(userId, actionType, entityType, entityId, outcome, e);
+            throw e;
+        } catch (RuntimeException e) {
+            reportLoss(userId, actionType, entityType, entityId, outcome, e);
+            throw new UnexpectedRollbackException("감사 기록을 저장하지 못했습니다.", e);
+        }
+    }
+
+    private void reportLoss(Long userId, String actionType, String entityType, String entityId, String outcome, RuntimeException cause) {
+        lost.increment();
+        log.error("감사 기록 유실. 직원 번호={} 동작={} 대상={} 대상 번호={} 결과={} 까닭={}", userId, actionType, entityType, entityId,
+                outcome, cause.getClass().getSimpleName());
+    }
+
+    private static String shorten(String userAgent) {
+        return userAgent != null && userAgent.length() > MAX_USER_AGENT_LENGTH ? userAgent.substring(0, MAX_USER_AGENT_LENGTH) : userAgent;
     }
 
 
@@ -92,9 +130,15 @@ public class AuditService {
             JsonNode node = objectMapper.valueToTree(obj);
             return objectMapper.writeValueAsString(stripPersonalData(node));
         } catch (Exception e) {
-            log.warn("JSON 변환 실패, 생략: {}", obj.getClass().getName(), e);
+            countLostContent(obj, e);
             return null;
         }
+    }
+
+    public void countLostContent(Object content, Exception cause) {
+        lost.increment();
+        log.error("감사 기록 유실. 내용을 글자로 바꾸지 못해 내용 없이 저장합니다. 자료={} 까닭={}", content.getClass().getName(),
+                cause.getClass().getSimpleName());
     }
 
     private JsonNode stripPersonalData(JsonNode node) {
@@ -143,14 +187,13 @@ public class AuditService {
                 .entityType(entityType)
                 .entityId(entityId)
                 .ipAddress(ipAddress)
-                .userAgent(userAgent != null && userAgent.length() > 500 ? userAgent.substring(0, 500) : userAgent)
+                .userAgent(shorten(userAgent))
                 .outcome("SUCCESS")
                 .reason(reason == null || reason.isBlank() ? null : reason)
                 .createdAt(LocalDateTime.now())
                 .build());
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void logSimpleAudit(Long userId, String actionType, String entityType, String entityId,
                                String ipAddress, String userAgent) {
         logAudit(userId, actionType, entityType, entityId, null, null, ipAddress, userAgent);

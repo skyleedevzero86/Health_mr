@@ -1,5 +1,6 @@
 package com.sleekydz86.finance;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.common.time.DayEnd;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.annotation.AuthUser;
@@ -114,6 +115,8 @@ class PaymentQualificationReadAuditTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(404);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("NOT_FOUND 결제를 찾을 수 없습니다.");
         verify(auditService, never()).logRead(any(), any(), any(), any());
     }
 
@@ -238,6 +241,8 @@ class PaymentQualificationReadAuditTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("VALIDATION_ERROR 사유는 200자 이하여야 합니다.");
     }
 
     @Test

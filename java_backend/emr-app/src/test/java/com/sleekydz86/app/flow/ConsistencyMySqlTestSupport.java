@@ -2,7 +2,7 @@ package com.sleekydz86.app.flow;
 
 import com.sleekydz86.app.EmrApplication;
 import com.sleekydz86.core.testsupport.MigrationSql;
-import com.sleekydz86.care.document.storage.DocumentObjectStorage;
+import com.sleekydz86.core.file.storage.DocumentObjectStorage;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.core.testsupport.MySqlTarget;
 import com.sleekydz86.domain.patient.dto.PatientRegisterRequest;

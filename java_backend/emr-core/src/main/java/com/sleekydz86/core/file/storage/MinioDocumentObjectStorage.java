@@ -1,4 +1,4 @@
-package com.sleekydz86.care.document.storage;
+package com.sleekydz86.core.file.storage;
 
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import io.minio.GetObjectArgs;

@@ -1,5 +1,6 @@
 package com.sleekydz86.fhir.hl7v2;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.exception.handler.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
@@ -118,6 +119,8 @@ class Hl7v2ControllerHttpTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("VALIDATION_ERROR 메시지는 UTF-8이어야 합니다.");
     }
 
     @Test
@@ -133,5 +136,7 @@ class Hl7v2ControllerHttpTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("VALIDATION_ERROR 메시지는 3MB 이하여야 합니다.");
     }
 }

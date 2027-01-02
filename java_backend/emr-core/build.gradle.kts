@@ -31,6 +31,7 @@ dependencies {
     api("org.apache.poi:poi-ooxml:5.2.5")
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
     implementation("kr.dogfoot:hwplib:1.1.11")
+    implementation("io.minio:minio:8.5.17")
 
     api("org.apache.commons:commons-lang3:3.14.0")
     api("commons-io:commons-io:2.15.1")

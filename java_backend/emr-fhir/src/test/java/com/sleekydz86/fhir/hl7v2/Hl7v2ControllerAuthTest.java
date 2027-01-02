@@ -1,5 +1,6 @@
 package com.sleekydz86.fhir.hl7v2;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.common.interceptor.AuthInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -53,6 +54,8 @@ class Hl7v2ControllerAuthTest {
         assertThat(result).isEqualTo(allowed);
         if (!allowed) {
             assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                    .isEqualTo("본문 없음 권한이 없습니다.");
         }
     }
 }

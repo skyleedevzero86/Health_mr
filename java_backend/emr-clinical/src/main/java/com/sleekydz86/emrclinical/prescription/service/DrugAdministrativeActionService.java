@@ -1,9 +1,11 @@
 package com.sleekydz86.emrclinical.prescription.service;
 
 import com.sleekydz86.emrclinical.prescription.api.AdministrativeActionApiClient;
+import com.sleekydz86.emrclinical.prescription.api.PublicDrugApi;
 import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionApiResponse;
 import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionItemResponse;
 import com.sleekydz86.emrclinical.prescription.api.dto.AdministrativeActionResponse;
+import com.sleekydz86.emrclinical.prescription.api.exception.DrugApiUnavailableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,6 +24,8 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class DrugAdministrativeActionService {
     
+    private static final String SOURCE = "행정처분 정보 서비스";
+
     private final AdministrativeActionApiClient apiClient;
     private final RedisTemplate<String, Object> redisTemplate;
     
@@ -35,6 +39,15 @@ public class DrugAdministrativeActionService {
     private String cachePrefix;
     
     public AdministrativeActionResponse checkAdministrativeAction(String itemSeq) {
+        try {
+            return findAdministrativeAction(itemSeq);
+        } catch (DrugApiUnavailableException e) {
+            log.warn("행정처분을 확인하지 못했습니다. 확인하지 못한 것으로 넘깁니다. itemSeq={}", itemSeq);
+            return null;
+        }
+    }
+
+    public AdministrativeActionResponse findAdministrativeAction(String itemSeq) {
         if (itemSeq == null || itemSeq.isBlank()) {
             return null;
         }
@@ -54,18 +67,15 @@ public class DrugAdministrativeActionService {
             }
         }
 
-        AdministrativeActionResponse response = null;
-        try {
-            AdministrativeActionApiResponse apiResponse = apiClient.getActionsByItemSeq(itemSeq).block();
-
-            if (apiResponse != null && apiResponse.getResponse() != null && apiResponse.getResponse().isSuccess()) {
-                response = apiResponse.getResponse();
-            }
-        } catch (Exception e) {
-            log.error("행정처분 정보 조회 실패: itemSeq={}, error={}", itemSeq, e.getMessage(), e);
+        AdministrativeActionApiResponse answer = apiClient.getActionsByItemSeq(itemSeq).block();
+        AdministrativeActionResponse response = answer == null ? null : answer.getResponse();
+        if (response == null || !response.isSuccess()) {
+            String code = response == null || response.getHeader() == null ? null : response.getHeader().getResultCode();
+            PublicDrugApi.found(SOURCE, code);
+            return null;
         }
 
-        if (cacheEnabled && response != null) {
+        if (cacheEnabled) {
             try {
                 redisTemplate.opsForValue().set(cacheKey, response, cacheTtl, TimeUnit.SECONDS);
             } catch (RuntimeException e) {
@@ -77,20 +87,27 @@ public class DrugAdministrativeActionService {
     }
 
     public boolean hasActiveAction(String itemSeq) {
-        return hasActiveAction(checkAdministrativeAction(itemSeq));
+        return hasActiveAction(findAdministrativeAction(itemSeq));
     }
 
     public boolean hasActiveAction(AdministrativeActionResponse response) {
-        if (response == null || response.getItems() == null || response.getItems().isEmpty()) {
+        return !activeActions(response).isEmpty();
+    }
+
+    public List<AdministrativeActionItemResponse> activeActions(AdministrativeActionResponse response) {
+        if (response == null || response.getItems() == null) {
+            return List.of();
+        }
+        return response.getItems().stream().filter(this::isActionActive).toList();
+    }
+
+    public boolean hasUnreadAction(AdministrativeActionResponse response) {
+        if (response == null || response.getItems() == null) {
             return false;
         }
-        
-        LocalDate today = LocalDate.now();
-        return response.getItems().stream()
-                .anyMatch(item -> {
-                    LocalDate endDate = parseDate(item.getRlsEndDate());
-                    return endDate != null && endDate.isAfter(today);
-                });
+        Integer total = response.getBody() == null ? null : response.getBody().getTotalCount();
+        return total != null && total > response.getItems().size()
+                || response.getItems().stream().anyMatch(item -> parseDate(item.getRlsEndDate()) == null);
     }
     
     public String buildWarningMessage(AdministrativeActionItemResponse action) {

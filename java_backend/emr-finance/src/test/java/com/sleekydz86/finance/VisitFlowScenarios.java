@@ -141,7 +141,7 @@ abstract class VisitFlowScenarios {
         treatmentRequest.setDepartmentId(department.getId());
         TreatmentEntity treatment = treatmentService.createTreatment(treatmentRequest);
         treatmentService.startTreatment(treatment.getTreatmentId());
-        treatmentService.completeTreatment(treatment.getTreatmentId(), new TreatmentCompleteRequest());
+        treatmentService.completeTreatment(doctor.getId(), treatment.getTreatmentId(), latest());
         TreatmentEntity completedTreatment = treatmentService.getTreatmentById(treatment.getTreatmentId());
 
         PrescriptionCreateRequest prescriptionRequest = new PrescriptionCreateRequest();
@@ -308,5 +308,11 @@ abstract class VisitFlowScenarios {
         item.setTotalQuantity(9);
         item.setUnit("정");
         return item;
+    }
+
+    private static TreatmentCompleteRequest latest() {
+        TreatmentCompleteRequest request = new TreatmentCompleteRequest();
+        request.setRevisionNo(0);
+        return request;
     }
 }

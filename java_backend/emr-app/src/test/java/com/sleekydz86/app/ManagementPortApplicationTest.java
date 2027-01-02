@@ -63,7 +63,7 @@ class ManagementPortApplicationTest {
                 "application=\"emr-app\"");
         assertThat(health.statusCode()).isIn(200, 503);
         assertThat(health.body()).contains("\"status\"").doesNotContain("details", "components");
-        assertThat(env.statusCode()).isNotEqualTo(200);
+        assertThat(env.statusCode()).as("인증 없이 여는 주소는 두 개뿐이라 나머지는 인증을 요구함").isEqualTo(401);
     }
 
     @Test

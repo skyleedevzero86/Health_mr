@@ -1,5 +1,8 @@
 package com.sleekydz86.app;
 
+import com.sleekydz86.app.testsupport.RejectionReasons;
+import com.sleekydz86.core.testsupport.RejectionReason;
+import org.junit.jupiter.api.extension.ExtendWith;
 import com.sleekydz86.core.security.encryption.EncryptionService;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sleekydz86.core.security.jwt.TenantResolver;
@@ -36,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {"management.server.port=0", "management.server.address=127.0.0.1", "SWAGGER_ENABLED=true",
                 "springdoc.api-docs.enabled=true", "springdoc.swagger-ui.enabled=true"})
 @ActiveProfiles("test")
+@ExtendWith(RejectionReasons.class)
 class EncryptionApiRemovalHttpTest {
 
     private static final String SYNTHETIC_PLAIN = "SYN-SEC1-PLAIN-0001";
@@ -110,15 +114,18 @@ class EncryptionApiRemovalHttpTest {
             HttpResponse<String> response = post(path, body, null);
 
             // then
-            assertThat(response.statusCode()).as(path).isIn(401, 403);
+            assertThat(response.statusCode()).as(path).isEqualTo(401);
+            assertThat(RejectionReason.of(response.body(), null)).as(path).isEqualTo("UNAUTHORIZED 인증이 필요합니다.");
             assertThat(response.body()).as(path).doesNotContain(SYNTHETIC_PLAIN);
         }
     }
 
     @Test
-    @DisplayName("관리자와 직원과 의사 토큰으로 불러도 성공 응답과 평문과 암호문이 없다 없는 경로가 500 이 되는 별도 결함 SEC-8 수정 뒤 404 로 조인다")
+    @DisplayName("관리자와 직원과 의사 토큰으로 불러도 성공 응답과 평문과 암호문이 없고 세 역할 모두 404 이다")
     void removedPathsWithValidTokensAreNotServed() throws Exception {
         // given
+        Mockito.when(tenantResolver.isActiveInstitution("T001")).thenReturn(true);
+        Mockito.when(tenantResolver.findInstitutionCodesByUserId(Mockito.anyLong())).thenReturn(List.of("T001"));
         String encrypted = encryptionService.encrypt(SYNTHETIC_PLAIN);
         String body = decryptBody(encrypted);
         List<String> bearers = List.of(
@@ -132,7 +139,8 @@ class EncryptionApiRemovalHttpTest {
                 HttpResponse<String> response = post(path, body, bearer);
 
                 // then
-                assertThat(response.statusCode()).as(path).isGreaterThanOrEqualTo(400);
+                assertThat(response.statusCode()).as(path).isEqualTo(404);
+                assertThat(RejectionReason.of(response.body(), null)).as(path).isEqualTo("NOT_FOUND 요청한 리소스를 찾을 수 없습니다.");
                 assertThat(response.body()).as(path).doesNotContain(SYNTHETIC_PLAIN).doesNotContain(encrypted);
             }
         }
@@ -172,7 +180,7 @@ class EncryptionApiRemovalHttpTest {
         }
         int managed = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + managementPort + "/api-docs")).build(),
                 HttpResponse.BodyHandlers.discarding()).statusCode();
-        assertThat(managed).isGreaterThanOrEqualTo(400);
+        assertThat(managed).isEqualTo(404);
         assertThat(context.getBeansOfType(OpenAPI.class)).isEmpty();
         assertThat(Arrays.stream(context.getBeanDefinitionNames()).map(context::getType).filter(Objects::nonNull)
                 .map(Class::getName).filter(name -> name.startsWith("org.springdoc.webmvc.api") || name.startsWith("org.springdoc.webmvc.ui")))

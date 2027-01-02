@@ -95,7 +95,7 @@ class RateLimitHttpTest {
         assertThat(limited.statusCode()).isEqualTo(429);
         assertThat(limited.body()).contains("LOGIN_RATE_LIMIT_EXCEEDED");
         assertThat(Integer.parseInt(limited.headers().firstValue("Retry-After").orElseThrow())).isBetween(1, 60);
-        assertThat(encoded).isNotEqualTo(200);
+        assertThat(encoded).isEqualTo(429);
         assertThat(refresh).isNotEqualTo(429);
         assertThat(work).isEqualTo(200);
         verify(authService, times(3)).login(any());

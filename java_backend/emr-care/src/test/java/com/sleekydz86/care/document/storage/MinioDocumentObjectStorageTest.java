@@ -1,5 +1,6 @@
 package com.sleekydz86.care.document.storage;
 
+import com.sleekydz86.core.file.storage.MinioDocumentObjectStorage;
 import com.sleekydz86.core.testsupport.EnabledWhenContainersAllowed;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import io.minio.BucketExistsArgs;

@@ -1,5 +1,7 @@
 package com.sleekydz86.app.tenant;
 
+import com.sleekydz86.app.testsupport.RejectionReasons;
+import org.junit.jupiter.api.extension.ExtendWith;
 import com.sleekydz86.core.testsupport.MigrationSql;
 import com.sleekydz86.app.EmrApplication;
 import com.sleekydz86.core.config.PrefixedStringRedisSerializer;
@@ -61,6 +63,7 @@ import static org.mockito.Mockito.reset;
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledOnMySqlTarget
+@ExtendWith(RejectionReasons.class)
 class TokenRevocationMySqlTest {
 
     private static final String HOME = "T001";

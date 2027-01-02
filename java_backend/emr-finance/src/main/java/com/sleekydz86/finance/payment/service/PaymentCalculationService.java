@@ -8,6 +8,7 @@ import com.sleekydz86.finance.contract.entity.ContractRelayEntity;
 import com.sleekydz86.finance.contract.repository.ContractRelayRepository;
 import com.sleekydz86.finance.medicalfee.repository.MedicalFeeRepository;
 import com.sleekydz86.finance.payment.dto.PaymentCalculationResult;
+import com.sleekydz86.finance.payment.exception.PaymentCoverageUnknownException;
 import com.sleekydz86.finance.payment.exception.QualificationTypeException;
 import com.sleekydz86.finance.qualification.dto.AllQualificationsResponse;
 import com.sleekydz86.finance.qualification.service.QualificationService;
@@ -32,6 +33,10 @@ public class PaymentCalculationService {
     private final ContractRelayRepository contractRelayRepository;
 
     public record Rates(double selfPayRate, long discountRate) {
+
+        public boolean paysAll() {
+            return selfPayRate >= 1.0;
+        }
     }
 
     public record RateLookup(Optional<Rates> rates, Optional<String> typeProblem) {
@@ -44,7 +49,7 @@ public class PaymentCalculationService {
                 .block();
         Rates rates = new Rates(calculateSelfPayRate(qualifications),
                 findContractDiscountRate(patient.getPatientNoValue()));
-        return calculate(currentTotal(treatment.getTreatmentId()), rates);
+        return calculate(currentFees(treatment.getTreatmentId()), rates);
     }
 
     public Rates verifiedRates(PatientEntity patient) {
@@ -67,26 +72,24 @@ public class PaymentCalculationService {
         }
     }
 
-    public Long currentTotal(Long treatmentId) {
-        return calculateTotalMedicalFee(treatmentId);
+    public FeeBreakdown currentFees(Long treatmentId) {
+        return FeeBreakdown.of(medicalFeeRepository.sumByCoverage(treatmentId));
     }
 
-    public PaymentCalculationResult calculate(Long totalMedicalFee, Rates rates) {
-        long selfPay = Math.round(totalMedicalFee * rates.selfPayRate());
-        long insuranceMoney = totalMedicalFee - selfPay;
+    public PaymentCalculationResult calculate(FeeBreakdown fees, Rates rates) {
+        if (!fees.isDecidedFor(rates)) {
+            throw new PaymentCoverageUnknownException();
+        }
+        long insuranceMoney = fees.covered() - Math.round(fees.covered() * rates.selfPayRate());
+        long selfPay = fees.total() - insuranceMoney;
         long discountAmount = Math.min(Math.round(selfPay * rates.discountRate() / 100.0), selfPay);
 
         return PaymentCalculationResult.builder()
-                .totalAmount(totalMedicalFee)
+                .totalAmount(fees.total())
                 .selfPay(selfPay - discountAmount)
                 .insuranceMoney(insuranceMoney)
                 .discountAmount(discountAmount)
                 .build();
-    }
-
-    private Long calculateTotalMedicalFee(Long treatmentId) {
-        Long totalFee = medicalFeeRepository.getTotalMedicalFeeByTreatmentId(treatmentId);
-        return totalFee != null ? totalFee : 0L;
     }
 
     private double calculateSelfPayRate(AllQualificationsResponse qualifications) {

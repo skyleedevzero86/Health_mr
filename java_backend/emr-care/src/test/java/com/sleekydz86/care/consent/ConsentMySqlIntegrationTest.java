@@ -174,9 +174,9 @@ class ConsentMySqlIntegrationTest {
                     return DocumentVersionEntity.of(document, 1, sha256(content), "key", "application/pdf",
                             content.length, DOCTOR);
                 });
-        when(documentService.uploadNewVersion(anyLong(), anyString(), any(), anyLong()))
+        when(documentService.addCorrectedConsent(anyLong(), any(), anyLong()))
                 .thenAnswer(invocation -> {
-                    byte[] content = invocation.getArgument(2);
+                    byte[] content = invocation.getArgument(1);
                     storedPdfs.add(content);
                     MedicalDocumentEntity document = MedicalDocumentEntity.create("T001", PATIENT_NO, null, "CONSENT_FORM", DOCTOR);
                     ReflectionTestUtils.setField(document, "documentId", invocation.getArgument(0));
@@ -265,15 +265,15 @@ class ConsentMySqlIntegrationTest {
         ConsentResponse issued = consentService.issue(DOCTOR, new IssueRequest(PATIENT_NO, null, "TEST_FORM"));
 
         // when then
-        assertThatThrownBy(() -> consentService.sign(NURSE, issued.consentId(), signRequest("SELF", null, true)))
+        assertThatThrownBy(() -> consentService.sign(NURSE, issued.consentId(), signRequest(issued.consentId(), "SELF", null, true)))
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> consentService.recordExplanation(DOCTOR, issued.consentId(),
                 new ExplanationRequest(Map.of("diagnosis", " "), List.of(staff()))))
                 .isInstanceOf(ValidationException.class);
         consentService.recordExplanation(DOCTOR, issued.consentId(), explanation());
-        assertThatThrownBy(() -> consentService.sign(NURSE, issued.consentId(), signRequest("SELF", null, false)))
+        assertThatThrownBy(() -> consentService.sign(NURSE, issued.consentId(), signRequest(issued.consentId(), "SELF", null, false)))
                 .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> consentService.sign(NURSE, issued.consentId(), signRequest("PROXY", " ", true)))
+        assertThatThrownBy(() -> consentService.sign(NURSE, issued.consentId(), signRequest(issued.consentId(), "PROXY", " ", true)))
                 .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> consentService.confirm(DOCTOR, issued.consentId()))
                 .isInstanceOf(BusinessException.class);
@@ -288,7 +288,7 @@ class ConsentMySqlIntegrationTest {
         ConsentResponse issued = consentService.issue(DOCTOR, new IssueRequest(PATIENT_NO, null, "TEST_FORM"));
         consentService.recordExplanation(DOCTOR, issued.consentId(), explanation());
         SignRequest bad = new SignRequest("SELF", "홍길동", null, Map.of("c1", true),
-                Base64.getEncoder().encodeToString("not a png".getBytes(StandardCharsets.UTF_8)));
+                Base64.getEncoder().encodeToString("not a png".getBytes(StandardCharsets.UTF_8)), shown(issued.consentId()));
 
         // when then
         assertThatThrownBy(() -> consentService.sign(NURSE, issued.consentId(), bad))
@@ -347,7 +347,7 @@ class ConsentMySqlIntegrationTest {
         ConsentResponse issued = consentService.issue(DOCTOR, new IssueRequest(PATIENT_NO, null, "SURGERY"));
         consentService.recordExplanation(DOCTOR, issued.consentId(), new ExplanationRequest(fields, List.of(staff())));
         consentService.sign(NURSE, issued.consentId(), new SignRequest("SELF", "홍길동", null, checks,
-                Base64.getEncoder().encodeToString(pngBytes())));
+                Base64.getEncoder().encodeToString(pngBytes()), shown(issued.consentId())));
 
         // when
         assertThatThrownBy(() -> consentService.confirm(DOCTOR, issued.consentId()))
@@ -423,7 +423,7 @@ class ConsentMySqlIntegrationTest {
                 enterInstitution();
                 start.await();
                 try {
-                    consentService.sign(NURSE, issued.consentId(), signRequest("SELF", null, true));
+                    consentService.sign(NURSE, issued.consentId(), signRequest(issued.consentId(), "SELF", null, true));
                     return true;
                 } catch (BusinessException e) {
                     return false;
@@ -456,7 +456,7 @@ class ConsentMySqlIntegrationTest {
         assertThatThrownBy(() -> consentService.correct(DOCTOR, original.consentId(), "또 정정"))
                 .isInstanceOf(BusinessException.class);
         consentService.recordExplanation(DOCTOR, correction.consentId(), explanation());
-        consentService.sign(NURSE, correction.consentId(), signRequest("SELF", null, true));
+        consentService.sign(NURSE, correction.consentId(), signRequest(correction.consentId(), "SELF", null, true));
         ConsentResponse confirmed = consentService.confirm(DOCTOR, correction.consentId());
         List<ConsentResponse> history = consentService.history(DOCTOR, confirmed.consentId(), null);
 
@@ -469,7 +469,7 @@ class ConsentMySqlIntegrationTest {
         assertThat(storedPdfs).hasSize(2);
         assertThat(history).extracting(ConsentResponse::consentId)
                 .containsExactly(original.consentId(), confirmed.consentId());
-        verify(documentService).uploadNewVersion(eq(original.documentId()), eq("application/pdf"), any(), eq(DOCTOR));
+        verify(documentService).addCorrectedConsent(eq(original.documentId()), any(), eq(DOCTOR));
     }
 
     @Test
@@ -531,7 +531,7 @@ class ConsentMySqlIntegrationTest {
         ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
         ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "오기");
         consentService.recordExplanation(DOCTOR, correction.consentId(), explanation());
-        consentService.sign(NURSE, correction.consentId(), signRequest("SELF", null, true));
+        consentService.sign(NURSE, correction.consentId(), signRequest(correction.consentId(), "SELF", null, true));
 
         // when
         consentService.cancelCorrection(DOCTOR, correction.consentId(), "철회");
@@ -549,7 +549,7 @@ class ConsentMySqlIntegrationTest {
         ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
         ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "오기");
         consentService.recordExplanation(DOCTOR, correction.consentId(), explanation());
-        consentService.sign(NURSE, correction.consentId(), signRequest("SELF", null, true));
+        consentService.sign(NURSE, correction.consentId(), signRequest(correction.consentId(), "SELF", null, true));
         ConsentResponse confirmedCorrection = consentService.confirm(DOCTOR, correction.consentId());
 
         // when then
@@ -572,7 +572,7 @@ class ConsentMySqlIntegrationTest {
         consentService.cancelCorrection(DOCTOR, first.consentId(), "취소");
         ConsentResponse second = consentService.correct(DOCTOR, original.consentId(), "두 번째 정정");
         consentService.recordExplanation(DOCTOR, second.consentId(), explanation());
-        consentService.sign(NURSE, second.consentId(), signRequest("SELF", null, true));
+        consentService.sign(NURSE, second.consentId(), signRequest(second.consentId(), "SELF", null, true));
         ConsentResponse confirmed = consentService.confirm(DOCTOR, second.consentId());
 
         // when
@@ -599,7 +599,7 @@ class ConsentMySqlIntegrationTest {
         // when then
         assertThatThrownBy(() -> consentService.recordExplanation(DOCTOR, correction.consentId(), explanation()))
                 .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> consentService.sign(NURSE, correction.consentId(), signRequest("SELF", null, true)))
+        assertThatThrownBy(() -> consentService.sign(NURSE, correction.consentId(), signRequest(correction.consentId(), "SELF", null, true)))
                 .isInstanceOf(BusinessException.class);
         assertThatThrownBy(() -> consentService.confirm(DOCTOR, correction.consentId()))
                 .isInstanceOf(BusinessException.class);
@@ -690,7 +690,7 @@ class ConsentMySqlIntegrationTest {
         ConsentResponse original = consentService.confirm(DOCTOR, signedConsent().consentId());
         ConsentResponse correction = consentService.correct(DOCTOR, original.consentId(), "오기");
         consentService.recordExplanation(DOCTOR, correction.consentId(), explanation());
-        consentService.sign(NURSE, correction.consentId(), signRequest("SELF", null, true));
+        consentService.sign(NURSE, correction.consentId(), signRequest(correction.consentId(), "SELF", null, true));
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CountDownLatch start = new CountDownLatch(1);
 
@@ -846,7 +846,7 @@ class ConsentMySqlIntegrationTest {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         javax.imageio.ImageIO.write(big, "png", out);
         SignRequest request = new SignRequest("SELF", "홍길동", null, Map.of("c1", true),
-                Base64.getEncoder().encodeToString(out.toByteArray()));
+                Base64.getEncoder().encodeToString(out.toByteArray()), shown(issued.consentId()));
 
         // when then
         assertThatThrownBy(() -> consentService.sign(NURSE, issued.consentId(), request))
@@ -903,7 +903,7 @@ class ConsentMySqlIntegrationTest {
         publishedTemplate("TEST_FORM", "안내");
         ConsentResponse issued = consentService.issue(DOCTOR, new IssueRequest(PATIENT_NO, null, "TEST_FORM"));
         consentService.recordExplanation(DOCTOR, issued.consentId(), explanation());
-        return consentService.sign(NURSE, issued.consentId(), signRequest("SELF", null, true));
+        return consentService.sign(NURSE, issued.consentId(), signRequest(issued.consentId(), "SELF", null, true));
     }
 
     private TemplateResponse publishedTemplate(String code, String body) {
@@ -925,10 +925,15 @@ class ConsentMySqlIntegrationTest {
         return new StaffEntry("김의사", "집도의", true);
     }
 
-    private static SignRequest signRequest(String type, String relation, boolean answer) {
+    private SignRequest signRequest(Long consentId, String type, String relation, boolean answer) {
         Map<String, Boolean> checks = new LinkedHashMap<>();
         checks.put("c1", answer);
-        return new SignRequest(type, "홍길동", relation, checks, Base64.getEncoder().encodeToString(pngBytes()));
+        return new SignRequest(type, "홍길동", relation, checks, Base64.getEncoder().encodeToString(pngBytes()),
+                shown(consentId));
+    }
+
+    private String shown(Long consentId) {
+        return consentService.get(DOCTOR, consentId, null).contentSha256();
     }
 
     private static byte[] pngBytes() {

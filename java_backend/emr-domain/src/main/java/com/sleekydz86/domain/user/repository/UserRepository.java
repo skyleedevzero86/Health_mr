@@ -30,6 +30,10 @@ public interface UserRepository extends JpaRepository<UserEntity, Long> {
     @Query(value = "SELECT u.role FROM `user` u WHERE u.id = :userId AND u.account_status = 'ACTIVE' FOR SHARE", nativeQuery = true)
     Optional<String> lockActiveRole(@Param("userId") Long userId);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("SELECT u FROM User u WHERE u.id = :userId AND u.accountStatus = com.sleekydz86.domain.user.type.AccountStatus.ACTIVE")
+    Optional<UserEntity> findActiveForShare(@Param("userId") Long userId);
+
     @Query("SELECT u FROM User u WHERE u.loginId.value = :loginId")
     Optional<UserEntity> findByLoginId(@Param("loginId") String loginId);
 

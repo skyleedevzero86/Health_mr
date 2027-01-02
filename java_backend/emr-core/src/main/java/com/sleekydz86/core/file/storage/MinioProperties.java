@@ -1,4 +1,4 @@
-package com.sleekydz86.care.document.storage;
+package com.sleekydz86.core.file.storage;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;

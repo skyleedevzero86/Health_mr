@@ -1,5 +1,6 @@
 package com.sleekydz86.support.security;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.common.annotation.AuthUser;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
@@ -51,7 +52,7 @@ class DisabilityScheduleReadAuditTest {
     void setUp() {
         auditService = mock(AuditService.class);
         disabilityService = spy(new DisabilityService(null, null, null, null, auditService, null));
-        scheduleService = spy(new DoctorTreatmentService(null, null, null, null, auditService));
+        scheduleService = spy(new DoctorTreatmentService(null, null, null, null, null, auditService));
         doReturn(mock(DisabilityResponse.class)).when(disabilityService).readDisabilityByPatientNo(100L);
         doReturn(List.of()).when(disabilityService).readAllDisabilities();
         doReturn(mock(DisabilityWithCareInstitutionResponse.class)).when(disabilityService).getDisabilityWithRecommendations(100L);
@@ -118,6 +119,8 @@ class DisabilityScheduleReadAuditTest {
 
         // then
         assertThat(response.getStatus()).isEqualTo(404);
+        assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                .isEqualTo("NOT_FOUND 찾을 수 없습니다.");
         verify(auditService, never()).logRead(any(), any(), any(), any());
     }
 

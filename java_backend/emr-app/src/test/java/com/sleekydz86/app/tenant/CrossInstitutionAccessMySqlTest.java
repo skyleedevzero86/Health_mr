@@ -1,5 +1,7 @@
 package com.sleekydz86.app.tenant;
 
+import com.sleekydz86.app.testsupport.RejectionReasons;
+import org.junit.jupiter.api.extension.ExtendWith;
 import com.sleekydz86.core.testsupport.ClickHouseTarget;
 import com.sleekydz86.core.testsupport.EnabledOnClickHouseTarget;
 import com.sleekydz86.core.testsupport.MigrationSql;
@@ -11,7 +13,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sleekydz86.app.EmrApplication;
 import com.sleekydz86.app.testsupport.StatisticsLoad;
-import com.sleekydz86.care.document.storage.DocumentObjectStorage;
+import com.sleekydz86.core.file.storage.DocumentObjectStorage;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sun.net.httpserver.HttpServer;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -72,6 +74,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @EnabledOnMySqlTarget
+@ExtendWith(RejectionReasons.class)
 class CrossInstitutionAccessMySqlTest {
 
     private static final String HOME = "T001";
@@ -106,6 +109,7 @@ class CrossInstitutionAccessMySqlTest {
         registry.add("spring.jpa.properties.hibernate.dialect", () -> "org.hibernate.dialect.MySQLDialect");
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
         registry.add("qualification.mock-api-url", QUALIFICATION::baseUrl);
+        registry.add("emr.certificate-fee.diagnosis-amount", () -> 10000);
         registry.add("CLICKHOUSE_URL", CLICKHOUSE::getJdbcUrl);
         registry.add("CLICKHOUSE_USER", CLICKHOUSE::getUsername);
         registry.add("CLICKHOUSE_PASSWORD", CLICKHOUSE::getPassword);
@@ -198,7 +202,7 @@ class CrossInstitutionAccessMySqlTest {
     @AfterEach
     void clear() {
         REDIS.clear(redis.getRequiredConnectionFactory());
-        for (String table : List.of("payment", "examination_result", "examination_journal", "blood_bank", "examination_schedule", "examination", "equipment", "audit_log", "contract_relay", "contract", "ai_review_item", "finance_permission_grant", "survey_manager_grant",
+        for (String table : List.of("professional_account", "medical_license", "medical_professional", "medical_opinion", "payment", "examination_result", "examination_journal", "blood_bank", "examination_schedule", "examination", "equipment", "audit_log", "contract_relay", "contract", "ai_review_item", "finance_permission_grant", "survey_manager_grant",
                 "finance_permission_denial", "message", "attendance", "doctor_treatment", "leave_history", "`leave`", "recess", "prescription", "in_treatments", "emergency_treatments", "out_treatments", "treatments", "check_in", "reservation", "patient", "user_institution", "employment_history", "`user`", "institution", "patient_number_counter")) {
             jdbc.update("DELETE FROM " + table);
         }
@@ -268,12 +272,13 @@ class CrossInstitutionAccessMySqlTest {
         String forged = token(otherStaff, "STAFF", HOME);
         int homeBefore = patientCount(HOME);
         int otherBefore = patientCount(OTHER);
+        opens("/api/patient?page=0&size=50", token(otherStaff, "STAFF", OTHER));
 
         // when
         HttpResponse<String> response = post("/api/patient/register", forged, registerBody("합성라", SYNTHETIC_RRN_FORGED, 4));
 
         // then
-        assertThat(response.statusCode()).as("환경 확인 서버 오류 아님").isLessThan(500);
+        assertThat(response.statusCode()).as("보안 기관 없음 403").isEqualTo(403);
         assertThat(patientCount(HOME)).as("보안 위조 기관 저장 없음").isEqualTo(homeBefore);
         assertThat(patientCount(OTHER)).as("보안 다른 소속 기관으로 대체 저장 없음").isEqualTo(otherBefore);
     }
@@ -284,6 +289,7 @@ class CrossInstitutionAccessMySqlTest {
         // given
         String forged = token(otherStaff, "STAFF", HOME);
         int totalBefore = patientCount(null);
+        opens("/api/patient?page=0&size=50", token(otherStaff, "STAFF", OTHER));
 
         // when
         HttpResponse<String> response = post("/api/patient/register", forged, registerBody("합성라", SYNTHETIC_RRN_FORGED, 4));
@@ -330,6 +336,7 @@ class CrossInstitutionAccessMySqlTest {
         // given
         String token = token(otherDoctor, "DOCTOR", OTHER);
         String before = storedAddressCipher(homePatientA);
+        assertThat(put("/api/patient/" + otherPatient, token, "{\"patientAddress\":\"합성시 수정구\"}").statusCode()).as("자기 병원 환자 수정").isEqualTo(200);
 
         // when
         HttpResponse<String> response = put("/api/patient/" + homePatientA, token, "{\"patientAddress\":\"합성시 침범구\"}");
@@ -345,6 +352,7 @@ class CrossInstitutionAccessMySqlTest {
         // given
         String token = token(memberlessStaff, "STAFF", HOME);
         int totalBefore = patientCount(null);
+        opens("/api/patient?page=0&size=50", token(homeStaff, "STAFF", HOME));
 
         // when
         HttpResponse<String> response = post("/api/patient/register", token, registerBody("합성바", SYNTHETIC_RRN_EXTRA, 6));
@@ -360,6 +368,8 @@ class CrossInstitutionAccessMySqlTest {
     void adminWithoutInstitutionCannotReadPatients() throws Exception {
         // given
         String token = token(admin, "ADMIN", null);
+        opens("/api/patient/" + homePatientA, adminOf(HOME));
+        opens("/api/patient?page=0&size=50", adminOf(HOME));
 
         // when
         HttpResponse<String> detail = get("/api/patient/" + homePatientA, token);
@@ -396,12 +406,14 @@ class CrossInstitutionAccessMySqlTest {
         // given
         String valid = token(homeStaff, "STAFF", HOME);
         String tampered = valid.substring(0, valid.lastIndexOf('.') + 1) + "c3ludGhldGljLWZvcmdlZC1zaWduYXR1cmU";
+        opens("/api/patient/" + homePatientA, valid);
 
         // when
         HttpResponse<String> response = get("/api/patient/" + homePatientA, tampered);
 
         // then
         assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().firstValue("WWW-Authenticate").orElse("")).as("토큰이 틀려서 막힘").contains("invalid_token");
         assertThat(response.body()).doesNotContain(SYNTHETIC_HOME_RRN_A);
     }
 
@@ -411,12 +423,13 @@ class CrossInstitutionAccessMySqlTest {
         // given
         assertThat(storedInstitution(homePatientA)).as("환경 확인 환자 기관").isEqualTo(HOME);
         String token = token(memberlessStaff, "STAFF", HOME);
+        opens("/api/patient/" + homePatientA, token(homeStaff, "STAFF", HOME));
 
         // when
         HttpResponse<String> response = get("/api/patient/" + homePatientA, token);
 
         // then
-        assertThat(response.statusCode()).as("보안 소속 없는 사용자 차단").isIn(403, 404);
+        assertThat(response.statusCode()).as("보안 소속 없는 사용자 차단").isEqualTo(403);
         assertThat(response.body()).as("보안 주민번호 비노출").doesNotContain(SYNTHETIC_HOME_RRN_A);
     }
 
@@ -425,14 +438,13 @@ class CrossInstitutionAccessMySqlTest {
     void userWithoutAnyInstitutionGetsNoPatients() throws Exception {
         // given
         String token = token(memberlessStaff, "STAFF", null);
+        opens("/api/patient?page=0&size=50", token(homeStaff, "STAFF", HOME));
 
         // when
         HttpResponse<String> response = get("/api/patient?page=0&size=50", token);
 
         // then
-        boolean denied = response.statusCode() == 403 || response.statusCode() == 404;
-        assertThat(denied || listedPatientNos(response.body()).isEmpty())
-                .as("보안 기관 없는 요청 차단 실제 상태 " + response.statusCode()).isTrue();
+        assertThat(response.statusCode()).as("보안 기관 없는 요청 차단").isEqualTo(403);
     }
 
 
@@ -442,6 +454,8 @@ class CrossInstitutionAccessMySqlTest {
         // given
         assertThat(storedInstitution(homePatientA)).as("환경 확인 환자 기관").isEqualTo(HOME);
         String token = token(otherStaff, "STAFF", OTHER);
+        opens("/api/patient/" + homePatientA, token(homeStaff, "STAFF", HOME));
+        opens("/api/patient/" + otherPatient, token);
 
         // when
         HttpResponse<String> response = get("/api/patient/" + homePatientA, token);
@@ -456,6 +470,7 @@ class CrossInstitutionAccessMySqlTest {
     void otherInstitutionDetailByPostIsHidden() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
+        assertThat(post("/api/patient/detail?patientNo=" + otherPatient, token, "").statusCode()).as("자기 병원 환자 조회").isEqualTo(200);
 
         // when
         HttpResponse<String> response = post("/api/patient/detail?patientNo=" + homePatientA, token, "");
@@ -515,6 +530,8 @@ class CrossInstitutionAccessMySqlTest {
     void fhirReadOfOtherInstitutionIsHidden() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
+        opens("/fhir/Patient/" + homePatientA, token(homeStaff, "STAFF", HOME));
+        opens("/fhir/Patient/" + otherPatient, token);
 
         // when
         HttpResponse<String> response = get("/fhir/Patient/" + homePatientA, token);
@@ -530,12 +547,15 @@ class CrossInstitutionAccessMySqlTest {
     void healthInsuranceForOtherInstitutionNeverLeavesServer() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
+        opens("/api/qualification/patient/" + otherPatient + "/health-insurance", token);
+        int before = QUALIFICATION.totalHits();
+        assertThat(before).as("자기 병원 환자 조회는 외부 서버를 부름").isPositive();
 
         // when
         HttpResponse<String> response = get("/api/qualification/patient/" + homePatientA + "/health-insurance", token);
 
         // then
-        assertThat(QUALIFICATION.totalHits()).as("보안 외부 전송 0회 실제 상태 " + response.statusCode()).isZero();
+        assertThat(QUALIFICATION.totalHits()).as("보안 외부 전송 늘지 않음 실제 상태 " + response.statusCode()).isEqualTo(before);
         assertThat(response.statusCode()).as("보안 다른 기관 404").isEqualTo(404);
     }
 
@@ -544,13 +564,20 @@ class CrossInstitutionAccessMySqlTest {
     void allQualificationsForOtherInstitutionNeverLeavesServer() throws Exception {
         // given
         String token = token(otherStaff, "STAFF", OTHER);
+        opens("/api/qualification/patient/" + otherPatient, token);
+        int before = QUALIFICATION.totalHits();
+        assertThat(before).as("자기 병원 환자 조회는 외부 서버를 부름").isPositive();
 
         // when
         HttpResponse<String> response = get("/api/qualification/patient/" + homePatientA, token);
 
         // then
-        assertThat(QUALIFICATION.totalHits()).as("보안 외부 전송 0회 실제 상태 " + response.statusCode()).isZero();
+        assertThat(QUALIFICATION.totalHits()).as("보안 외부 전송 늘지 않음 실제 상태 " + response.statusCode()).isEqualTo(before);
         assertThat(response.statusCode()).as("보안 다른 기관 404").isEqualTo(404);
+    }
+
+    private void opens(String path, String token) throws Exception {
+        assertThat(get(path, token).statusCode()).as("막기 전에 정상 요청이 성공해야 함").isEqualTo(200);
     }
 
     private static final int HOME_ROWS = 3;
@@ -661,6 +688,7 @@ class CrossInstitutionAccessMySqlTest {
         // when
         JsonNode home = json.readTree(get("/api/contract/statistics", adminOf(HOME)).body()).findValue("patientCountByContract");
         JsonNode other = json.readTree(get("/api/contract/statistics", adminOf(OTHER)).body()).findValue("patientCountByContract");
+        opens("/api/contract/relay/patient/" + homePatientA, adminOf(HOME));
         HttpResponse<String> foreign = get("/api/contract/relay/patient/" + homePatientA, adminOf(OTHER));
 
         // then
@@ -811,6 +839,9 @@ class CrossInstitutionAccessMySqlTest {
                         .as("문서 취소 " + token.getKey()).isEqualTo("STAFF".equals(token.getKey()) ? 404 : 403);
             }
         }
+        Long treatment = jdbc.queryForObject("SELECT MAX(treatment_id) FROM treatments WHERE intt_cd = ?", Long.class, HOME);
+        assertThat(send("/api/opinions?treatmentId=" + treatment, token(homeDoctor, "DOCTOR", HOME),
+                "{\"diagnosis\":\"감기\",\"diagnosisKind\":\"FINAL\",\"content\":\"양호\"}").statusCode()).as("담당의의 소견서 작성").isBetween(200, 201);
     }
 
     @Test
@@ -842,6 +873,7 @@ class CrossInstitutionAccessMySqlTest {
         String otherDesk = token(otherStaff, "STAFF", OTHER);
         assertThat(get("/api/signed-documents/" + ended + "/file?format=pdf", desk).statusCode()).isEqualTo(200);
         assertThat(send("/api/signed-documents/print", desk, "{\"signedIds\":[" + ended + "]}").statusCode()).isEqualTo(200);
+        opens("/api/signed-documents/" + ended + "/pages", desk);
         jdbc.update("UPDATE signed_document SET status = 'SUPERSEDED', active_source = NULL, ended_at = NOW(6), ended_by = ?, cancel_reason = '진료비 수정' WHERE signed_id = ?",
                 homeStaff, ended);
 
@@ -860,6 +892,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(get("/api/signed-documents/" + ended + "/pages", otherDesk).statusCode()).isEqualTo(404);
         assertThat(send("/api/signed-documents/" + ended + "/cancel", otherDesk, "{\"reason\":\"잘못 발급\"}").statusCode()).isEqualTo(404);
         assertThat(jdbc.queryForList("SELECT status FROM signed_document ORDER BY signed_id", String.class)).containsExactly("ISSUED", "SUPERSEDED");
+        assertThat(send("/api/signed-documents/" + signed + "/cancel", token(homeDoctor, "DOCTOR", HOME), "{\"reason\":\"잘못 발급\"}").statusCode())
+                .as("근무하는 의사의 취소").isBetween(200, 204);
     }
 
     @Test
@@ -885,6 +919,16 @@ class CrossInstitutionAccessMySqlTest {
                         .as("본인 확인 " + token.getKey()).isEqualTo(403);
             }
         }
+        String password = java.util.UUID.randomUUID().toString();
+        jdbc.update("UPDATE `user` SET password = ? WHERE id = ?", passwordEncoder.encode(password), homeDoctor);
+        String doctor = token(homeDoctor, "DOCTOR", HOME);
+        List<Integer> rightful = new ArrayList<>();
+        rightful.add(send("/api/users/" + homeDoctor + "/license", adminOf(HOME), "{\"licenseKind\":\"DOCTOR\",\"licenseNumber\":\"10001\"}").statusCode());
+        Long link = jdbc.queryForObject("SELECT MAX(link_id) FROM professional_account", Long.class);
+        rightful.add(send("/api/my-license/" + link + "/confirm", doctor, "{\"password\":\"" + password + "\"}").statusCode());
+        rightful.add(send("/api/license-links/" + link + "/approve", adminOf(HOME), "{}").statusCode());
+        rightful.add(send("/api/license-links/" + link + "/close", adminOf(HOME), "{\"reason\":\"확인 필요\"}").statusCode());
+        assertThat(rightful).as("의사 본인과 시스템 관리자가 차례대로 하면 모두 성공").containsExactly(204, 200, 204, 204);
     }
 
     private int excelRows(String path, String token) throws Exception {
@@ -923,6 +967,7 @@ class CrossInstitutionAccessMySqlTest {
         // given
         // when
         String home = get("/api/users?page=0&size=50", adminOf(HOME)).body();
+        opens("/api/users/" + homeStaff, adminOf(HOME));
         HttpResponse<String> foreign = get("/api/users/" + homeStaff, adminOf(OTHER));
         HttpResponse<String> suspend = post("/api/users/" + homeStaff + "/deactivate", adminOf(OTHER), "");
         HttpResponse<String> unselected = get("/api/users?page=0&size=50", adminOf(null));
@@ -960,6 +1005,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(reset.statusCode()).isEqualTo(403);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity_type = 'User' AND action_type = 'DEACTIVATE'",
                 Integer.class)).isEqualTo(1);
+        assertThat(post("/api/users/" + homeDoctor + "/reset-password", adminOf(HOME), "{\"newPassword\":\"Abcd1234!@\"}").statusCode())
+                .as("시스템 관리자의 초기화").isBetween(200, 204);
     }
 
     @Test
@@ -1013,6 +1060,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(items).hasSize(OTHER_ROWS);
         assertThat(unselected.statusCode()).isEqualTo(403);
         assertThat(foreignDecision.statusCode()).isEqualTo(404);
+        assertThat(post("/api/admin/ai/review-items/" + homeItem + "/decision", adminOf(HOME), "{\"approve\":true,\"note\":\"확인\"}").statusCode())
+                .as("그 병원을 고른 관리자의 처리").isEqualTo(200);
     }
 
     @Test
@@ -1427,6 +1476,7 @@ class CrossInstitutionAccessMySqlTest {
                 Integer.class, permissionManager)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM audit_log WHERE entity_type = 'FinancePermissionGrant' "
                 + "AND after_data LIKE '%퇴직 처리%'", Integer.class)).isEqualTo(1);
+        assertThat(post("/api/users/" + homeDoctor + "/activate", adminOf(HOME), "").statusCode()).as("시스템 관리자의 해제").isBetween(200, 204);
     }
 
     @Test
@@ -1564,12 +1614,17 @@ class CrossInstitutionAccessMySqlTest {
                 post("/api/contract/relay", adminOf(HOME), relay.formatted(7002)).statusCode(),
                 post("/api/contract/relay", adminOf(HOME), relay.formatted(7003)).statusCode());
         int register = post("/api/contract/create", adminOf(HOME), created).statusCode();
+        List<Integer> own = List.of(get("/api/contract/7001", staff).statusCode(),
+                post("/api/contract/7001/deactivate", adminOf(HOME), "").statusCode(),
+                post("/api/contract/7001/activate", adminOf(HOME), "").statusCode(),
+                post("/api/contract/relay", adminOf(HOME), relay.formatted(7010)).statusCode());
         int unselected = post("/api/contract/create", adminOf(null), created.replace("7010", "7011")).statusCode();
 
         // then
         assertThat(list).contains("한빛상사").doesNotContain("가온물산").doesNotContain("이전상사");
         assertThat(search).contains("한빛상사").doesNotContain("이전상사");
         assertThat(hidden).containsOnly(404);
+        assertThat(own).as("자기 병원 계약처에는 같은 요청이 성공").allMatch(status -> status >= 200 && status < 300);
         assertThat(register).isLessThan(300);
         assertThat(unselected).isEqualTo(403);
         assertThat(jdbc.queryForObject("SELECT intt_cd FROM contract WHERE contract_code = 7010", String.class)).isEqualTo(HOME);
@@ -1616,7 +1671,7 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(granted).containsOnly(200);
         assertThat(selected).containsOnly(200);
         assertThat(List.of(own, ownMessages, ownBody)).containsOnly(200);
-        assertThat(foreignBody.statusCode()).isGreaterThanOrEqualTo(400);
+        assertThat(foreignBody.statusCode()).isEqualTo(404);
         assertThat(foreignBody.body()).doesNotContain("\"확인\"");
         assertThat(all.body()).doesNotContain("\"확인\"");
     }
@@ -1957,6 +2012,8 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(List.of(completed, tooEarly, staffAsDoctor)).containsOnly(400);
         assertThat(assigned).isBetween(200, 204);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE recipient_user_id = ? AND title = '담당의 대기'", Integer.class, nurse)).isEqualTo(2);
+        assertThat(post("/api/check-in/" + waiting + "/complete", token(homeStaff, "STAFF", HOME), "").statusCode())
+                .as("담당의를 배정한 뒤의 접수 완료").isBetween(200, 204);
     }
 
     @Test
@@ -2434,6 +2491,7 @@ class CrossInstitutionAccessMySqlTest {
         String reason = "?reason=" + encode("중복 입력");
 
         // when
+        opens(path, token(homeDoctor, "DOCTOR", HOME));
         int noReason = delete(path, adminOf(HOME)).statusCode();
         int foreign = delete(path + reason, adminOf(OTHER)).statusCode();
         int cancelled = delete(path + reason, adminOf(HOME)).statusCode();
@@ -3266,16 +3324,17 @@ class CrossInstitutionAccessMySqlTest {
         HttpResponse<String> blocked = treat(doctor, visit, homePatientA, homeDoctor);
         int created = treat(doctor, visit, homePatientA, second).statusCode();
         Long treatment = jdbc.queryForObject("SELECT MAX(treatment_id) FROM treatments", Long.class);
-        int changed = put("/api/treatment/" + treatment, doctor, "{\"doctorId\":" + homeDoctor + "}").statusCode();
+        HttpResponse<String> changed = put("/api/treatment/" + treatment, doctor, "{\"handoverReason\":\"오후 수술\",\"revisionNo\":0,\"doctorId\":" + homeDoctor + "}");
         Long kept = jdbc.queryForObject("SELECT treatment_doc FROM treatments WHERE treatment_id = ?", Long.class, treatment);
         jdbc.update("DELETE FROM recess WHERE user_id = ?", homeDoctor);
-        int changedAfter = put("/api/treatment/" + treatment, doctor, "{\"doctorId\":" + homeDoctor + "}").statusCode();
+        int changedAfter = put("/api/treatment/" + treatment, doctor, "{\"handoverReason\":\"오후 수술\",\"revisionNo\":0,\"doctorId\":" + homeDoctor + "}").statusCode();
 
         // then
         assertThat(blocked.statusCode()).isEqualTo(400);
         assertThat(blocked.body()).contains("휴진");
         assertThat(List.of(created, changedAfter)).allMatch(status -> status < 300);
-        assertThat(changed).isEqualTo(400);
+        assertThat(changed.statusCode()).isEqualTo(400);
+        assertThat(changed.body()).contains("휴진");
         assertThat(kept).isEqualTo(second);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM treatments", Integer.class)).isEqualTo(1);
     }
@@ -3297,15 +3356,18 @@ class CrossInstitutionAccessMySqlTest {
         recess(second, HOME, now.minusHours(1), now.plusHours(1));
 
         // when
-        int saved = put("/api/treatment/" + treatment, doctor, "{\"comment\":\"경과 확인\",\"doctorId\":" + homeDoctor + "}").statusCode();
-        int corrected = put("/api/treatment/" + treatment, doctor, "{\"doctorId\":" + second + "}").statusCode();
+        int saved = put("/api/treatment/" + treatment, doctor, "{\"comment\":\"경과 확인\",\"revisionNo\":0,\"doctorId\":" + homeDoctor + "}").statusCode();
+        int corrected = put("/api/treatment/" + treatment, doctor, "{\"handoverReason\":\"오후 수술\",\"revisionNo\":1,\"doctorId\":" + second + "}").statusCode();
         recess(homeDoctor, HOME, now.minusHours(3), now.minusHours(1));
-        int wrong = put("/api/treatment/" + treatment, doctor, "{\"doctorId\":" + homeDoctor + "}").statusCode();
-        int completed = post("/api/treatment/" + treatment + "/complete", doctor, "{\"comment\":\"완료\"}").statusCode();
+        int wrong = put("/api/treatment/" + treatment, doctor, "{\"handoverReason\":\"복귀\",\"revisionNo\":2,\"doctorId\":" + homeDoctor + "}").statusCode();
+        String finished = "{\"comment\":\"완료\",\"revisionNo\":2}";
+        int former = post("/api/treatment/" + treatment + "/complete", doctor, finished).statusCode();
+        int completed = post("/api/treatment/" + treatment + "/complete", token(second, "DOCTOR", HOME), finished).statusCode();
 
         // then
         assertThat(List.of(saved, corrected, completed)).allMatch(status -> status < 300);
         assertThat(wrong).isEqualTo(400);
+        assertThat(former).isEqualTo(403);
         assertThat(jdbc.queryForObject("SELECT CONCAT(treatment_status, ':', treatment_doc) FROM treatments WHERE treatment_id = ?",
                 String.class, treatment)).isEqualTo("COMPLETED:" + second);
     }
@@ -3483,7 +3545,7 @@ class CrossInstitutionAccessMySqlTest {
         List<Integer> created = duringLeaveChange(approve, () -> treat(doctor, visit, homePatientA, homeDoctor).statusCode());
         jdbc.update(undo, leaveId);
         List<Integer> changed = duringLeaveChange(approve,
-                () -> put("/api/treatment/" + treatment, doctor, "{\"doctorId\":" + homeDoctor + "}").statusCode());
+                () -> put("/api/treatment/" + treatment, doctor, "{\"handoverReason\":\"오후 수술\",\"revisionNo\":0,\"doctorId\":" + homeDoctor + "}").statusCode());
         jdbc.update(undo, leaveId);
         List<Integer> timed = duringLeaveChange(approve, () -> treatmentTime(doctor, homeDoctor, today + " 10:00", today + " 10:30"));
         List<Integer> cancelled = duringLeaveChange("SELECT 1",
@@ -4562,6 +4624,7 @@ class CrossInstitutionAccessMySqlTest {
         Map<String, Integer> kept = new ConcurrentHashMap<>();
         for (String[] kind : kinds) {
             Long id = jdbc.queryForObject("SELECT MAX(" + kind[2] + ") FROM " + kind[1], Long.class);
+            assertThat(put("/api/examination/" + kind[0] + "/" + id, doctor, "{}").statusCode()).as("취소 전에는 수정됨 " + kind[0]).isEqualTo(200);
             try (java.sql.Connection holder = dataSource.getConnection(); Statement work = holder.createStatement()) {
                 holder.setAutoCommit(false);
                 work.execute("SELECT 1 FROM " + kind[1] + " WHERE " + kind[2] + " = " + id + " FOR UPDATE");
@@ -4603,11 +4666,12 @@ class CrossInstitutionAccessMySqlTest {
         // when
         int activated = post("/api/contract/relay/" + unassigned + "/activate", adminOf(HOME), "").statusCode();
         int updated = put("/api/contract/relay/" + unassigned, adminOf(HOME), "{\"isActive\":true}").statusCode();
+        int ownUpdated = put("/api/contract/relay/" + own, adminOf(HOME), "{\"isActive\":false}").statusCode();
         int ownActivated = post("/api/contract/relay/" + own + "/activate", adminOf(HOME), "").statusCode();
 
         // then
         assertThat(List.of(activated, updated)).containsOnly(404);
-        assertThat(ownActivated).isLessThan(300);
+        assertThat(List.of(ownUpdated, ownActivated)).allMatch(status -> status < 300);
         assertThat(jdbc.queryForObject("SELECT is_active FROM contract_relay WHERE contract_relay_id = ?", Boolean.class, unassigned)).isFalse();
     }
 
@@ -4933,6 +4997,67 @@ class CrossInstitutionAccessMySqlTest {
         assertThat(granted).containsOnly(204);
         assertThat(lists).containsOnly(200);
         assertThat(statuses).hasSize(11).containsOnly(403);
+    }
+
+    @Test
+    @DisplayName("업무 권한까지 받은 간호사는 수수료 청구와 수납과 취소와 면제와 환불 그리고 주차 발급부터 사용까지 실제로 처리한다")
+    void grantedNurseFinishesFeeAndParkingWork() throws Exception {
+        // given
+        Long nurse = staffOf("menu-all-work", "NURSE", HOME);
+        String token = token(nurse, "NURSE", HOME);
+        for (String permission : List.of("FEE_VIEW", "FEE_BILL", "CASH_COLLECT", "FEE_CANCEL", "FEE_WAIVE", "FEE_REFUND", "PARKING_VIEW",
+                "PARKING_ISSUE", "PARKING_USE", "PARKING_CANCEL", "PARKING_CORRECT", "VEHICLE_NUMBER_VIEW")) {
+            grantPermission(nurse, HOME, permission);
+        }
+        jdbc.update("INSERT INTO kcd_code (active, code, name_korean) VALUES (1, 'J00', '급성 비인두염')");
+        Map<String, Integer> statuses = new LinkedHashMap<>();
+
+        // when
+        try {
+            JsonNode paid = step(statuses, "수납", "/api/certificate-fees/%d/pay", step(statuses, "청구", "/api/certificate-fees", null,
+                    "{\"certificateId\":" + certificate(1, homePatientA) + "}", token), FEE_PAY, token);
+            JsonNode pass = step(statuses, "주차 발급", "/api/parking-passes", null,
+                    "{\"certificateId\":" + paid.path("certificateId").asLong() + ",\"vehicleNo\":\"12가3456\"}", token);
+            step(statuses, "차량 번호 조회", "/api/parking-passes/%d/vehicle-view", pass, "{\"reason\":\"차량 확인\"}", token);
+            JsonNode corrected = step(statuses, "차량 번호 정정", "/api/parking-passes/%d/vehicle-correction", pass,
+                    "{\"version\":VERSION,\"vehicleNo\":\"34나5678\",\"reason\":\"번호 오기\"}", token);
+            step(statuses, "주차 사용", "/api/parking-passes/%d/use", corrected, "{\"version\":VERSION}", token);
+            String close = "{\"version\":VERSION,\"reason\":\"잘못 청구\"}";
+            step(statuses, "청구 취소", "/api/certificate-fees/%d/cancel", step(statuses, "청구", "/api/certificate-fees", null,
+                    "{\"certificateId\":" + certificate(2, homePatientA) + "}", token), close, token);
+            step(statuses, "면제", "/api/certificate-fees/%d/waive", step(statuses, "청구", "/api/certificate-fees", null,
+                    "{\"certificateId\":" + certificate(3, homePatientA) + "}", token), close, token);
+            JsonNode returned = step(statuses, "수납", "/api/certificate-fees/%d/pay", step(statuses, "청구", "/api/certificate-fees", null,
+                    "{\"certificateId\":" + certificate(4, homePatientB) + "}", token), FEE_PAY, token);
+            JsonNode second = step(statuses, "주차 발급", "/api/parking-passes", null,
+                    "{\"certificateId\":" + returned.path("certificateId").asLong() + ",\"vehicleNo\":\"56다7890\"}", token);
+            step(statuses, "주차 취소", "/api/parking-passes/%d/cancel", second, close, token);
+            step(statuses, "환불", "/api/certificate-fees/%d/refund", returned, close, token);
+        } finally {
+            for (String table : List.of("parking_exemption_pass", "certificate_fee", "diagnosis_certificate", "kcd_code")) {
+                jdbc.update("DELETE FROM " + table);
+            }
+        }
+
+        // then
+        assertThat(statuses).containsOnly(Map.entry("청구", 201), Map.entry("수납", 200), Map.entry("주차 발급", 201), Map.entry("차량 번호 조회", 200),
+                Map.entry("차량 번호 정정", 200), Map.entry("주차 사용", 200), Map.entry("청구 취소", 200), Map.entry("면제", 200),
+                Map.entry("주차 취소", 200), Map.entry("환불", 200));
+    }
+
+    private JsonNode step(Map<String, Integer> statuses, String name, String path, JsonNode target, String body, String token) throws Exception {
+        long id = target == null ? 0 : target.path(target.has("passId") ? "passId" : "feeId").asLong();
+        HttpResponse<String> response = post(path.formatted(id), token,
+                target == null ? body : body.replace("VERSION", target.path("version").asText()).replaceAll("\"version\":\\d+", "\"version\":" + target.path("version").asText())
+                        .replaceAll("\"paidAmount\":\\d+", "\"paidAmount\":" + target.path("billedAmount").asText()));
+        statuses.merge(name, response.statusCode(), Math::max);
+        return json.readTree(response.body());
+    }
+
+    private Long certificate(int number, Long patientNo) {
+        jdbc.update("INSERT INTO diagnosis_certificate (intt_cd, certificate_number, diagnosis_date, diagnosis_name, issued_at, status, doctor_id, kcd_code_id, patient_id) "
+                + "SELECT ?, ?, CURDATE(), '급성 비인두염', NOW(6), 'ISSUED', ?, MAX(id), ? FROM kcd_code", HOME, "DC-20270102-000" + number, homeDoctor, patientNo);
+        return jdbc.queryForObject("SELECT MAX(certificate_id) FROM diagnosis_certificate", Long.class);
     }
 
     @Test
@@ -6085,7 +6210,7 @@ class CrossInstitutionAccessMySqlTest {
                 assertThat(response.statusCode()).as(where).isEqualTo(200);
                 assertThat(names).as(where).containsExactlyInAnyOrder("treatmentId", "patientNo", "patientName", "doctorId", "doctorName",
                         "departmentId", "departmentName", "checkInId", "treatmentType", "treatmentStatus", "treatmentDate",
-                        "treatmentStartTime", "treatmentEndTime", "treatmentComment", "createdDate", "lastModifiedDate");
+                        "treatmentStartTime", "treatmentEndTime", "treatmentComment", "cancelReason", "createdDate", "lastModifiedDate");
                 for (String hidden : List.of(SYNTHETIC_HOME_RRN_A, SYNTHETIC_HOME_RRN_A.replace("-", ""), "010-0000-0001", "01000000001",
                         "synthetic-repro-1@example.com", "synthetic-not-a-password")) {
                     assertThat(response.body().contains(hidden)).as(where + " 민감 값이 응답에 있음").isFalse();
@@ -6100,6 +6225,7 @@ class CrossInstitutionAccessMySqlTest {
                 assertThat(row.path("treatmentType").asText()).isEqualTo(type);
                 assertThat(row.path("treatmentStatus").asText()).isEqualTo("IN_PROGRESS");
                 assertThat(row.path("treatmentComment").asText()).isEqualTo("회진 때 다시 확인");
+                assertThat(row.path("cancelReason").isNull()).isTrue();
                 assertThat(row.path("treatmentDate").asText()).isNotBlank();
                 assertThat(row.path("createdDate").asText()).startsWith("2026-12-01T09:10:11");
                 assertThat(row.path("lastModifiedDate").asText()).startsWith("2026-12-02T10:11:12");
@@ -6114,25 +6240,33 @@ class CrossInstitutionAccessMySqlTest {
         // given
         List<String> paths = wardPaths(type);
         String outsider = token(otherDoctor, "DOCTOR", OTHER);
+        jdbc.update("UPDATE treatments SET cancel_reason = '전원 결정' WHERE treatment_comment = '회진 때 다시 확인'");
         List<String> refused = List.of(token(homeMember("ward-pharmacist", "PHARMACIST"), "PHARMACIST", HOME),
                 token(homeMember("ward-records", "MEDICAL_RECORDS"), "MEDICAL_RECORDS", HOME));
 
         // when
-        int otherByTreatment = get(paths.get(0), outsider).statusCode();
+        HttpResponse<String> otherByTreatment = get(paths.get(0), outsider);
         HttpResponse<String> otherByCheckIn = get(paths.get(1), outsider);
-        List<Integer> statuses = new ArrayList<>();
+        String ownNurse = get(paths.get(0), token(homeMember("ward-nurse", "NURSE"), "NURSE", HOME)).body();
+        List<HttpResponse<String>> closed = new ArrayList<>();
         for (String path : paths) {
             for (String token : refused) {
-                statuses.add(get(path, token).statusCode());
+                closed.add(get(path, token));
             }
-            statuses.add(client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path)).build(),
-                    HttpResponse.BodyHandlers.ofString()).statusCode());
+            closed.add(client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + path)).build(),
+                    HttpResponse.BodyHandlers.ofString()));
         }
+        List<Integer> statuses = closed.stream().map(HttpResponse::statusCode).toList();
+        List<String> bodies = new ArrayList<>(closed.stream().map(HttpResponse::body).toList());
+        bodies.addAll(List.of(otherByTreatment.body(), otherByCheckIn.body()));
 
         // then
-        assertThat(otherByTreatment).isEqualTo(404);
+        assertThat(json.readTree(ownNurse).path("cancelReason").asText()).as("같은 병원 간호사").isEqualTo("전원 결정");
+        assertThat(otherByTreatment.statusCode()).isEqualTo(404);
         assertThat(otherByCheckIn.statusCode()).isEqualTo(200);
         assertThat(json.readTree(otherByCheckIn.body())).isEmpty();
+        assertThat(bodies.stream().filter(body -> body.contains("전원 결정") || body.contains("회진 때 다시 확인")
+                || body.contains("cancelReason") || body.contains("revisionNo")).count()).as("진료 내용이 실린 거절 응답 수").isZero();
         assertThat(statuses).as("허용되지 않은 두 직군은 403 이고 토큰이 없으면 401").containsExactly(403, 403, 401, 403, 403, 401);
     }
 

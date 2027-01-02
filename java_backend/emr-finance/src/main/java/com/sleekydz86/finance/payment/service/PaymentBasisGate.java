@@ -4,13 +4,16 @@ import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.finance.payment.entity.RecalculationIssueStatus;
 import com.sleekydz86.finance.payment.exception.PaymentAmountCheckException;
+import com.sleekydz86.finance.payment.exception.PaymentAmountOutdatedException;
 import com.sleekydz86.finance.payment.repository.PaymentRecalculationIssueRepository;
+import com.sleekydz86.finance.payment.repository.PaymentRecalculationIssueRepository.PaymentAmounts;
 import com.sleekydz86.finance.payment.repository.PaymentRecalculationIssueRepository.QualificationWait;
 import com.sleekydz86.finance.type.PaymentStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -20,6 +23,39 @@ public class PaymentBasisGate {
 
     private final PaymentRecalculationIssueRepository issueRepository;
     private final PaymentRecalculationService recalculationService;
+
+    public <T> T collect(Long paymentId, Supplier<T> collecting) {
+        requireCollectible(paymentId);
+        try {
+            return collecting.get();
+        } catch (PaymentAmountOutdatedException changedMeanwhile) {
+            requireCollectible(paymentId);
+            return collecting.get();
+        }
+    }
+
+    private void requireCollectible(Long paymentId) {
+        requireDecidedBasis(paymentId);
+        requireCurrentAmount(paymentId);
+    }
+
+    private void requireCurrentAmount(Long paymentId) {
+        String institution = TenantContext.requireTenantId();
+        if (!issueRepository.isAmountOutdated(paymentId, institution)) {
+            return;
+        }
+        PaymentAmounts before = issueRepository.findAmounts(paymentId).orElseThrow(PaymentAmountOutdatedException::new);
+        Optional<String> undecided = recalculationService.recalculate(before.getTreatmentId());
+        if (undecided.isPresent()) {
+            throw new BusinessException(undecided.get());
+        }
+        if (issueRepository.isAmountOutdated(paymentId, institution)) {
+            throw new PaymentAmountOutdatedException();
+        }
+        PaymentAmounts now = issueRepository.findAmounts(paymentId).orElse(before);
+        throw new PaymentAmountCheckException("바뀐 진료비로 금액을 다시 계산했습니다.", now.getPaymentStatus(),
+                now.getTotalAmount(), now.getSelfPay(), now.getCurrentMoney(), now.getRemainMoney());
+    }
 
     public void requireDecidedBasis(Long paymentId) {
         QualificationWait wait = findWait(paymentId).orElse(null);

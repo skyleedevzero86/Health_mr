@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @Slf4j
-@RestControllerAdvice(assignableTypes = FhirController.class)
+@RestControllerAdvice(assignableTypes = FhirEndpoint.class)
 public class FhirExceptionHandler {
     private final FhirContext context;
 

@@ -1,5 +1,6 @@
 package com.sleekydz86.care.consent.controller;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.care.consent.service.ConsentService;
 import com.sleekydz86.care.consent.service.ConsentTemplateService;
 import com.sleekydz86.core.file.document.print.DocumentPrintLog;
@@ -99,6 +100,8 @@ class ConsentControllerAuthTest {
                 new HandlerMethod(controller, target));
         if (!result) {
             assertThat(response.getStatus()).isEqualTo(403);
+            assertThat(RejectionReason.of(response.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), response.getErrorMessage()))
+                    .isEqualTo("본문 없음 권한이 없습니다.");
         }
         return result;
     }

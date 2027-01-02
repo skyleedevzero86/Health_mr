@@ -5,16 +5,21 @@ import com.sleekydz86.care.document.entity.DocumentVersionEntity;
 import com.sleekydz86.care.document.entity.MedicalDocumentEntity;
 import com.sleekydz86.care.document.service.DocumentContent;
 import com.sleekydz86.care.document.service.DocumentService;
-import com.sleekydz86.care.document.storage.DocumentObjectStorage;
+import com.sleekydz86.core.file.storage.DocumentObjectStorage;
 import com.sleekydz86.core.common.exception.custom.BusinessException;
 import com.sleekydz86.core.common.exception.custom.NotFoundException;
 import com.sleekydz86.core.testsupport.EnabledOnMySqlTarget;
+import com.sleekydz86.core.tenant.TenantContext;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
@@ -22,7 +27,9 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -43,6 +50,8 @@ class MedicalDocumentMySqlTest extends ConsistencyMySqlTestSupport {
     private ConsentInstanceRepository consents;
     @Autowired
     private PlatformTransactionManager transactions;
+    @Autowired
+    private EntityManagerFactory factory;
 
     private DocumentObjectStorage storage;
 
@@ -179,13 +188,18 @@ class MedicalDocumentMySqlTest extends ConsistencyMySqlTestSupport {
                 + "SELECT MAX(template_id), 'SURGERY', 1, ?, 'CONFIRMED', ?, NOW(6) FROM consent_templates", patientNo, user);
         Long consentId = jdbc.queryForObject("SELECT MAX(consent_id) FROM consent_instances", Long.class);
 
+        Long mixed = documentService.upload(patientNo, null, "CONSENT_FORM", "application/pdf", FIRST, user).getDocument().getDocumentId();
+
         // when
         Throwable refused = catchThrowable(() -> documentService.discard(doctor(), documentId, "잘못 올림"));
         documentService.discard(doctor(), unfinished, "잘못 올림");
         Throwable attaching = catchThrowable(() -> new TransactionTemplate(transactions)
-                .executeWithoutResult(status -> documentService.lockActive(unfinished)));
+                .executeWithoutResult(status -> documentService.lockVersion(unfinished, 1)));
+        documentService.uploadNewVersion(mixed, "application/pdf", SECOND, user);
+        Throwable mixedIn = catchThrowable(() -> new TransactionTemplate(transactions)
+                .executeWithoutResult(status -> documentService.lockVersion(mixed, 1)));
         Throwable whileAttaching = whileOpen(() -> {
-            documentService.lockActive(confirming);
+            documentService.lockVersion(confirming, 1);
             consents.attachDocument(consentId, confirming, 1, "0".repeat(64));
         }, () -> documentService.discard(user, confirming, "잘못 올림"));
 
@@ -193,8 +207,46 @@ class MedicalDocumentMySqlTest extends ConsistencyMySqlTestSupport {
         assertThat(refused).isInstanceOf(BusinessException.class);
         assertThat(documentService.read(doctor(), documentId, 1, null).content()).isEqualTo(FIRST);
         assertThat(attaching).isInstanceOf(NotFoundException.class);
+        assertThat(mixedIn).isInstanceOf(BusinessException.class).hasMessageContaining("문서가 바뀌었습니다");
         assertThat(whileAttaching).isInstanceOf(BusinessException.class);
         assertThat(jdbc.queryForObject("SELECT status FROM medical_documents WHERE document_id = ?", String.class, confirming)).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    @DisplayName("한 요청 안에서 파일을 만들고 확정하는 사이에 다른 파일이 올라오면 먼저 읽은 값이 아니라 저장된 버전을 보고 멈춘다")
+    void versionIsReadAgainWithinOneRequest() throws Exception {
+        // given
+        Long patientNo = patient();
+        Long user = doctor();
+        EntityManager opened = factory.createEntityManager();
+        TransactionSynchronizationManager.bindResource(factory, new EntityManagerHolder(opened));
+        Throwable mixedIn;
+        Throwable untouched;
+        try {
+            Long mixed = documentService.upload(patientNo, null, "CONSENT_FORM", "application/pdf", FIRST, user).getDocument().getDocumentId();
+            Long same = documentService.upload(patientNo, null, "CONSENT_FORM", "application/pdf", FIRST, user).getDocument().getDocumentId();
+            CompletableFuture.runAsync(() -> {
+                TenantContext.setTenantId("T001");
+                try {
+                    documentService.uploadNewVersion(mixed, "application/pdf", SECOND, user);
+                } finally {
+                    TenantContext.clear();
+                }
+            }).get(20, TimeUnit.SECONDS);
+
+            // when
+            mixedIn = catchThrowable(() -> new TransactionTemplate(transactions)
+                    .executeWithoutResult(status -> documentService.lockVersion(mixed, 1)));
+            untouched = catchThrowable(() -> new TransactionTemplate(transactions)
+                    .executeWithoutResult(status -> documentService.lockVersion(same, 1)));
+        } finally {
+            TransactionSynchronizationManager.unbindResource(factory);
+            opened.close();
+        }
+
+        // then
+        assertThat(mixedIn).isInstanceOf(BusinessException.class).hasMessageContaining("문서가 바뀌었습니다");
+        assertThat(untouched).isNull();
     }
 
     @Test

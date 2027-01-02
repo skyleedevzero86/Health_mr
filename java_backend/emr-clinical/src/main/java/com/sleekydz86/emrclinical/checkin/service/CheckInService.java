@@ -96,7 +96,8 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
 
         boolean onDuty = user.getRole() == RoleType.DOCTOR
                 && doctorAssigner.isOnDuty(TenantContext.requireTenantId(), user.getId())
-                && !doctorLeaves.lockAndCheck(user.getId(), DoctorLeaves.visitTimes(reservation, LocalDateTime.now()));
+                && !doctorLeaves.lockAndCheck(user.getId(), DoctorLeaves.visitTimes(reservation, LocalDateTime.now()))
+                && userService.lockActiveMember(user.getId());
         CheckInEntity checkIn = CheckInEntity.builder()
                 .patientEntity(patient)
                 .userEntity(onDuty ? user : null)
@@ -160,12 +161,13 @@ public class CheckInService implements BaseService<CheckInEntity, Long> {
                     .filter(user -> user != null && user.getRole() == RoleType.DOCTOR)
                     .map(UserEntity::getId)
                     .collect(Collectors.toSet());
-            return !doctorLeaves.lockAndCheck(doctorIds, times);
+            return !doctorLeaves.lockAndCheck(doctorIds, times) && userService.lockActiveMember(doctor.getId());
         }
-        if (!doctorLeaves.lockAndCheck(doctor.getId(), times)) {
-            return true;
+        if (doctorLeaves.lockAndCheck(doctor.getId(), times)) {
+            throw new BusinessException("휴진 중인 의사는 담당의로 고를 수 없습니다. 다른 의사를 고르거나 담당의를 비워 두세요.");
         }
-        throw new BusinessException("휴진 중인 의사는 담당의로 고를 수 없습니다. 다른 의사를 고르거나 담당의를 비워 두세요.");
+        userService.requireActiveMember(doctor.getId());
+        return true;
     }
 
     public boolean hasActiveCheckInFor(Long reservationId) {

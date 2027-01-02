@@ -1,5 +1,7 @@
 package com.sleekydz86.app;
 
+import com.sleekydz86.app.testsupport.RejectionReasons;
+import org.junit.jupiter.api.extension.ExtendWith;
 import com.sleekydz86.core.security.jwt.JwtUtil;
 import com.sleekydz86.domain.auth.dto.TokenResponse;
 import com.sleekydz86.domain.auth.service.AuthService;
@@ -9,15 +11,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import javax.sql.DataSource;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -34,6 +39,7 @@ import static org.mockito.Mockito.when;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"management.server.port=0", "management.server.address=127.0.0.1"})
 @ActiveProfiles("test")
+@ExtendWith(RejectionReasons.class)
 class AuthRefreshSecurityHttpTest {
 
     private static final String BODY = "{\"refreshToken\":\"synthetic-refresh\"}";
@@ -45,6 +51,10 @@ class AuthRefreshSecurityHttpTest {
 
     @Autowired
     private JwtUtil jwtUtil;
+
+    @Autowired
+    @Qualifier("mysqlDataSource")
+    private DataSource dataSource;
 
     @MockitoBean
     private AuthService authService;
@@ -95,6 +105,7 @@ class AuthRefreshSecurityHttpTest {
 
         // then
         assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(reason -> assertThat(reason).contains("invalid_token"));
         verify(authService, never()).refreshToken(anyString());
     }
 
@@ -114,15 +125,20 @@ class AuthRefreshSecurityHttpTest {
         // then
         assertThat(patients.statusCode()).isEqualTo(401);
         assertThat(logout.statusCode()).isEqualTo(401);
-        assertThat(refreshGet.statusCode()).isNotEqualTo(200);
+        assertThat(refreshGet.statusCode()).isEqualTo(401);
         verify(authService, never()).logout(anyString(), Mockito.any());
+        admin(908L);
+        assertThat(post("/api/auth/logout", "{\"token\":\"x\"}", jwtUtil.generateAccessToken(908L, "ADMIN", null).getValue()).statusCode())
+                .as("로그인한 직원의 로그아웃").isEqualTo(200);
     }
 
     @Test
     @DisplayName("갱신 토큰을 접근 토큰처럼 붙여도 역할이 필요한 업무 API 는 열리지 않는다")
     void refreshTokenCannotBeUsedAsAccessToken() throws Exception {
         // given
-        String refreshAsBearer = jwtUtil.generateRefreshToken(7L).getValue();
+        admin(907L);
+        String refreshAsBearer = jwtUtil.generateRefreshToken(907L).getValue();
+        assertThat(institutionsWith(jwtUtil.generateAccessToken(907L, "ADMIN", null).getValue())).as("접근 토큰으로는 정상 조회").isEqualTo(200);
 
         // when
         HttpResponse<String> patients = client.send(HttpRequest.newBuilder(
@@ -132,6 +148,17 @@ class AuthRefreshSecurityHttpTest {
 
         // then
         assertThat(patients.statusCode()).isEqualTo(401);
+        assertThat(institutionsWith(refreshAsBearer)).as("같은 직원의 갱신 토큰").isEqualTo(401);
+    }
+
+    private void admin(long id) {
+        new JdbcTemplate(dataSource).update("INSERT INTO `user` (id, role, account_status, login_id, password, name, created_date, last_modified_date) "
+                + "VALUES (?, 'ADMIN', 'ACTIVE', ?, 'synthetic-not-a-password', '합성 관리자', NOW(), NOW())", id, "rate-" + id);
+    }
+
+    private int institutionsWith(String bearer) throws Exception {
+        return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + serverPort + "/api/institutions"))
+                .header("Authorization", "Bearer " + bearer).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode();
     }
 
     private HttpResponse<String> post(String path, String body, String bearer) throws Exception {

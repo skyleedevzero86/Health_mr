@@ -77,6 +77,7 @@ class MllpReceiveMySqlTest extends ConsistencyMySqlTestSupport {
                 .contains("institution=" + HOME).doesNotContain(KEY).doesNotContain("홍길동");
         assertThat(jdbc.queryForObject("SELECT payload_sha256 FROM hl7_inbound_messages", String.class))
                 .isEqualTo(hash(message("LAB", "", "C100", "홍길동")));
+        assertThat(jdbc.queryForList("SELECT CONCAT_WS('|', intt_cd, status) FROM hl7_patient_change", String.class)).containsExactly(HOME + "|PENDING");
     }
 
     @Test

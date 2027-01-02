@@ -26,6 +26,7 @@ public class TreatmentResponse {
     private LocalDateTime treatmentStartTime;
     private LocalDateTime treatmentEndTime;
     private String treatmentComment;
+    private String cancelReason;
     private LocalDateTime createdDate;
     private LocalDateTime lastModifiedDate;
 
@@ -49,6 +50,7 @@ public class TreatmentResponse {
                 .treatmentStartTime(entity.getTreatmentStartTime())
                 .treatmentEndTime(entity.getTreatmentEndTime())
                 .treatmentComment(entity.getTreatmentComment())
+                .cancelReason(entity.getCancelReason())
                 .createdDate(entity.getCreatedDate())
                 .lastModifiedDate(entity.getLastModifiedDate())
                 .build();

@@ -6,7 +6,7 @@ import com.sleekydz86.care.document.entity.DocumentVersionEntity;
 import com.sleekydz86.care.document.entity.MedicalDocumentEntity;
 import com.sleekydz86.care.document.repository.DocumentVersionRepository;
 import com.sleekydz86.care.document.repository.MedicalDocumentRepository;
-import com.sleekydz86.care.document.storage.DocumentObjectStorage;
+import com.sleekydz86.core.file.storage.DocumentObjectStorage;
 import com.sleekydz86.core.audit.service.AuditService;
 import com.sleekydz86.core.tenant.TenantContext;
 import com.sleekydz86.domain.patient.repository.PatientRepository;
@@ -67,7 +67,15 @@ public class DocumentService {
     public DocumentVersionEntity uploadNewVersion(Long documentId, String contentType, byte[] content, Long userId) {
         DocumentFileValidator.validate(contentType, content);
         MedicalDocumentEntity document = lockDocument(documentId);
+        if (consentRepository.existsByDocumentId(documentId)) {
+            throw new BusinessException("확정한 동의서의 문서에는 파일을 올릴 수 없습니다. 동의서 정정을 이용해 주세요.");
+        }
         return addVersion(document, contentType, content, userId);
+    }
+
+    @Transactional
+    public DocumentVersionEntity addCorrectedConsent(Long documentId, byte[] pdf, Long userId) {
+        return addVersion(lockDocument(documentId), "application/pdf", pdf, userId);
     }
 
     @Transactional
@@ -121,8 +129,12 @@ public class DocumentService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void lockActive(Long documentId) {
-        lockDocument(documentId);
+    public void lockVersion(Long documentId, int versionNo) {
+        int stored = documentRepository.lockCurrentVersion(documentId, TenantContext.requireTenantId())
+                .orElseThrow(() -> new NotFoundException("문서를 찾을 수 없습니다."));
+        if (stored != versionNo) {
+            throw new BusinessException("확정하는 사이에 동의서 문서가 바뀌었습니다. 다시 확정해 주세요.");
+        }
     }
 
     private void removeFileIfRolledBack(String objectKey) {

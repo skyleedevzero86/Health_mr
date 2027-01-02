@@ -523,7 +523,8 @@ class MySqlConcurrencyIntegrationTest {
 
         // given
         treatmentService.startTreatment(completedFixture.treatment().getTreatmentId());
-        treatmentService.completeTreatment(completedFixture.treatment().getTreatmentId(), new TreatmentCompleteRequest());
+        treatmentService.completeTreatment(completedFixture.treatment().getTreatmentDoc().getId(),
+                completedFixture.treatment().getTreatmentId(), latest());
 
         // when
         // then
@@ -922,8 +923,8 @@ class MySqlConcurrencyIntegrationTest {
     private Fixture createCompletedTreatmentFixture() {
         Fixture fixture = createFixture();
         treatmentService.startTreatment(fixture.treatment().getTreatmentId());
-        treatmentService.completeTreatment(fixture.treatment().getTreatmentId(),
-                new com.sleekydz86.emrclinical.treatment.dto.TreatmentCompleteRequest());
+        treatmentService.completeTreatment(fixture.treatment().getTreatmentDoc().getId(),
+                fixture.treatment().getTreatmentId(), latest());
         return fixture;
     }
 
@@ -1086,5 +1087,11 @@ class MySqlConcurrencyIntegrationTest {
             DepartmentEntity department,
             CheckInEntity checkIn,
             TreatmentEntity treatment) {
+    }
+
+    private static TreatmentCompleteRequest latest() {
+        TreatmentCompleteRequest request = new TreatmentCompleteRequest();
+        request.setRevisionNo(0);
+        return request;
     }
 }

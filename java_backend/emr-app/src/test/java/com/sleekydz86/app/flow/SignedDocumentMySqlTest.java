@@ -876,9 +876,11 @@ class SignedDocumentMySqlTest extends ConsistencyMySqlTestSupport {
                 jdbc.update("UPDATE treatments SET treatment_doc = ? WHERE treatment_id = ?", colleague, treatmentId);
                 TreatmentUpdateRequest change = new TreatmentUpdateRequest();
                 change.setDoctorId(doctor);
+                change.setRevisionNo(0);
+                change.setHandoverReason("오후 수술");
                 CyclicBarrier together = new CyclicBarrier(2);
                 List<Future<Long>> works = List.of(
-                        pool.submit(() -> timed(together, failures, () -> treatmentService.updateTreatment(treatmentId, change))),
+                        pool.submit(() -> timed(together, failures, () -> treatmentService.updateTreatment(colleague, treatmentId, change))),
                         pool.submit(() -> timed(together, failures, () -> documentService.issue(doctor, request))));
                 for (Future<Long> work : works) {
                     longest = Math.max(longest, work.get(60, TimeUnit.SECONDS));
@@ -976,7 +978,10 @@ class SignedDocumentMySqlTest extends ConsistencyMySqlTestSupport {
             public void beforeCommit(boolean readOnly) {
                 TreatmentUpdateRequest change = new TreatmentUpdateRequest();
                 change.setDoctorId(doctorId);
-                treatmentService.updateTreatment(treatmentId, change);
+                change.setRevisionNo(jdbc.queryForObject("SELECT revision_no FROM treatments WHERE treatment_id = ?", Integer.class, treatmentId));
+                change.setHandoverReason("오후 수술");
+                Long current = jdbc.queryForObject("SELECT treatment_doc FROM treatments WHERE treatment_id = ?", Long.class, treatmentId);
+                treatmentService.updateTreatment(current, treatmentId, change);
             }
         });
     }

@@ -17,4 +17,7 @@ public class DurImportResult {
     private final int contraindicationInserted;
     private final int contraindicationSkippedInvalid;
     private final int paddedCodes;
+    private final int mappingRemoved;
+    private final int contraindicationDuplicates;
+    private final int contraindicationRemoved;
 }

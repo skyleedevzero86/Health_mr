@@ -1,0 +1,11 @@
+[otherProtectedEndpointsStayClosed] 갱신 경로만 열렸고 보호된 일반 API 와 다른 인증 API 는 토큰 없이 열리지 않는다
+GET /api/auth/refresh	401	UNAUTHORIZED	인증이 필요합니다.
+GET /api/patient	401	UNAUTHORIZED	인증이 필요합니다.
+POST /api/auth/logout	401	UNAUTHORIZED	인증이 필요합니다.
+
+[refreshTokenCannotBeUsedAsAccessToken] 갱신 토큰을 접근 토큰처럼 붙여도 역할이 필요한 업무 API 는 열리지 않는다
+GET /api/institutions	401	TOKEN_INVALID	유효하지 않은 토큰입니다.
+GET /api/patient	401	TOKEN_INVALID	유효하지 않은 토큰입니다.
+
+[refreshWithExpiredBearerIsRejectedByFilter] 만료된 접근 토큰을 붙인 갱신 요청은 필터에서 401 로 끝나고 서비스는 호출되지 않는다
+POST /api/auth/refresh	401	UNAUTHORIZED	인증이 필요합니다.

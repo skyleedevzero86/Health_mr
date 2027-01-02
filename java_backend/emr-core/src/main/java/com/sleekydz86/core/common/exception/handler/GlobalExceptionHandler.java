@@ -16,12 +16,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.HandlerMapping;
@@ -164,14 +166,38 @@ public class GlobalExceptionHandler {
                         Map.of(name, "필수 값입니다.")));
     }
 
+    @ExceptionHandler({HttpMessageNotReadableException.class, HttpMediaTypeNotSupportedException.class})
+    public ResponseEntity<CustomErrorResponse> handleUnreadableBody(Exception e, HttpServletRequest request) {
+        logUnreadable(e, "본문", request);
+        ErrorCode code = ErrorCode.BAD_REQUEST;
+        return ResponseEntity.status(code.getStatus())
+                .body(CustomErrorResponse.of(code.getStatus(), code.getMessage(), code.name(), request.getRequestURI()));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<CustomErrorResponse> handleMismatchedValue(
+            MethodArgumentTypeMismatchException e, HttpServletRequest request) {
+        logUnreadable(e, e.getRequiredType(), request);
+        ErrorCode code = ErrorCode.VALIDATION_ERROR;
+        return ResponseEntity.status(code.getStatus())
+                .body(CustomErrorResponse.of(code.getStatus(), code.getMessage(), code.name(), request.getRequestURI(),
+                        Map.of(e.getName(), "형식이 맞지 않습니다.")));
+    }
+
+    private static void logUnreadable(Exception e, Object expected, HttpServletRequest request) {
+        log.warn("요청 값을 읽지 못해 거절했습니다. 방식={} 주소 틀={} 예외 종류={} 원인 종류={} 받을 형식={}", request.getMethod(),
+                request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE), e.getClass().getName(),
+                e.getCause() == null ? "없음" : e.getCause().getClass().getName(), expected);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<CustomErrorResponse> handleException(
             Exception e, HttpServletRequest request) {
-        if (e instanceof HttpMessageNotReadableException || e instanceof TypeMismatchException) {
-            log.error("요청 값을 읽지 못했습니다. 방식={} 주소 틀={} 예외 종류={} 원인 종류={} 받을 형식={}", request.getMethod(),
+        if (e instanceof TypeMismatchException mismatch) {
+            log.error("서버 안에서 값을 바꾸지 못했습니다. 방식={} 주소 틀={} 예외 종류={} 원인 종류={} 받을 형식={}", request.getMethod(),
                     request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE), e.getClass().getName(),
                     e.getCause() == null ? "없음" : e.getCause().getClass().getName(),
-                    e instanceof TypeMismatchException mismatch ? mismatch.getRequiredType() : "본문");
+                    mismatch.getRequiredType());
         } else {
             log.error("예상치 못한 예외 발생: {}", e.getMessage(), e);
         }

@@ -21,7 +21,7 @@ public class ObservationFhirMapper {
                 ? Observation.ObservationStatus.FINAL : Observation.ObservationStatus.PRELIMINARY);
         String name = source.getExaminationEntity().getExaminationName();
         CodeableConcept concept = new CodeableConcept().setText(name);
-        String code = findLoinc(name);
+        String code = name != null ? LOINC_CODES.get(name) : null;
         if (code != null) concept.addCoding(new Coding(LOINC_SYSTEM, code, name));
         target.setCode(concept);
         target.setSubject(new Reference("Patient/" + source.getPatientEntity().getPatientNoValue()));
@@ -33,16 +33,5 @@ public class ObservationFhirMapper {
                 source.getExaminationNormal() ? "N" : "A", null)));
         if (source.getExaminationNotes() != null) target.addNote().setText(source.getExaminationNotes());
         return target;
-    }
-
-    private String findLoinc(String name) {
-        if (name == null) return null;
-        String exact = LOINC_CODES.get(name);
-        if (exact != null) return exact;
-        return LOINC_CODES.entrySet().stream()
-                .filter(e -> name.contains(e.getKey()))
-                .max(java.util.Comparator.comparingInt(e -> e.getKey().length()))
-                .map(Map.Entry::getValue)
-                .orElse(null);
     }
 }

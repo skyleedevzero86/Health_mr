@@ -6,6 +6,7 @@ import com.sleekydz86.finance.common.valueobject.Money;
 import com.sleekydz86.finance.payment.entity.RecalculationIssueReason;
 import com.sleekydz86.finance.payment.entity.PaymentEntity;
 import com.sleekydz86.finance.payment.repository.PaymentRepository;
+import com.sleekydz86.finance.payment.service.FeeBreakdown;
 import com.sleekydz86.finance.payment.service.PaymentCalculationService;
 import com.sleekydz86.finance.payment.service.PaymentRecalculationIssueService;
 import com.sleekydz86.finance.payment.service.PaymentRecalculationService;
@@ -38,7 +39,7 @@ class MedicalFeeRecalculationTest {
     void setUp() {
         recalculationService = new PaymentRecalculationService(paymentRepository, calculationService,
                 paymentService, issueService, mock(EntityManager.class));
-        org.mockito.Mockito.doReturn(20000L).when(calculationService).currentTotal(9L);
+        org.mockito.Mockito.doReturn(new FeeBreakdown(20000L, 0L, 0L, 0L)).when(calculationService).currentFees(9L);
     }
 
     private PaymentEntity paid(boolean withBasis) {

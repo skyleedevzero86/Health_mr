@@ -11,6 +11,7 @@ import com.sleekydz86.support.equipment.integration.type.IntegrationType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,7 +32,7 @@ public class EquipmentIntegrationController {
     @ApiResponse(responseCode = "201", description = "등록됨", useReturnTypeSchema = true)
     @PostMapping("/register")
     @AuthRole(roles = {"ADMIN"})
-    public ResponseEntity<Map<String, Object>> registerIntegration(@RequestBody EquipmentIntegrationRequest request) {
+    public ResponseEntity<Map<String, Object>> registerIntegration(@Valid @RequestBody EquipmentIntegrationRequest request) {
         try {
             EquipmentIntegrationResponse response = integrationService.registerIntegration(request);
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
@@ -43,11 +44,6 @@ public class EquipmentIntegrationController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "message", "장비 연동 등록 실패",
-                    "error", e.getMessage()
-            ));
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
-                    "message", "장비 연동 등록 중 오류가 발생했습니다.",
                     "error", e.getMessage()
             ));
         }
@@ -97,40 +93,22 @@ public class EquipmentIntegrationController {
     @GetMapping("/type/{type}")
     @AuthRole()
     public ResponseEntity<Map<String, Object>> getIntegrationsByType(@PathVariable IntegrationType type) {
-        try {
-            List<EquipmentIntegrationResponse> responses = integrationService.getIntegrationsByType(type);
-            return ResponseEntity.ok(Map.of(
-                    "message", "장비 연동 목록 조회 성공",
-                    "data", responses
-            ));
-        } catch (BaseException e) {
-            throw e;
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
-                    "message", "장비 연동 목록 조회 중 오류가 발생했습니다.",
-                    "error", e.getMessage()
-            ));
-        }
+        List<EquipmentIntegrationResponse> responses = integrationService.getIntegrationsByType(type);
+        return ResponseEntity.ok(Map.of(
+                "message", "장비 연동 목록 조회 성공",
+                "data", responses
+        ));
     }
 
     @Operation(summary = "통신 방식별 장비 연동 조회")
     @GetMapping("/protocol/{protocol}")
     @AuthRole()
     public ResponseEntity<Map<String, Object>> getIntegrationsByProtocol(@PathVariable IntegrationProtocol protocol) {
-        try {
-            List<EquipmentIntegrationResponse> responses = integrationService.getIntegrationsByProtocol(protocol);
-            return ResponseEntity.ok(Map.of(
-                    "message", "장비 연동 목록 조회 성공",
-                    "data", responses
-            ));
-        } catch (BaseException e) {
-            throw e;
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
-                    "message", "장비 연동 목록 조회 중 오류가 발생했습니다.",
-                    "error", e.getMessage()
-            ));
-        }
+        List<EquipmentIntegrationResponse> responses = integrationService.getIntegrationsByProtocol(protocol);
+        return ResponseEntity.ok(Map.of(
+                "message", "장비 연동 목록 조회 성공",
+                "data", responses
+        ));
     }
 
     @Operation(summary = "장비 연동 상태 변경")

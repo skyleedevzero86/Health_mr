@@ -1,5 +1,6 @@
 package com.sleekydz86.emrclinical;
 
+import com.sleekydz86.core.testsupport.RejectionReason;
 import com.sleekydz86.core.audit.entity.AuditEntity;
 import com.sleekydz86.core.audit.repository.AuditRepository;
 import com.sleekydz86.core.common.annotation.AuthUser;
@@ -182,6 +183,8 @@ class PatientReadAuditIntegrationTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(404);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("NOT_FOUND 환자를 찾을 수 없습니다. PatientNo: 999999999");
         assertThat(auditRepository.count()).isEqualTo(before);
     }
 
@@ -198,6 +201,8 @@ class PatientReadAuditIntegrationTest {
 
         // then
         assertThat(result.getResponse().getStatus()).isEqualTo(400);
+        assertThat(RejectionReason.of(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8), result.getResponse().getErrorMessage()))
+                .isEqualTo("VALIDATION_ERROR 조회 사유는 200자 이하여야 합니다.");
         assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).doesNotContain(PATIENT_NAME);
         assertThat(auditRepository.count()).isEqualTo(before);
     }
@@ -225,7 +230,11 @@ class PatientReadAuditIntegrationTest {
         assertThat(postAllowed).isFalse();
         assertThat(getAllowed).isFalse();
         assertThat(postResponse.getStatus()).isEqualTo(403);
+        assertThat(RejectionReason.of(postResponse.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), postResponse.getErrorMessage()))
+                .isEqualTo("본문 없음 권한이 없습니다.");
         assertThat(getResponse.getStatus()).isEqualTo(403);
+        assertThat(RejectionReason.of(getResponse.getContentAsString(java.nio.charset.StandardCharsets.UTF_8), getResponse.getErrorMessage()))
+                .isEqualTo("본문 없음 권한이 없습니다.");
         assertThat(auditRepository.count()).isEqualTo(before);
     }
 

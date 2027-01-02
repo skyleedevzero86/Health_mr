@@ -1,4 +1,4 @@
-package com.sleekydz86.care.document.storage;
+package com.sleekydz86.core.file.storage;
 
 public interface DocumentObjectStorage {
 

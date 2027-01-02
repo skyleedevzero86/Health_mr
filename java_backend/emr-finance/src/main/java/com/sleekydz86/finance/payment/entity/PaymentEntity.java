@@ -12,6 +12,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 import java.time.LocalDateTime;
 
 @Entity(name = "Payment")
@@ -104,6 +105,10 @@ public class PaymentEntity extends BaseEntity {
     @Column(name = "completion_notified_at")
     private LocalDateTime completionNotifiedAt;
 
+    @Column(name = "coverage_applied", nullable = false)
+    @ColumnDefault("false")
+    private boolean coverageApplied;
+
     @Builder
     private PaymentEntity(
             Long paymentId,
@@ -161,6 +166,7 @@ public class PaymentEntity extends BaseEntity {
         Money received = this.paymentCurrentMoney != null ? this.paymentCurrentMoney : Money.zero();
         this.paymentCurrentMoney = received;
         this.receivedChecked = true;
+        this.coverageApplied = true;
         boolean alreadySettled = this.paymentStatus == PaymentStatus.PAID;
         if ((alreadySettled || !received.isZero()) && received.isGreaterThanOrEqual(selfPay)) {
             this.paymentRemainMoney = Money.zero();
@@ -169,6 +175,21 @@ public class PaymentEntity extends BaseEntity {
         }
         this.paymentRemainMoney = selfPay.subtract(received);
         this.paymentStatus = received.isZero() ? PaymentStatus.UNPAID : PaymentStatus.PARTIAL;
+    }
+
+    public void markCoverageApplied() {
+        this.coverageApplied = true;
+    }
+
+    public void waitForCoverage(Money totalAmount) {
+        if (!isUnpaid() && !isPartial()) {
+            throw new IllegalStateException("수납이 끝난 기록은 급여 구분을 기다리는 상태로 바꿀 수 없습니다.");
+        }
+        this.paymentTotalAmount = totalAmount;
+        this.paymentSelfPay = null;
+        this.paymentInsuranceMoney = null;
+        this.paymentRemainMoney = null;
+        this.coverageApplied = true;
     }
 
     public void complete(PaymentMethod method, String approvalNumber, String cardCompany) {
@@ -245,7 +266,7 @@ public class PaymentEntity extends BaseEntity {
         this.paymentCurrentMoney = this.paymentCurrentMoney.subtract(amount);
         if (!excessRefund) {
             this.paymentStatus = PaymentStatus.REFUNDED;
-            this.paymentRemainMoney = this.paymentRemainMoney.add(amount);
+            this.paymentRemainMoney = this.paymentRemainMoney != null ? this.paymentRemainMoney.add(amount) : null;
         }
     }
 
