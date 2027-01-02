@@ -4,8 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.sleekydz86.core.ai.AiPromptMasker;
 import com.sleekydz86.core.common.exception.custom.BaseException;
+import com.sleekydz86.core.security.masking.util.PersonalDataMasker;
 
 import java.util.Map;
 import java.util.Set;
@@ -13,7 +13,7 @@ import java.util.TreeSet;
 
 final class AuditSnapshot {
 
-    private static final AiPromptMasker MASKER = new AiPromptMasker();
+    private static final PersonalDataMasker MASKER = new PersonalDataMasker();
     private static final Set<String> KEPT = Set.of(
             "paymentStatus", "paymentMethod", "paymentDate", "approvalDate", "approvalNumber", "cardCompany", "coverageKind",
             "prescriptionStatus", "prescriptionType", "prescriptionDate", "treatmentType", "treatmentStatus", "treatmentDate",
